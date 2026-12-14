@@ -668,7 +668,7 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 .senha-tela .btn-primary{width:100%;margin-top:18px;padding:12px}
 
 /* ---------- módulos não liberados ---------- */
-body.sem-licitacoes #t-res,body.sem-licitacoes #t-sav,body.sem-licitacoes #t-ale,body.sem-contratos #t-ctr,body.sem-agenda #t-age,
+body.sem-licitacoes #t-res,body.sem-licitacoes #t-sav,body.sem-licitacoes #t-pre,body.sem-licitacoes #t-ale,body.sem-contratos #t-ctr,body.sem-agenda #t-age,
 body.sem-certidoes #t-doc,body.sem-declaracoes #t-emp,body.sem-contatos #t-con,
 body.sem-ia [data-ia],body.sem-ia [data-iare],body.sem-declaracoes [data-decl],body.sem-declaracoes [data-dclic],
 body.sem-contatos .send,body.sem-contatos [data-send],body.sem-contatos .c-act [data-v="con"],body.sem-agenda [data-lemb],body.sem-contratos [data-mkctr]{display:none!important}
@@ -835,7 +835,7 @@ html[data-tema="escuro"] .ini-q.breve{color:var(--amber)}
   #t-mais{display:none!important}
   .nav-grupo{display:block;font-size:.68rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);padding:14px 12px 4px}
   #t-ini{order:0}
-  .g-lic{order:10}#t-res{order:11}#t-sav{order:12}#t-ale{order:13}#t-age{order:14}
+  .g-lic{order:10}#t-res{order:11}#t-sav{order:12}#t-pre{order:13}#t-ale{order:14}#t-age{order:15}
   .g-ctr{order:20}#t-ctr{order:21}#t-doc{order:22}
   .g-emp{order:30}#t-emp{order:31}#t-con{order:32}
   .g-conta{order:40}#t-cta{order:41}#t-adm{order:42}
@@ -909,6 +909,31 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .ini-q.ok{color:var(--teal)}
 .ini-pv{grid-column:1/-1;border-color:var(--primary-soft)}
 @media (max-width:900px){.barras{gap:4px;padding:10px 10px 0}}
+
+/* ---------- etapa B: itens, preços, concorrentes ---------- */
+.c-itens{font-size:.8rem;color:var(--muted);background:var(--primary-soft);border-radius:8px;padding:6px 10px;margin-top:8px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.c-itens b{color:var(--primary)}
+.c-res{margin-top:8px;font-size:.86rem;background:rgba(34,195,166,.12);border:1px solid rgba(34,195,166,.35);border-radius:8px;padding:7px 10px}
+.it-tab{width:100%;border-collapse:collapse;font-size:.84rem}
+.it-tab th{text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line);padding:6px}
+.it-tab td{border-bottom:1px solid var(--line);padding:7px 6px;vertical-align:top}
+.it-tab td.n{text-align:right;white-space:nowrap}
+.it-tab .venc{display:block;color:var(--teal,#22c3a6);font-size:.78rem;margin-top:3px}
+.it-wrap{max-height:62vh;overflow:auto}
+.pre-form{display:grid;grid-template-columns:1fr 170px 170px auto;gap:10px;padding:12px;margin-bottom:16px}
+@media (max-width:700px){.pre-form{grid-template-columns:1fr 1fr}.pre-form #pq{grid-column:1/-1}.pre-form button{grid-column:1/-1}}
+.pre-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.pre-kpis .k{padding:12px 14px}.pre-kpis .k small{display:block;color:var(--muted);font-size:.74rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.pre-kpis .k b{font-size:1.25rem;font-family:var(--serif,inherit)}
+.pre-faixa{position:relative;height:10px;border-radius:99px;background:var(--bg);border:1px solid var(--line);margin:4px 0 16px}
+.pre-faixa i{position:absolute;top:-1px;bottom:-1px;background:var(--primary-soft);border:1px solid var(--primary);border-radius:99px}
+.pre-faixa em{position:absolute;top:-4px;width:3px;height:16px;background:var(--primary);border-radius:2px}
+.pre-sec{margin:20px 0 8px;font-size:1rem}
+.forn{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.forn:last-child{border-bottom:0}.forn .pos{font-weight:700;color:var(--muted)}
+.forn small{display:block;color:var(--muted);font-size:.76rem}.forn .v{text-align:right;font-size:.85rem}
+.muted{color:var(--muted)}.carregando{display:flex;align-items:center;gap:10px;padding:18px;color:var(--muted)}
+.it-tab a{color:var(--primary);font-weight:600;text-decoration:none}
 </style>
 </head>
 <body>
@@ -978,6 +1003,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
       <div class="mais-wrap">
         <button type="button" id="t-mais" aria-selected="false" aria-haspopup="true" aria-expanded="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Mais</button>
         <div class="menu" id="menu-mais" hidden>
+          <button type="button" id="t-pre" data-v="pre"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span>Preços e concorrentes</span></button>
           <button type="button" id="t-ale" data-v="ale"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>Alertas de licitações</button>
           <button type="button" id="t-con" data-v="con"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11h5M19.5 8.5v5"/></svg>Contatos <span class="badge" id="ncon" hidden>0</span></button>
           <button type="button" id="t-doc" data-v="doc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13l2 2 4-4"/></svg>Certidões e documentos <span class="badge" id="ndoc" hidden>0</span></button>
@@ -1147,6 +1173,18 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 </div>
 
 <!-- ---------- ALERTAS ---------- -->
+<div id="v-pre" class="single" hidden>
+  <h2 class="section-h">Preços e concorrentes</h2>
+  <p class="section-p">Veja quanto o governo já pagou por um item e quem mais vence. Os dados vêm dos resultados homologados no PNCP e crescem a cada dia.</p>
+  <form class="panel pre-form" id="pform">
+    <input class="ctl" id="pq" placeholder="Ex.: pneu 275/80, papel A4, merenda, notebook" aria-label="Item">
+    <select class="ctl" id="puf" aria-label="Estado"><option value="">Brasil todo</option></select>
+    <select class="ctl" id="pme" aria-label="Período"><option value="6">Últimos 6 meses</option><option value="12">Últimos 12 meses</option><option value="24" selected>Últimos 24 meses</option></select>
+    <button class="btn-primary" type="submit">Pesquisar</button>
+  </form>
+  <div id="pres"><div class="panel empty"><b>Digite um item para começar</b>Ex.: "cimento", "gasolina", "luva nitrílica".</div></div>
+</div>
+
 <div id="v-ale" class="single" hidden>
   <h2 class="section-h">Alertas de licitações</h2>
   <p class="section-p">Cada busca salva com alerta ligado manda, todo dia de manhã, as licitações novas que combinam com ela — no app, no seu WhatsApp e no seu e-mail (cadastre em <a href="#" data-v="cta">Minha conta</a>). Para criar um alerta, faça uma busca e use "Salvar esta busca" nos filtros.</p>
@@ -1519,8 +1557,10 @@ function card(x){
   "<span>"+IC.cal+"Abertura: "+dtBr(x.data_sessao)+"</span>"+
   (x.data_abertura?"<span>"+IC.doc+"Propostas desde "+dtBr(x.data_abertura).split(" às")[0]+"</span>":"")+"</div>"+
   "<div class=\"tags\">"+t.join("")+"</div>"+
+  (x.itens_encontrados?"<div class=\"c-itens\"><b>Achado nos itens:</b> "+x.itens_encontrados.map(esc).join(" · ")+"</div>":"")+
   "<div class=\"c-act\"><button type=\"button\" class=\"btn"+(on?" on":"")+"\" data-save=\"1\" aria-pressed=\""+on+"\">"+IC.book+(on?"Salva":"Salvar")+"</button>"+
   "<button type=\"button\" class=\"btn\" data-ed=\"1\">"+IC.down+"Edital</button>"+
+  (x.fonte==="pncp"?"<button type=\"button\" class=\"btn\" data-itens=\"1\" title=\"Itens, quantidades e valores estimados\">"+IC.doc+"Itens</button>":"")+
   (x.data_sessao?"<button type=\"button\" class=\"btn\" data-lemb=\"1\" title=\"Pôr a abertura na agenda com lembrete no WhatsApp\">"+IC.cal+"Lembrete</button>":"")+
   "<button type=\"button\" class=\"btn ia\" data-ia=\"1\" title=\"Resumo do edital feito por inteligência artificial\">"+IC.ia+"Analisar com IA</button>"+
   "<button type=\"button\" class=\"btn\" data-decl=\"1\" title=\"Declarações no papel timbrado da empresa\">"+IC.doc+"Declarações</button>"+
@@ -1543,11 +1583,13 @@ function funilCard(x){
   "<div class=\"c-val\">"+(x.valor_estimado?"<b>"+fmt.format(x.valor_estimado)+"</b><small>valor estimado</small>":"<small>valor sigiloso ou<br>não informado</small>")+"</div></div>"+
   "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+"<span>"+IC.cal+"Abertura: "+dtBr(x.data_sessao)+"</span></div>"+
   "<div class=\"tags\">"+t.join("")+"</div>"+
+  (x.resultado?"<div class=\"c-res\">🏆 <b>Resultado:</b> "+esc(x.resultado.fornecedor||"vencedor não informado")+(x.resultado.valor?" — "+fmt.format(x.resultado.valor):"")+(x.resultado.outros?" <small>(+"+x.resultado.outros+" fornecedor"+(x.resultado.outros>1?"es":"")+")</small>":"")+"</div>":"")+
   "<div class=\"fc-gestao\"><label>Etapa<select class=\"ctl\" data-etapa=\"1\">"+ETAPAS.map(function(e){return"<option value=\""+e[0]+"\""+((x.etapa||"analisando")===e[0]?" selected":"")+">"+e[1]+"</option>"}).join("")+"</select></label>"+
   "<label>Responsável<input class=\"ctl\" data-resp=\"1\" placeholder=\"Quem cuida\" value=\""+esc(x.responsavel||"")+"\"></label>"+
   "<label class=\"fc-nota\">Anotações<textarea class=\"ctl\" data-nota=\"1\" rows=\"1\" placeholder=\"Preço, dúvidas, documentos…\">"+esc(x.nota||"")+"</textarea></label></div>"+
   "<div class=\"c-act\">"+(x.data_sessao?"<button type=\"button\" class=\"btn\" data-lemb=\"1\">"+IC.cal+"Lembrete</button>":"")+
   "<button type=\"button\" class=\"btn\" data-ed=\"1\">"+IC.down+"Edital</button>"+
+  (x.fonte==="pncp"?"<button type=\"button\" class=\"btn\" data-itens=\"1\">"+IC.doc+(x.resultado?"Itens e resultado":"Itens")+"</button>":"")+
   "<button type=\"button\" class=\"btn ia\" data-ia=\"1\">"+IC.ia+"Analisar com IA</button><button type=\"button\" class=\"btn\" data-decl=\"1\">"+IC.doc+"Declarações</button>"+
   ((x.link_pncp||x.link_origem)?"<a class=\"btn\" href=\""+esc(x.link_pncp||x.link_origem)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+(x.link_pncp?"PNCP":"Abrir")+"</a>":"")+
   (x.etapa==="ganhou"?"<button type=\"button\" class=\"btn\" data-mkctr=\"1\" style=\"color:var(--teal)\">+ Criar contrato</button>":"")+
@@ -1651,13 +1693,13 @@ function migrarBuscasLocais(){var l=[];try{l=JSON.parse(localStorage.getItem(KF)
   return Promise.all(l.map(function(b){var f={_ui:b.v||{}};if(b.v&&b.v.q)f.q=b.v.q;return api("POST","/buscas",{nome:b.nome||"Busca",filtros:f,alerta:false})})).then(function(){try{localStorage.removeItem(KF)}catch(e){}})}
 
 /* ---------- interface ---------- */
-var VIEWS=["ini","res","sav","ctr","age","ale","con","doc","emp","cta","adm"],MENU={ale:1,con:1,doc:1,emp:1,cta:1,adm:1},HASH={inicio:"ini",busca:"res",funil:"sav",contratos:"ctr",agenda:"age",alertas:"ale",contatos:"con",certidoes:"doc",empresa:"emp",conta:"cta",admin:"adm"};
+var VIEWS=["ini","res","sav","pre","ctr","age","ale","con","doc","emp","cta","adm"],MENU={pre:1,ale:1,con:1,doc:1,emp:1,cta:1,adm:1},HASH={inicio:"ini",busca:"res",funil:"sav",precos:"pre",contratos:"ctr",agenda:"age",alertas:"ale",contatos:"con",certidoes:"doc",empresa:"emp",conta:"cta",admin:"adm"};
 function show(v){
   if(VIEWS.indexOf(v)<0)v="res";if(!podeVer(v))v=primeiraView();
   fechaMenu();if(!$("modal").hidden)fecharModal();
   VIEWS.forEach(function(k){$("v-"+k).hidden=(k!==v);var t=$("t-"+k);if(t)t.setAttribute("aria-selected",k===v?"true":"false")});
   $("t-mais").setAttribute("aria-selected",MENU[v]?"true":"false");
-  if(v==="ini")carregarPainel();if(v==="sav")carregarSalvos();if(v==="age")carregarAgenda();if(v==="ale")carregarBuscas();if(v==="doc"){carregarDocs();carregarCertAuto()}if(v==="ctr"){if(CTR.atual)voltarContratos();else carregarContratos()}if(v==="cta")carregarConta();if(v==="emp")carregarEmpresa();if(v==="con")carregarContatos();
+  if(v==="ini")carregarPainel();if(v==="sav")carregarSalvos();if(v==="age")carregarAgenda();if(v==="ale")carregarBuscas();if(v==="pre")iniciarPrecos();if(v==="doc"){carregarDocs();carregarCertAuto()}if(v==="ctr"){if(CTR.atual)voltarContratos();else carregarContratos()}if(v==="cta")carregarConta();if(v==="emp")carregarEmpresa();if(v==="con")carregarContatos();
   if(v==="adm"){carregarUsuarios();carregarColetas();carregarChaves()}
   var h=Object.keys(HASH).filter(function(k){return HASH[k]===v})[0];try{history.replaceState(null,"","#"+h)}catch(e){}
   window.scrollTo(0,0);if(v==="res"&&window.radarCeu)radarCeu()}
@@ -1709,6 +1751,7 @@ document.addEventListener("click",function(e){
   else if(d.ia&&id)abrirAnalise(id,false);
   else if(d.orig&&id)consultarOrigem(id,b);
   else if(d.decl&&id)abrirDeclaracoes(id);
+  else if(d.itens&&id)verItens(id);
   else if(d.iare)abrirAnalise(d.iare,true);
   else if(d.dclic!==undefined)abrirDeclaracoes(d.dclic||null);
   else if(d.dger)gerarDeclaracoes(d.dger==="-"?null:d.dger,b);
@@ -2142,7 +2185,7 @@ function mCnpj(v){var d=soNum(v);return d.length===14?d.slice(0,2)+"."+d.slice(2
 document.addEventListener("blur",function(e){var el=e.target;if(!el.classList)return;if(el.classList.contains("m-cpf"))el.value=mCpf(el.value);if(el.classList.contains("m-cnpj"))el.value=mCnpj(el.value)},true);
 function avisoCadastro(){$("acad").hidden=!me||!!me.cadastro_completo}
 /* ---------- módulos liberados e troca de senha obrigatória ---------- */
-var VMOD={res:"licitacoes",sav:"licitacoes",ale:"licitacoes",ctr:"contratos",age:"agenda",doc:"certidoes",emp:"declaracoes",con:"contatos"};
+var VMOD={res:"licitacoes",sav:"licitacoes",pre:"licitacoes",ale:"licitacoes",ctr:"contratos",age:"agenda",doc:"certidoes",emp:"declaracoes",con:"contatos"};
 var TODOS_MODS=["licitacoes","ia","contratos","agenda","certidoes","declaracoes","contatos"];
 function pode(m){return!me||!!me.admin||(me.modulos||[]).indexOf(m)>-1}
 function podeVer(v){return v==="adm"?!!(me&&me.admin):!VMOD[v]||pode(VMOD[v])}
@@ -2366,6 +2409,47 @@ function carregarFinanceiro(ano){ano=ano||new Date().getFullYear();$("ctr-fin").
       "<section class=\"panel ini-bloco\"><div class=\"ini-bh\"><h3>Notas fiscais atrasadas</h3></div>"+(f.atrasadas.map(function(a){return"<button type=\"button\" class=\"ini-l\" data-ctr=\""+a.contrato_id+"\"><span class=\"ini-q urg\">"+a.dias+" dia"+(a.dias>1?"s":"")+" de atraso</span><span class=\"ini-t\"><b>"+fmt2.format(a.valor)+(a.numero?" · NF "+esc(a.numero):"")+"</b><small>Contrato "+esc(a.contrato)+(a.orgao?" · "+esc(a.orgao):"")+" · venceu "+dBr(a.vencimento)+"</small></span></button>"}).join("")||"<div class=\"ini-vazio\">Nenhuma nota fiscal atrasada.</div>")+"</section></div>";
     $("fin-ano").onchange=function(){carregarFinanceiro(+this.value)}}).catch(function(x){$("ctr-fin").innerHTML="";toast(x.message,5000)})}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-ctrvis]");if(b)verFinanceiro(b.dataset.ctrvis==="fin")});
+/* ---------- itens, preços e concorrentes ---------- */
+var fmt2=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL",minimumFractionDigits:2,maximumFractionDigits:2}),moeda=function(v){return v==null?"—":fmt2.format(v)},qtd=function(v){return v==null?"—":(+v).toLocaleString("pt-BR",{maximumFractionDigits:2})};
+function verItens(id){
+  abrirModal("Itens da licitação","<div class=\"carregando\"><span class=\"spin\"></span> Spy está buscando os itens no PNCP…</div>");
+  api("GET","/licitacoes/"+idPath(id)+"/itens").then(function(r){
+    if(!r.disponivel){$("modal-corpo").innerHTML="<p>Esta licitação não é do PNCP, então os itens só aparecem no edital.</p>";return}
+    if(!r.itens.length){$("modal-corpo").innerHTML="<p>O órgão ainda não publicou os itens no PNCP. Veja o edital.</p>";return}
+    var total=r.itens.reduce(function(a,i){return a+(i.valor_total||0)},0);
+    $("modal-corpo").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+r.itens.length+" ite"+(r.itens.length>1?"ns":"m")+(total?" · total estimado "+moeda(total):"")+"</p>"+
+    "<div class=\"it-wrap\"><table class=\"it-tab\"><thead><tr><th>#</th><th>Descrição</th><th>Qtd.</th><th>Valor unit.</th><th>Total</th></tr></thead><tbody>"+
+    r.itens.map(function(i){
+      var v=(i.resultados||[]).map(function(x){return"<span class=\"venc\">🏆 "+esc(x.fornecedor_nome||"Fornecedor")+" — "+moeda(x.valor_unitario)+(x.desconto!=null?" ("+qtd(x.desconto)+"% de desconto)":"")+"</span>"}).join("");
+      return"<tr><td>"+i.numero+"</td><td>"+esc(i.descricao)+(i.situacao&&!v?"<small class=\"muted\" style=\"display:block\">"+esc(i.situacao)+"</small>":"")+v+"</td><td class=\"n\">"+qtd(i.quantidade)+" "+esc(i.unidade||"")+"</td><td class=\"n\">"+moeda(i.valor_unitario)+"</td><td class=\"n\">"+moeda(i.valor_total)+"</td></tr>"}).join("")+
+    "</tbody></table></div><p style=\"margin-top:12px\"><button type=\"button\" class=\"btn\" data-prebusca=\""+esc(r.itens[0].descricao.replace(/[^\wÀ-ú\/ ]+/g," ").split(/\s+/).slice(0,3).join(" "))+"\">📈 Ver preços pagos por itens parecidos</button></p>"
+  }).catch(function(x){$("modal-corpo").innerHTML="<p>"+esc(x.message)+"</p>"})}
+var PRE_OK=false;
+function iniciarPrecos(){
+  if(PRE_OK)return;PRE_OK=true;
+  $("puf").innerHTML="<option value=\"\">Brasil todo</option>"+UFS.map(function(u){return"<option>"+u+"</option>"}).join("");
+  $("pform").addEventListener("submit",function(e){e.preventDefault();pesquisarPrecos()})}
+function pesquisarPrecos(){
+  var q=$("pq").value.trim(),uf=$("puf").value,me=$("pme").value;
+  if(q.length<3){$("pres").innerHTML="<div class=\"panel empty\"><b>Escreva pelo menos 3 letras</b></div>";return}
+  $("pres").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Spy está levantando os preços…</div>";
+  var qs="q="+encodeURIComponent(q)+(uf?"&uf="+uf:"")+"&meses="+me;
+  Promise.all([api("GET","/precos?"+qs),api("GET","/concorrentes?"+qs)]).then(function(r){
+    var p=r[0],c=r[1],e=p.estatistica,h="";
+    if(!e){$("pres").innerHTML="<div class=\"panel empty\"><b>Ainda não há resultados para “"+esc(q)+"”</b>O Spy junta os resultados das licitações que já abriram. Tente outra palavra ou um período maior.</div>";return}
+    var pos=function(v){return e.maximo>e.minimo?Math.round((v-e.minimo)/(e.maximo-e.minimo)*100):50};
+    h+="<div class=\"pre-kpis\"><div class=\"panel k\"><small>Mediana</small><b>"+moeda(e.mediana)+"</b></div><div class=\"panel k\"><small>Menor</small><b>"+moeda(e.minimo)+"</b></div><div class=\"panel k\"><small>Média</small><b>"+moeda(e.media)+"</b></div><div class=\"panel k\"><small>Maior</small><b>"+moeda(e.maximo)+"</b></div>"+
+      (e.desconto_medio!=null?"<div class=\"panel k\"><small>Desconto médio</small><b>"+qtd(e.desconto_medio)+"%</b></div>":"")+"</div>";
+    h+="<p class=\"muted\" style=\"margin:0\">Preço por <b>"+esc(e.unidade)+"</b>, em "+e.n+" resultado"+(e.n>1?"s":"")+". A faixa azul mostra onde fica a metade dos preços pagos ("+moeda(e.quartil_baixo)+" a "+moeda(e.quartil_alto)+").</p>";
+    h+="<div class=\"pre-faixa\"><i style=\"left:"+pos(e.quartil_baixo)+"%;right:"+(100-pos(e.quartil_alto))+"%\"></i><em style=\"left:calc("+pos(e.mediana)+"% - 1px)\"></em></div>";
+    h+="<h3 class=\"pre-sec\">Quem mais vence</h3><div class=\"panel\">"+(c.fornecedores.length?c.fornecedores.slice(0,10).map(function(f,i){
+      return"<div class=\"forn\"><span class=\"pos\">"+(i+1)+"º</span><div><b>"+esc(f.nome)+"</b><small>"+(f.cnpj?esc(f.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"))+" · ":"")+(f.porte?esc(f.porte)+" · ":"")+(f.ufs||[]).join(", ")+"</small></div>"+
+      "<div class=\"v\"><b>"+f.licitacoes+" vitória"+(f.licitacoes>1?"s":"")+"</b><small>"+moeda(f.valor)+(f.desconto!=null?" · "+qtd(f.desconto)+"% desc.":"")+"</small></div></div>"}).join(""):"<div class=\"empty\">Sem fornecedores identificados.</div>")+"</div>";
+    h+="<h3 class=\"pre-sec\">Últimos preços pagos</h3><div class=\"panel it-wrap\"><table class=\"it-tab\"><thead><tr><th>Data</th><th>Item</th><th>Órgão</th><th>Vencedor</th><th>Valor unit.</th></tr></thead><tbody>"+
+      p.itens.slice(0,40).map(function(x){return"<tr><td>"+(x.data?x.data.split("-").reverse().join("/"):"—")+"</td><td>"+esc(x.descricao)+"<small class=\"muted\" style=\"display:block\">"+qtd(x.quantidade)+" "+esc(x.unidade||"")+"</small></td><td>"+esc(x.orgao_nome||"")+(x.uf?" <small class=\"muted\">"+esc([x.municipio,x.uf].filter(Boolean).join("/"))+"</small>":"")+"</td><td>"+esc(x.fornecedor_nome||"—")+"</td><td class=\"n\">"+(x.link?"<a href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+moeda(x.valor_unitario)+"</a>":moeda(x.valor_unitario))+"</td></tr>"}).join("")+"</tbody></table></div>";
+    $("pres").innerHTML=h}).catch(function(x){$("pres").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-prebusca]");if(!b)return;fecharModal();show("pre");$("pq").value=b.dataset.prebusca;pesquisarPrecos()});
+
 /* ---------- janela (modal) ---------- */
 function abrirModal(t,html){$("modal-tit").textContent=t;$("modal-corpo").innerHTML=html;$("modal").hidden=false;document.body.style.overflow="hidden"}
 function fecharModal(){$("modal").hidden=true;document.body.style.overflow=""}

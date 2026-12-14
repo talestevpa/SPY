@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, pncp, recursos, segmentos, sugestoes, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -241,9 +241,28 @@ def pesquisar(
     resultado = busca.pesquisar(banco(), f)
     with banco().conexao() as con:
         salvos = {r[0] for r in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+    casam = itens.itens_que_casam(banco(), [x["id"] for x in resultado["itens"]], q) if q else {}
     for item in resultado["itens"]:
         item["salvo"] = item["id"] in salvos
+        if item["id"] in casam:
+            item["itens_encontrados"] = casam[item["id"]]
     return resultado
+
+
+@app.get("/precos", tags=["licitações"])
+def historico_de_precos(u: Usuario, q: str, uf: str | None = None, meses: int = 24):
+    """Quanto o governo já pagou por itens parecidos (resultados homologados no PNCP)."""
+    _exige(u, "licitacoes")
+    if len((q or "").strip()) < 3:
+        raise HTTPException(422, "Escreva pelo menos 3 letras do item")
+    return itens.precos(banco(), q, uf, max(1, min(meses, 60)))
+
+
+@app.get("/concorrentes", tags=["licitações"])
+def quem_vence(u: Usuario, q: str | None = None, segmento: str | None = None, uf: str | None = None, meses: int = 24):
+    """Fornecedores que mais vencem, por item, segmento e estado."""
+    _exige(u, "licitacoes")
+    return itens.concorrentes(banco(), q, segmento, uf, max(1, min(meses, 60)))
 
 
 @app.get("/perfil", tags=["licitações"])
@@ -459,7 +478,24 @@ def _salvos(uid: int) -> list[dict]:
             "WHERE s.usuario_id=? ORDER BY l.data_sessao IS NULL, l.data_sessao",
             (uid,),
         ).fetchall()
-    return [busca.formatar(dict(r)) for r in linhas]
+        res = {}
+        ids = [r["id"] for r in linhas]
+        if ids:
+            for lid, nome, valor, n in con.execute(
+                    f"SELECT licitacao_id, fornecedor_nome, SUM(valor_unitario*COALESCE(quantidade,1)) v, 0 FROM resultados "
+                    f"WHERE licitacao_id IN ({','.join('?' * len(ids))}) GROUP BY licitacao_id, COALESCE(fornecedor_cnpj, fornecedor_nome) "
+                    f"ORDER BY v DESC", ids):
+                if lid in res:
+                    res[lid]["outros"] += 1
+                else:
+                    res[lid] = {"fornecedor": nome, "valor": round(valor or 0, 2), "outros": 0}
+    saida = []
+    for r in linhas:
+        x = busca.formatar(dict(r))
+        if x["id"] in res:
+            x["resultado"] = res[x["id"]]
+        saida.append(x)
+    return saida
 
 
 @app.get("/salvos/exportar", tags=["salvos"])
@@ -1210,6 +1246,30 @@ def analisar_edital(lic_id: str, dados: PedidoAnalise, u: Usuario):
     except Exception as e:  # a análise vale mesmo se a origem não puder ser gravada
         log.warning("Origem dos recursos da IA não gravada: %s", e)
     return _analise_salva(lic_id)
+
+
+@app.get("/licitacoes/{lic_id:path}/itens", tags=["licitações"])
+def itens_da_licitacao(lic_id: str, u: Usuario):
+    """Itens da licitação (quantidade, unidade, valor estimado) e, se já saiu, quem venceu cada um."""
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM licitacoes WHERE id=?", (lic_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Licitação não encontrada")
+    try:
+        lista = itens.itens_de(banco(), dict(r))
+    except Exception as e:
+        log.info("Itens de %s indisponíveis: %s", lic_id, e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+    with banco().conexao() as con:
+        res = [dict(x) for x in con.execute("SELECT numero_item, fornecedor_nome, fornecedor_cnpj, valor_unitario, quantidade, desconto "
+                                             "FROM resultados WHERE licitacao_id=? ORDER BY numero_item, sequencial", (lic_id,))]
+    por_item: dict = {}
+    for x in res:
+        por_item.setdefault(x["numero_item"], []).append(x)
+    for it in lista:
+        it["resultados"] = por_item.get(it["numero"], [])
+    return {"licitacao_id": lic_id, "itens": lista, "disponivel": r["fonte"] == "pncp"}
 
 
 @app.get("/licitacoes/{lic_id:path}/recursos", tags=["licitações"])

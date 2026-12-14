@@ -147,6 +147,7 @@ _SQL_UPSERT = (
 def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
     """Grava licitações de qualquer fonte (campos ausentes ficam vazios)."""
     novas = atualizadas = 0
+    mudancas = []
     with banco.escrita() as con:
         for r in registros:
             r = {c: r.get(c) for c in _CAMPOS}
@@ -157,13 +158,41 @@ def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
                 continue
             if not r.get("segmento"):
                 r["segmento"] = segmentos.classificar(r["objeto"])
-            existe = con.execute("SELECT 1 FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
+            existe = con.execute("SELECT data_sessao, pncp_atualizado FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
+            if existe and r.get("pncp_atualizado") and existe[1] and r["pncp_atualizado"] > existe[1]:
+                mudancas.append((r["id"], r["objeto"], existe[0], r.get("data_sessao")))
             con.execute(_SQL_UPSERT, r)
             if existe:
                 atualizadas += 1
             else:
                 novas += 1
+    if mudancas:
+        avisar_alteracoes(banco, mudancas)
     return novas, atualizadas
+
+
+def avisar_alteracoes(banco: Banco, mudancas: list):
+    """Quem tem a licitação no funil fica sabendo quando o órgão altera algo no PNCP."""
+    from . import avisos
+    with banco.conexao() as con:
+        donos = {}
+        for lid, *_ in mudancas:
+            donos[lid] = [x[0] for x in con.execute("SELECT usuario_id FROM salvos WHERE licitacao_id=?", (lid,))]
+    for lid, objeto, sessao_antes, sessao_agora in mudancas:
+        if not donos.get(lid):
+            continue
+        if sessao_antes and sessao_agora and sessao_antes[:16] != sessao_agora[:16]:
+            br = lambda v: f"{v[8:10]}/{v[5:7]}/{v[:4]} {v[11:16]}"
+            texto = f"A abertura mudou de {br(sessao_antes)} para {br(sessao_agora)}. Confira o edital e os prazos."
+            titulo = "Data de abertura alterada"
+        else:
+            texto = "O órgão atualizou essa licitação no PNCP (edital, anexos ou dados). Vale conferir se houve retificação."
+            titulo = "Licitação alterada no PNCP"
+        for uid in donos[lid]:
+            try:
+                avisos.notificar(banco, uid, f"{titulo}: {objeto[:80]}", texto)
+            except Exception:
+                log.exception("Aviso de alteração falhou")
 
 
 def _get_json(url: str, tentativas: int = 4):

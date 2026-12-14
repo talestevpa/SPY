@@ -74,10 +74,16 @@ def pesquisar(banco: Banco, f: Filtros) -> dict:
     where, params, join = [], [], ""
     ordem = ORDENS.get(f.ordem, ORDENS["sessao"])
 
-    if f.q and (fts := montar_fts(f.q)):
+    fts = montar_fts(f.q) if f.q else None
+    if fts and f.ordem == "relevancia":
         join = "JOIN licitacoes_fts f ON f.rowid = l.rowid"
         where.append("licitacoes_fts MATCH ?")
         params.append(fts)
+    elif fts:
+        # procura no objeto e também na descrição dos itens
+        where.append("(l.rowid IN (SELECT rowid FROM licitacoes_fts WHERE licitacoes_fts MATCH ?) OR l.id IN "
+                     "(SELECT i.licitacao_id FROM itens_fts fi JOIN itens i ON i.rowid = fi.rowid WHERE itens_fts MATCH ?))")
+        params += [fts, fts]
     elif f.ordem == "relevancia":
         ordem = ORDENS["sessao"]
 

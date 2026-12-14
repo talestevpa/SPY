@@ -2,7 +2,7 @@
 import logging
 import threading
 
-from . import agenda, config, fontes, pncp, recursos
+from . import agenda, config, fontes, itens, pncp, recursos
 from .db import Banco
 
 log = logging.getLogger("radar.tarefas")
@@ -33,6 +33,8 @@ def limpar_antigas(banco: Banco, dias: int = 180) -> int:
             # nunca apaga o que está no funil de alguém
             f") AND id NOT IN (SELECT licitacao_id FROM salvos)"
         )
+        # itens de licitações que saíram do Spy (os resultados ficam, para o histórico de preços)
+        con.execute("DELETE FROM itens WHERE licitacao_id NOT IN (SELECT id FROM licitacoes)")
         return cur.rowcount
 
 
@@ -73,6 +75,11 @@ class Agendador:
                 res["origem_recursos"] = recursos.enriquecer(self.banco)
             except Exception:
                 log.exception("Falha ao consultar fontes orçamentárias")
+            for nome, tarefa in (("itens", itens.enriquecer_itens), ("resultados", itens.enriquecer_resultados)):
+                try:
+                    res[nome] = tarefa(self.banco)
+                except Exception:
+                    log.exception("Falha ao buscar %s no PNCP", nome)
             res["salvos_removidos"] = limpar_salvos(self.banco)
             res["antigas_removidas"] = limpar_antigas(self.banco)
             return res

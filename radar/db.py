@@ -283,6 +283,64 @@ CREATE TABLE IF NOT EXISTS contrato_avisos (           -- marcos já avisados (p
     PRIMARY KEY (contrato_id, marco)
 );
 
+-- ---------------------------------------------------------- itens e resultados (PNCP)
+CREATE TABLE IF NOT EXISTS itens (
+    licitacao_id   TEXT NOT NULL,
+    numero         INTEGER NOT NULL,
+    descricao      TEXT NOT NULL,
+    quantidade     REAL,
+    unidade        TEXT,
+    valor_unitario REAL,
+    valor_total    REAL,
+    tipo           TEXT,                 -- Material ou Serviço
+    situacao       TEXT,
+    tem_resultado  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (licitacao_id, numero)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS itens_fts USING fts5(descricao, content='itens', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS itens_ai AFTER INSERT ON itens BEGIN
+  INSERT INTO itens_fts(rowid, descricao) VALUES (new.rowid, new.descricao);
+END;
+CREATE TRIGGER IF NOT EXISTS itens_ad AFTER DELETE ON itens BEGIN
+  INSERT INTO itens_fts(itens_fts, rowid, descricao) VALUES ('delete', old.rowid, old.descricao);
+END;
+CREATE TRIGGER IF NOT EXISTS itens_au AFTER UPDATE OF descricao ON itens BEGIN
+  INSERT INTO itens_fts(itens_fts, rowid, descricao) VALUES ('delete', old.rowid, old.descricao);
+  INSERT INTO itens_fts(rowid, descricao) VALUES (new.rowid, new.descricao);
+END;
+
+-- resultados ficam guardados mesmo depois que a licitação sai do Spy (histórico de preços)
+CREATE TABLE IF NOT EXISTS resultados (
+    licitacao_id     TEXT NOT NULL,
+    numero_item      INTEGER NOT NULL,
+    sequencial       INTEGER NOT NULL,
+    descricao        TEXT NOT NULL,
+    unidade          TEXT,
+    quantidade       REAL,
+    valor_unitario   REAL,
+    valor_estimado   REAL,                -- valor unitário estimado pelo órgão
+    desconto         REAL,
+    fornecedor_cnpj  TEXT,
+    fornecedor_nome  TEXT,
+    porte            TEXT,
+    data             TEXT,
+    orgao_nome       TEXT,
+    uf               TEXT,
+    municipio        TEXT,
+    segmento         TEXT,
+    link             TEXT,
+    PRIMARY KEY (licitacao_id, numero_item, sequencial)
+);
+CREATE INDEX IF NOT EXISTS ix_res_fornecedor ON resultados(fornecedor_cnpj);
+CREATE INDEX IF NOT EXISTS ix_res_data ON resultados(data);
+CREATE VIRTUAL TABLE IF NOT EXISTS resultados_fts USING fts5(descricao, content='resultados', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS res_ai AFTER INSERT ON resultados BEGIN
+  INSERT INTO resultados_fts(rowid, descricao) VALUES (new.rowid, new.descricao);
+END;
+CREATE TRIGGER IF NOT EXISTS res_ad AFTER DELETE ON resultados BEGIN
+  INSERT INTO resultados_fts(resultados_fts, rowid, descricao) VALUES ('delete', old.rowid, old.descricao);
+END;
+
 CREATE TABLE IF NOT EXISTS perfis (                 -- perfil de interesse (sugestões de licitações)
     usuario_id    INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     dados         TEXT NOT NULL,
@@ -383,6 +441,9 @@ class Banco:
         for col in ("data_base", "indice_reajuste"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE contratos ADD COLUMN {col} TEXT")
+        for col in ("itens_ok", "resultados_ok"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE licitacoes ADD COLUMN {col} TEXT")
         if "pncp_atualizado" not in cols:
             c.execute("ALTER TABLE licitacoes ADD COLUMN pncp_atualizado TEXT")
 
