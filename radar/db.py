@@ -341,6 +341,27 @@ CREATE TRIGGER IF NOT EXISTS res_ad AFTER DELETE ON resultados BEGIN
   INSERT INTO resultados_fts(resultados_fts, rowid, descricao) VALUES ('delete', old.rowid, old.descricao);
 END;
 
+CREATE TABLE IF NOT EXISTS carteira_arquivos (       -- "drive" de cada licitação da carteira
+    id            INTEGER PRIMARY KEY,
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    licitacao_id  TEXT NOT NULL,
+    pasta         TEXT NOT NULL DEFAULT 'Outros',
+    nome          TEXT NOT NULL,
+    caminho       TEXT NOT NULL,
+    tamanho       INTEGER,
+    criado_em     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_carq ON carteira_arquivos(usuario_id, licitacao_id);
+
+CREATE TABLE IF NOT EXISTS boletins (                -- boletim semanal da carteira
+    id            INTEGER PRIMARY KEY,
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    semana        TEXT NOT NULL,                     -- segunda-feira, AAAA-MM-DD
+    dados         TEXT NOT NULL,
+    criado_em     TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (usuario_id, semana)
+);
+
 CREATE TABLE IF NOT EXISTS checklists (              -- documentos de habilitação já separados, por licitação
     usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     licitacao_id  TEXT NOT NULL,

@@ -264,6 +264,11 @@ def tarefas_diarias(banco: Banco, agora: datetime | None = None) -> dict:
     if agora.hour >= config.HORA_RESUMO and not ja_rodou_hoje(banco, "resumo", hoje):
         marcar_rodou(banco, "resumo", hoje)  # marca antes: se falhar no meio, não repete mensagens
         feito["alertas"] = processar_alertas(banco)
+        from . import carteira
+        try:
+            feito["boletim"] = carteira.processar_semanal(banco, agora.date())
+        except Exception:
+            log.exception("Boletim semanal falhou")
         from . import resumo
         try:
             feito["resumo"] = resumo.processar(banco, agora)

@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -483,7 +483,9 @@ def _salvos(uid: int) -> list[dict]:
     with banco().conexao() as con:
         linhas = con.execute(
             "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em, "
-            "ck.total AS check_total, json_array_length(ck.marcados) AS check_feitos "
+            "ck.total AS check_total, json_array_length(ck.marcados) AS check_feitos, "
+            "(SELECT COUNT(*) FROM carteira_arquivos a WHERE a.usuario_id=s.usuario_id AND a.licitacao_id=s.licitacao_id) AS n_arquivos, "
+            f"(l.data_sessao IS NOT NULL AND l.data_sessao < {AGORA_BR}) AS vencida "
             "FROM salvos s JOIN licitacoes l ON l.id = s.licitacao_id "
             "LEFT JOIN checklists ck ON ck.usuario_id = s.usuario_id AND ck.licitacao_id = s.licitacao_id "
             "WHERE s.usuario_id=? ORDER BY l.data_sessao IS NULL, l.data_sessao",
@@ -520,9 +522,8 @@ def exportar_salvos(u: Usuario):
 
 @app.get("/salvos", tags=["salvos"])
 def listar_salvos(u: Usuario):
-    """Licitações salvas. Somem sozinhas quando a sessão acontece."""
+    """Licitações da carteira (as vencidas ficam até o usuário apagar)."""
     _exige(u, "licitacoes")
-    limpar_salvos(banco())
     return _salvos(u["uid"])
 
 
@@ -567,11 +568,140 @@ def atualizar_salvo(lic_id: str, dados: AtualizaSalvo, u: Usuario):
     return {"ok": True}
 
 
+class Remover(BaseModel):
+    ids: list[str]
+
+
+def _apagar_da_carteira(uid: int, ids: list[str]) -> int:
+    if not ids:
+        return 0
+    ph = ",".join("?" * len(ids))
+    with banco().conexao() as con:
+        caminhos = [r[0] for r in con.execute(
+            f"SELECT caminho FROM carteira_arquivos WHERE usuario_id=? AND licitacao_id IN ({ph})", [uid, *ids])]
+    with banco().escrita() as con:
+        n = con.execute(f"DELETE FROM salvos WHERE usuario_id=? AND licitacao_id IN ({ph})", [uid, *ids]).rowcount
+        con.execute(f"DELETE FROM checklists WHERE usuario_id=? AND licitacao_id IN ({ph})", [uid, *ids])
+        con.execute(f"DELETE FROM carteira_arquivos WHERE usuario_id=? AND licitacao_id IN ({ph})", [uid, *ids])
+    for c in caminhos:
+        _apagar(c)
+    return n
+
+
+@app.post("/salvos/remover", tags=["salvos"])
+def remover_varias(dados: Remover, u: Usuario):
+    """Apaga da carteira várias licitações de uma vez, com os arquivos e o checklist."""
+    _exige(u, "licitacoes")
+    return {"ok": True, "removidas": _apagar_da_carteira(u["uid"], [str(x) for x in dados.ids][:1000])}
+
+
+# ---------------------------------------------------------------- carteira: boletim e arquivos
+
+
+@app.get("/carteira/boletim", tags=["salvos"])
+def boletim_da_semana(u: Usuario, semana: str | None = None):
+    """Aberturas da semana (segunda a domingo) na carteira."""
+    _exige(u, "licitacoes")
+    try:
+        d = date.fromisoformat(semana) if semana else agenda.agora_br().date()
+    except ValueError:
+        raise HTTPException(422, "Data inválida")
+    return carteira.boletim(banco(), u["uid"], carteira.segunda(d))
+
+
+@app.get("/carteira/boletins", tags=["salvos"])
+def boletins_anteriores(u: Usuario):
+    _exige(u, "licitacoes")
+    return carteira.historico(banco(), u["uid"])
+
+
+@app.post("/carteira/boletim/registrar", tags=["salvos"])
+def registrar_boletim(u: Usuario):
+    """Registra agora o boletim desta semana (e manda o aviso)."""
+    _exige(u, "licitacoes")
+    return carteira.registrar(banco(), u["uid"], carteira.segunda(agenda.agora_br().date()))
+
+
+class ArquivoCarteira(BaseModel):
+    nome: str
+    conteudo: str
+    pasta: str = "Outros"
+
+
+class MudarArquivo(BaseModel):
+    nome: str | None = None
+    pasta: str | None = None
+
+
+def _pasta(p: str | None) -> str:
+    p = " ".join((p or "").split())[:40]
+    return p or "Outros"
+
+
+@app.get("/carteira/arquivos/{aid}", tags=["salvos"])
+def baixar_arquivo_carteira(aid: int, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+    if not r or not os.path.exists(r["caminho"]):
+        raise HTTPException(404, "Arquivo não encontrado")
+    return FileResponse(r["caminho"], filename=r["nome"])
+
+
+@app.put("/carteira/arquivos/{aid}", tags=["salvos"])
+def mudar_arquivo_carteira(aid: int, dados: MudarArquivo, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().escrita() as con:
+        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+        if not r:
+            raise HTTPException(404, "Arquivo não encontrado")
+        nome = re.sub(r"[^\w.\- ()]", "_", dados.nome.strip())[:120] if (dados.nome or "").strip() else r["nome"]
+        if os.path.splitext(nome)[1].lower() != os.path.splitext(r["nome"])[1].lower():
+            nome += os.path.splitext(r["nome"])[1]
+        con.execute("UPDATE carteira_arquivos SET nome=?, pasta=? WHERE id=?",
+                    (nome, _pasta(dados.pasta) if dados.pasta is not None else r["pasta"], aid))
+    return {"ok": True}
+
+
+@app.delete("/carteira/arquivos/{aid}", tags=["salvos"])
+def apagar_arquivo_carteira(aid: int, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().escrita() as con:
+        r = con.execute("SELECT caminho FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+        if not r:
+            raise HTTPException(404, "Arquivo não encontrado")
+        con.execute("DELETE FROM carteira_arquivos WHERE id=?", (aid,))
+    _apagar(r["caminho"])
+    return {"ok": True}
+
+
+@app.get("/carteira/{lic_id:path}/arquivos", tags=["salvos"])
+def arquivos_da_licitacao(lic_id: str, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        lista = [dict(r) for r in con.execute(
+            "SELECT id, pasta, nome, tamanho, criado_em FROM carteira_arquivos WHERE usuario_id=? AND licitacao_id=? ORDER BY pasta, nome",
+            (u["uid"], lic_id))]
+    return {"pastas": carteira.PASTAS, "arquivos": lista}
+
+
+@app.post("/carteira/{lic_id:path}/arquivos", tags=["salvos"], status_code=201)
+def enviar_arquivo_carteira(lic_id: str, arq: ArquivoCarteira, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone():
+            raise HTTPException(404, "Essa licitação não está na sua carteira")
+    caminho, nome = _guardar(f"carteira/{u['uid']}", "lic", Arquivo(nome=arq.nome, conteudo=arq.conteudo), TIPOS_DRIVE, 25)
+    with banco().escrita() as con:
+        aid = con.execute("INSERT INTO carteira_arquivos (usuario_id, licitacao_id, pasta, nome, caminho, tamanho) VALUES (?, ?, ?, ?, ?, ?)",
+                          (u["uid"], lic_id, _pasta(arq.pasta), nome, caminho, os.path.getsize(caminho))).lastrowid
+    return {"id": aid, "nome": nome, "pasta": _pasta(arq.pasta)}
+
+
 @app.delete("/salvos/{lic_id:path}", tags=["salvos"])
 def remover_salvo(lic_id: str, u: Usuario):
     _exige(u, "licitacoes")
-    with banco().escrita() as con:
-        con.execute("DELETE FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id))
+    _apagar_da_carteira(u["uid"], [lic_id])
     return {"ok": True}
 
 
@@ -1217,6 +1347,7 @@ class Arquivo(BaseModel):
 
 
 TIPOS_OK = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".doc", ".docx", ".zip", ".xml", ".txt"}
+TIPOS_DRIVE = TIPOS_OK | {".xls", ".xlsx", ".ods", ".odt", ".csv", ".rar", ".7z", ".pptx", ".rtf", ".p7s"}
 
 
 def _guardar(pasta: str, prefixo: str, arq: Arquivo, tipos=TIPOS_OK, max_mb: int = 15) -> tuple[str, str]:

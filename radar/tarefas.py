@@ -80,7 +80,6 @@ class Agendador:
                     res[nome] = tarefa(self.banco)
                 except Exception:
                     log.exception("Falha ao buscar %s no PNCP", nome)
-            res["salvos_removidos"] = limpar_salvos(self.banco)
             res["antigas_removidas"] = limpar_antigas(self.banco)
             return res
         finally:
@@ -89,13 +88,11 @@ class Agendador:
     def _loop(self):
         while not self.parar.is_set():
             try:
-                limpar_salvos(self.banco)
                 if config.COLETA_AUTOMATICA:
                     log.info("Coleta iniciada: %s", self.coletar_agora())
             except Exception:
                 log.exception("Falha na tarefa automática")
-            # limpa os salvos a cada 15 min; coleta no intervalo configurado
+            # coleta no intervalo configurado (as vencidas ficam na carteira até o usuário apagar)
             espera = config.COLETA_INTERVALO_HORAS * 3600
             while espera > 0 and not self.parar.wait(min(900, espera)):
                 espera -= 900
-                limpar_salvos(self.banco)
