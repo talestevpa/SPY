@@ -1,0 +1,128 @@
+"""Chama as rotas da API diretamente (com um FastAPI 'de mentira' se o real não estiver instalado)."""
+import importlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from unittest import mock
+
+try:
+    import fastapi
+    REAL = "stubs" not in (getattr(fastapi, "__file__", "") or "")
+except ImportError:
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "stubs"))
+    REAL = False
+
+from radar import agenda, auth, avisos, config, pncp
+from radar.db import Banco
+from test_radar import item_pncp
+
+
+@unittest.skipIf(REAL, "rodando com FastAPI de verdade: use os testes de navegador")
+class TesteRotas(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.m = importlib.import_module("radar.main")
+        self.b = Banco(os.path.join(self.dir.name, "t.db"))
+        auth.garantir_admin(self.b, "admin", "senha12345")
+        self.m.estado["banco"] = self.b
+        self.u = {"uid": 1, "adm": True}
+        pncp.salvar(self.b, [pncp.converter(item_pncp(1, "Merenda escolar", 250000, dias=5)),
+                             pncp.converter(item_pncp(2, "Obra BID", 9e6, dias=20))])
+        self.lic = "12345678000190-1-000001/2026"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def H(self):
+        return self.m.HTTPException
+
+    def test_conta(self):
+        m = self.m
+        r = m.atualizar_conta(m.Conta(email="eu@empresa.com", whatsapp="(85) 99999-1111"), self.u)
+        self.assertEqual(r["whatsapp"], "+5585999991111")
+        with self.assertRaises(self.H()):
+            m.atualizar_conta(m.Conta(email="ruim", whatsapp=None), self.u)
+        c = m.minha_conta(self.u)
+        self.assertEqual(c["email"], "eu@empresa.com")
+        self.assertFalse(c["whatsapp_automatico"])
+
+    def test_funil(self):
+        m = self.m
+        m.salvar(m.NovoSalvo(licitacao_id=self.lic, nota=None, etapa=None), self.u)
+        m.atualizar_salvo(self.lic, m.AtualizaSalvo(etapa="proposta", nota="Enviar até sexta", responsavel="Ana"), self.u)
+        s = m.listar_salvos(self.u)[0]
+        self.assertEqual((s["etapa"], s["nota"], s["responsavel"]), ("proposta", "Enviar até sexta", "Ana"))
+        with self.assertRaises(self.H()):
+            m.atualizar_salvo(self.lic, m.AtualizaSalvo(etapa="xyz"), self.u)
+        csv = m.exportar_salvos(self.u).body
+        self.assertTrue(csv.startswith("﻿"))
+        self.assertIn("Proposta enviada", csv)
+        self.assertIn("Merenda escolar", csv)
+
+    def test_exportar_busca(self):
+        m = self.m
+        r = m.exportar(m.Request([("q", "obra")]), self.u)
+        linhas = r.body.strip().splitlines()
+        self.assertEqual(len(linhas), 2)
+        self.assertIn("9000000,00", linhas[1])
+
+    def test_buscas_alerta(self):
+        m = self.m
+        bid = m.criar_busca(m.NovaBusca(nome="Merenda", filtros={"q": "merenda"}, alerta=False), self.u)["id"]
+        m.atualizar_busca(bid, m.AtualizaBusca(alerta=True), self.u)
+        b = m.listar_buscas(self.u)[0]
+        self.assertTrue(b["alerta"])
+        self.assertEqual(b["filtros"], {"q": "merenda"})
+        m.remover_busca(bid, self.u)
+        self.assertEqual(m.listar_buscas(self.u), [])
+
+    def test_eventos_e_agenda(self):
+        m = self.m
+        amanha = (agenda.agora_br() + timedelta(days=1)).strftime("%Y-%m-%d")
+        e = m.criar_evento(m.NovoEvento(titulo="Reunião", inicio=amanha + " 14:30", descricao="Sala 2",
+                                        lembretes=[60, 1440, 60], contato_ids=[], avisar_eu=True), self.u)
+        self.assertEqual(e["inicio"], amanha + " 14:30:00")
+        self.assertEqual(e["lembretes"], [1440, 60])
+        with self.assertRaises(self.H()):
+            m.criar_evento(m.NovoEvento(titulo="x", inicio="amanhã", lembretes=[]), self.u)
+        ev2 = m.evento_da_licitacao(self.lic, m.EventoDaLicitacao(lembretes=[1440], contato_ids=[]), self.u)
+        self.assertTrue(ev2["titulo"].startswith("Abertura: Merenda"))
+        m.salvar(m.NovoSalvo(licitacao_id=self.lic), self.u)
+        m.criar_documento(m.Documento(nome="CND Federal", validade=amanha, avisar_dias=15), self.u)
+        tipos = {i["tipo"] for i in m.ver_agenda(self.u, None, None)["itens"]}
+        self.assertEqual(tipos, {"evento", "abertura", "documento"})
+        m.atualizar_evento(e["id"], m.NovoEvento(titulo="Reunião nova", inicio=amanha, lembretes=[30], contato_ids=[]), self.u)
+        self.assertEqual(m._evento(e["id"], 1)["inicio"], amanha + " 09:00:00")
+        m.remover_evento(e["id"], self.u)
+        with self.assertRaises(self.H()):
+            m._evento(e["id"], 1)
+
+    def test_documentos(self):
+        m = self.m
+        m.criar_documento(m.Documento(nome="FGTS", validade="2030-01-10", observacao=None, avisar_dias=10), self.u)
+        d = m.listar_documentos(self.u)[0]
+        self.assertGreater(d["dias_restantes"], 1000)
+        with self.assertRaises(self.H()):
+            m.criar_documento(m.Documento(nome="x", validade="10/01/2030"), self.u)
+
+    def test_notificacoes(self):
+        m = self.m
+        avisos.notificar(self.b, 1, "Oi", "texto")
+        avisos.notificar(self.b, 1, "Oi 2", "texto")
+        r = m.listar_notificacoes(self.u)
+        self.assertEqual(r["nao_lidas"], 2)
+        m.marcar_lidas(m.Lidas(ids=[r["itens"][0]["id"]]), self.u)
+        self.assertEqual(m.listar_notificacoes(self.u)["nao_lidas"], 1)
+        m.marcar_lidas(m.Lidas(ids=[]), self.u)
+        self.assertEqual(m.listar_notificacoes(self.u)["nao_lidas"], 0)
+
+    def test_backup(self):
+        r = self.m.baixar_backup({"uid": 1, "adm": True})
+        self.assertTrue(os.path.exists(r.path))
+
+
+if __name__ == "__main__":
+    unittest.main()

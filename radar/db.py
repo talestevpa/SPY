@@ -1,0 +1,380 @@
+"""Banco de dados SQLite do Radar (arquivo único, sem servidor)."""
+import sqlite3
+import threading
+from contextlib import contextmanager
+
+ESQUEMA = """
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS licitacoes (
+    id                  TEXT PRIMARY KEY,         -- numeroControlePNCP
+    objeto              TEXT NOT NULL,
+    informacao          TEXT,
+    valor_estimado      REAL,
+    modalidade_id       INTEGER,
+    modalidade          TEXT,
+    srp                 INTEGER NOT NULL DEFAULT 0,  -- registro de preços
+    esfera              TEXT,                      -- federal|estadual|municipal|distrital
+    orgao_cnpj          TEXT,
+    orgao_nome          TEXT,
+    unidade_nome        TEXT,
+    uf                  TEXT,
+    municipio           TEXT,
+    municipio_ibge      TEXT,
+    ano                 INTEGER,
+    sequencial          INTEGER,
+    data_publicacao     TEXT,
+    data_abertura       TEXT,                      -- início do recebimento de propostas
+    data_sessao         TEXT,                      -- fim das propostas / disputa
+    situacao            TEXT,
+    amparo_legal        TEXT,
+    financiamento       TEXT,                      -- ex.: "BID,BNDES"
+    financiamento_tipo  TEXT,                      -- internacional|nacional
+    link_origem         TEXT,
+    link_pncp           TEXT,
+    fonte               TEXT NOT NULL DEFAULT 'pncp',  -- pncp|comprasgov|diario|petrobras
+    estatal             INTEGER NOT NULL DEFAULT 0,
+    atualizado_em       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_lic_valor   ON licitacoes(valor_estimado);
+CREATE INDEX IF NOT EXISTS ix_lic_uf      ON licitacoes(uf, municipio);
+CREATE INDEX IF NOT EXISTS ix_lic_sessao  ON licitacoes(data_sessao);
+CREATE INDEX IF NOT EXISTS ix_lic_esfera  ON licitacoes(esfera);
+
+-- Busca por palavras no objeto, ignorando acentos
+CREATE VIRTUAL TABLE IF NOT EXISTS licitacoes_fts USING fts5(
+    objeto, informacao, orgao_nome,
+    content='licitacoes', content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS lic_ai AFTER INSERT ON licitacoes BEGIN
+  INSERT INTO licitacoes_fts(rowid, objeto, informacao, orgao_nome)
+  VALUES (new.rowid, new.objeto, new.informacao, new.orgao_nome);
+END;
+CREATE TRIGGER IF NOT EXISTS lic_ad AFTER DELETE ON licitacoes BEGIN
+  INSERT INTO licitacoes_fts(licitacoes_fts, rowid, objeto, informacao, orgao_nome)
+  VALUES ('delete', old.rowid, old.objeto, old.informacao, old.orgao_nome);
+END;
+CREATE TRIGGER IF NOT EXISTS lic_au AFTER UPDATE ON licitacoes BEGIN
+  INSERT INTO licitacoes_fts(licitacoes_fts, rowid, objeto, informacao, orgao_nome)
+  VALUES ('delete', old.rowid, old.objeto, old.informacao, old.orgao_nome);
+  INSERT INTO licitacoes_fts(rowid, objeto, informacao, orgao_nome)
+  VALUES (new.rowid, new.objeto, new.informacao, new.orgao_nome);
+END;
+
+CREATE TABLE IF NOT EXISTS usuarios (
+    id         INTEGER PRIMARY KEY,
+    usuario    TEXT UNIQUE NOT NULL,
+    senha_hash TEXT NOT NULL,
+    admin      INTEGER NOT NULL DEFAULT 0,
+    criado_em  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS salvos (
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    licitacao_id  TEXT NOT NULL REFERENCES licitacoes(id) ON DELETE CASCADE,
+    nota          TEXT,
+    salvo_em      TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (usuario_id, licitacao_id)
+);
+
+CREATE TABLE IF NOT EXISTS contatos (
+    id         INTEGER PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome       TEXT NOT NULL,
+    whatsapp   TEXT NOT NULL,          -- formato internacional: +5511999998888
+    criado_em  TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (usuario_id, whatsapp)
+);
+
+CREATE TABLE IF NOT EXISTS envios (
+    id            INTEGER PRIMARY KEY,
+    contato_id    INTEGER REFERENCES contatos(id) ON DELETE SET NULL,
+    licitacao_id  TEXT,
+    status        TEXT,
+    detalhe       TEXT,
+    enviado_em    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS coletas (
+    id          INTEGER PRIMARY KEY,
+    inicio      TEXT NOT NULL DEFAULT (datetime('now')),
+    fim         TEXT,
+    novas       INTEGER DEFAULT 0,
+    atualizadas INTEGER DEFAULT 0,
+    erro        TEXT,
+    fonte       TEXT NOT NULL DEFAULT 'pncp'
+);
+
+-- buscas salvas no servidor, com alerta automático
+CREATE TABLE IF NOT EXISTS buscas (
+    id           INTEGER PRIMARY KEY,
+    usuario_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome         TEXT NOT NULL,
+    filtros      TEXT NOT NULL,              -- JSON com os filtros da tela
+    alerta       INTEGER NOT NULL DEFAULT 0, -- 1 = manda as novidades todo dia
+    ultimo_envio TEXT,
+    criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- eventos da agenda com lembretes
+CREATE TABLE IF NOT EXISTS eventos (
+    id           INTEGER PRIMARY KEY,
+    usuario_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    titulo       TEXT NOT NULL,
+    descricao    TEXT,
+    inicio       TEXT NOT NULL,              -- AAAA-MM-DD HH:MM:SS (horário de Brasília)
+    licitacao_id TEXT,
+    lembretes    TEXT NOT NULL DEFAULT '[1440,60]',  -- minutos antes (JSON)
+    contato_ids  TEXT NOT NULL DEFAULT '[]',         -- contatos de WhatsApp que recebem (JSON)
+    avisar_eu    INTEGER NOT NULL DEFAULT 1,
+    criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_evt_inicio ON eventos(inicio);
+CREATE TABLE IF NOT EXISTS lembretes_enviados (
+    evento_id INTEGER NOT NULL REFERENCES eventos(id) ON DELETE CASCADE,
+    minutos   INTEGER NOT NULL,
+    enviado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (evento_id, minutos)
+);
+
+-- documentos da empresa com validade (certidões etc.)
+CREATE TABLE IF NOT EXISTS documentos (
+    id           INTEGER PRIMARY KEY,
+    usuario_id   INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome         TEXT NOT NULL,
+    validade     TEXT NOT NULL,              -- AAAA-MM-DD
+    observacao   TEXT,
+    avisar_dias  INTEGER NOT NULL DEFAULT 15,
+    ultimo_aviso TEXT,
+    criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- caixa de notificações dentro do app
+CREATE TABLE IF NOT EXISTS notificacoes (
+    id         INTEGER PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    titulo     TEXT NOT NULL,
+    texto      TEXT,
+    link       TEXT,
+    lida       INTEGER NOT NULL DEFAULT 0,
+    criada_em  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_not_usuario ON notificacoes(usuario_id, lida);
+
+-- dados da empresa para o papel timbrado (um por usuário)
+CREATE TABLE IF NOT EXISTS empresa (
+    usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    dados      TEXT NOT NULL DEFAULT '{}',
+    logo       TEXT,                       -- caminho do arquivo da logo
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- análises de edital feitas pela IA (compartilhadas entre usuários)
+CREATE TABLE IF NOT EXISTS analises (
+    licitacao_id TEXT PRIMARY KEY,
+    dados        TEXT NOT NULL,
+    modelo       TEXT,
+    fonte_texto  TEXT,                     -- de onde veio o texto analisado
+    criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS controle (
+    chave TEXT PRIMARY KEY,
+    valor TEXT
+);
+
+-- ---------------------------------------------------------- contratos da empresa
+-- "empresa" = CNPJ (só números) de quem cadastrou; usuários com o mesmo CNPJ veem os mesmos contratos
+CREATE TABLE IF NOT EXISTS contratos (
+    id              INTEGER PRIMARY KEY,
+    empresa         TEXT NOT NULL,
+    usuario_id      INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    numero          TEXT,
+    orgao           TEXT,
+    orgao_cnpj      TEXT,
+    objeto          TEXT NOT NULL,
+    processo        TEXT,
+    modalidade      TEXT,
+    valor_inicial   REAL NOT NULL DEFAULT 0,
+    data_assinatura TEXT,
+    vigencia_inicio TEXT,
+    vigencia_fim    TEXT,
+    status          TEXT NOT NULL DEFAULT 'ativo',     -- ativo, suspenso, encerrado, rescindido
+    gestor_nome     TEXT,
+    gestor_email    TEXT,
+    gestor_telefone TEXT,
+    fiscal_nome     TEXT,
+    observacoes     TEXT,
+    avisar_dias     INTEGER NOT NULL DEFAULT 90,
+    licitacao_id    TEXT,
+    origem          TEXT NOT NULL DEFAULT 'manual',    -- manual ou comprasgov
+    chave_externa   TEXT,
+    criado_em       TEXT NOT NULL DEFAULT (datetime('now')),
+    atualizado_em   TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ctr_empresa ON contratos(empresa);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_ctr_externa ON contratos(empresa, chave_externa);
+
+CREATE TABLE IF NOT EXISTS contrato_itens (          -- planilha do contrato
+    id             INTEGER PRIMARY KEY,
+    contrato_id    INTEGER NOT NULL REFERENCES contratos(id) ON DELETE CASCADE,
+    numero         TEXT,
+    descricao      TEXT NOT NULL,
+    unidade        TEXT,
+    quantidade     REAL NOT NULL DEFAULT 0,
+    valor_unitario REAL NOT NULL DEFAULT 0,
+    qtd_executada  REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_cti_contrato ON contrato_itens(contrato_id);
+
+CREATE TABLE IF NOT EXISTS contrato_aditivos (
+    id                INTEGER PRIMARY KEY,
+    contrato_id       INTEGER NOT NULL REFERENCES contratos(id) ON DELETE CASCADE,
+    numero            TEXT,
+    tipo              TEXT NOT NULL DEFAULT 'prazo',   -- prazo, valor, prazo_valor, reequilibrio, apostilamento, outro
+    data              TEXT,
+    nova_vigencia_fim TEXT,
+    valor             REAL NOT NULL DEFAULT 0,         -- acréscimo (+) ou supressão (-)
+    descricao         TEXT,
+    arquivo           TEXT,
+    arquivo_nome      TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_cta_contrato ON contrato_aditivos(contrato_id);
+
+CREATE TABLE IF NOT EXISTS contrato_registros (       -- e-mails, notificações e documentos
+    id             INTEGER PRIMARY KEY,
+    contrato_id    INTEGER NOT NULL REFERENCES contratos(id) ON DELETE CASCADE,
+    tipo           TEXT NOT NULL,                     -- email, notificacao, documento
+    titulo         TEXT NOT NULL,
+    data           TEXT,
+    de_para        TEXT,
+    texto          TEXT,
+    prazo_resposta TEXT,
+    situacao       TEXT,                              -- pendente, respondida, arquivada
+    arquivo        TEXT,
+    arquivo_nome   TEXT,
+    usuario_id     INTEGER,
+    criado_em      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_ctg_contrato ON contrato_registros(contrato_id, tipo);
+
+CREATE TABLE IF NOT EXISTS contrato_financeiro (
+    id           INTEGER PRIMARY KEY,
+    contrato_id  INTEGER NOT NULL REFERENCES contratos(id) ON DELETE CASCADE,
+    tipo         TEXT NOT NULL,                       -- empenho, medicao, nota_fiscal, pagamento
+    numero       TEXT,
+    data         TEXT,
+    competencia  TEXT,
+    valor        REAL NOT NULL DEFAULT 0,
+    vencimento   TEXT,
+    situacao     TEXT,                                -- pendente, paga
+    descricao    TEXT,
+    arquivo      TEXT,
+    arquivo_nome TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ctf_contrato ON contrato_financeiro(contrato_id, tipo);
+
+CREATE TABLE IF NOT EXISTS contrato_avisos (           -- marcos já avisados (para não repetir)
+    contrato_id INTEGER NOT NULL REFERENCES contratos(id) ON DELETE CASCADE,
+    marco       TEXT NOT NULL,
+    enviado_em  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (contrato_id, marco)
+);
+
+CREATE TABLE IF NOT EXISTS uasgs (
+    codigo     TEXT PRIMARY KEY,
+    nome       TEXT,
+    uf         TEXT,
+    municipio  TEXT
+);
+"""
+
+_lock = threading.Lock()
+
+
+class Banco:
+    def __init__(self, caminho: str):
+        self.caminho = caminho
+        with self.conexao() as c:
+            c.executescript(ESQUEMA)
+            self._migrar(c)
+
+    @staticmethod
+    def _migrar(c):
+        """Atualiza bancos criados por versões anteriores sem perder dados."""
+        cols = {r[1] for r in c.execute("PRAGMA table_info(licitacoes)")}
+        novas = "fonte" not in cols or "estatal" not in cols
+        if "fonte" not in cols:
+            c.execute("ALTER TABLE licitacoes ADD COLUMN fonte TEXT NOT NULL DEFAULT 'pncp'")
+        if "estatal" not in cols:
+            c.execute("ALTER TABLE licitacoes ADD COLUMN estatal INTEGER NOT NULL DEFAULT 0")
+        if "fonte" not in {r[1] for r in c.execute("PRAGMA table_info(coletas)")}:
+            c.execute("ALTER TABLE coletas ADD COLUMN fonte TEXT NOT NULL DEFAULT 'pncp'")
+        for col, tipo in (("origens", "TEXT"), ("origem_detalhe", "TEXT"), ("origem_fonte", "TEXT"),
+                          ("origem_verificada", "INTEGER NOT NULL DEFAULT 0")):
+            if col not in cols:
+                c.execute(f"ALTER TABLE licitacoes ADD COLUMN {col} {tipo}")
+                if col == "origens":  # classifica pelo texto o que já está no banco
+                    from .recursos import classificar_texto, _juntar
+                    for r in c.execute("SELECT id, objeto, informacao, amparo_legal FROM licitacoes").fetchall():
+                        o, d = classificar_texto(r[1], r[2], r[3])
+                        if o or d:
+                            c.execute("UPDATE licitacoes SET origens=?, origem_detalhe=?, origem_fonte='texto' WHERE id=?",
+                                      (_juntar(o), ", ".join(d) or None, r[0]))
+        if "inserido_em" not in cols:
+            c.execute("ALTER TABLE licitacoes ADD COLUMN inserido_em TEXT")
+        scols = {r[1] for r in c.execute("PRAGMA table_info(salvos)")}
+        for col, tipo in (("etapa", "TEXT NOT NULL DEFAULT 'analisando'"), ("responsavel", "TEXT"), ("atualizado_em", "TEXT")):
+            if col not in scols:
+                c.execute(f"ALTER TABLE salvos ADD COLUMN {col} {tipo}")
+        dcols = {r[1] for r in c.execute("PRAGMA table_info(documentos)")}
+        for col in ("arquivo", "arquivo_nome"):
+            if col not in dcols:
+                c.execute(f"ALTER TABLE documentos ADD COLUMN {col} TEXT")
+        ucols = {r[1] for r in c.execute("PRAGMA table_info(usuarios)")}
+        for col in ("email", "whatsapp", "nome", "cpf", "cnpj"):
+            if col not in ucols:
+                c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} TEXT")
+        for col, tipo in (("modulos", "TEXT"), ("ativo", "INTEGER NOT NULL DEFAULT 1"), ("ultimo_acesso", "TEXT"),
+                          ("trocar_senha", "INTEGER NOT NULL DEFAULT 0"), ("cargo", "TEXT")):
+            if col not in ucols:
+                c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
+        if "certidoes_auto" not in ucols:
+            c.execute("ALTER TABLE usuarios ADD COLUMN certidoes_auto INTEGER NOT NULL DEFAULT 1")
+        c.execute("UPDATE usuarios SET email=lower(trim(email)) WHERE email IS NOT NULL AND email<>lower(trim(email))")
+        try:
+            c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_usu_email ON usuarios(email) WHERE email IS NOT NULL")
+        except sqlite3.IntegrityError:
+            pass  # e-mails repetidos antigos: o login usa o primeiro
+        for col in ("auto_tipo", "situacao", "emitida_em", "codigo"):
+            if col not in dcols:
+                c.execute(f"ALTER TABLE documentos ADD COLUMN {col} TEXT")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_lic_inserido ON licitacoes(inserido_em)")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_lic_origem ON licitacoes(origem_verificada, data_sessao)")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_lic_fonte ON licitacoes(fonte)")
+        c.execute("CREATE INDEX IF NOT EXISTS ix_lic_estatal ON licitacoes(estatal)")
+        if novas:
+            # garante o índice de busca íntegro antes de mexer nas linhas
+            c.execute("INSERT INTO licitacoes_fts(licitacoes_fts) VALUES('rebuild')")
+            from .estatais import eh_estatal
+            ids = [r[0] for r in c.execute("SELECT id, orgao_nome FROM licitacoes") if eh_estatal(r[1])]
+            c.executemany("UPDATE licitacoes SET estatal=1 WHERE id=?", [(i,) for i in ids])
+
+    @contextmanager
+    def conexao(self):
+        con = sqlite3.connect(self.caminho, timeout=30)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    @contextmanager
+    def escrita(self):
+        """Uma escrita por vez (o coletor roda em paralelo com a API)."""
+        with _lock, self.conexao() as con:
+            yield con

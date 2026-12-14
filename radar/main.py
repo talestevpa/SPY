@@ -1,0 +1,1806 @@
+"""API do Radar — pesquisa de licitações em todo o Brasil.
+
+Documentação interativa: abra /docs no navegador.
+"""
+import logging
+import os
+import secrets
+import threading
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from typing import Annotated
+
+import csv
+import io
+import json
+import re
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+
+import base64
+import urllib.parse
+import zipfile
+
+from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, pncp, recursos, whatsapp
+from .db import Banco
+from .tarefas import AGORA_BR, Agendador, limpar_salvos
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("radar")
+
+estado: dict = {}
+
+
+def _segredo() -> str:
+    if config.SEGREDO:
+        return config.SEGREDO
+    arq = os.path.join(os.path.dirname(config.DB_PATH) or ".", ".segredo")
+    if os.path.exists(arq):
+        return open(arq).read().strip()
+    s = secrets.token_urlsafe(48)
+    with open(arq, "w") as f:
+        f.write(s)
+    os.chmod(arq, 0o600)
+    return s
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI):
+    os.makedirs(os.path.dirname(config.DB_PATH) or ".", exist_ok=True)
+    banco = Banco(config.DB_PATH)
+    gerada = auth.garantir_admin(banco, config.ADMIN_USUARIO, config.ADMIN_SENHA)
+    if gerada:
+        log.warning("Administrador criado. Usuário: %s  Senha: %s", config.ADMIN_USUARIO, gerada)
+    estado["banco"] = banco
+    carregar_chaves(banco)
+    estado["segredo"] = _segredo()
+    estado["agendador"] = Agendador(banco)
+    estado["agendador"].iniciar()
+    yield
+    estado["agendador"].parar.set()
+
+
+app = FastAPI(
+    title="Spy — API",
+    version="1.0.0",
+    description="Pesquisa de licitações de todo o Brasil (fonte: PNCP), listas salvas e envio por WhatsApp.",
+    lifespan=ciclo_de_vida,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.SITE_ORIGENS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def banco() -> Banco:
+    return estado["banco"]
+
+
+# ---------------------------------------------------------------- login
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def usuario_atual(cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict:
+    dados = auth.ler_token(cred.credentials, estado["segredo"]) if cred else None
+    if not dados:
+        raise HTTPException(401, "Faça login para continuar")
+    with banco().conexao() as con:
+        r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE id=?", (dados["uid"],)).fetchone()
+    if not r or not r["ativo"]:
+        raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
+    dados["adm"] = bool(r["admin"])  # vale o que está no banco, não o que estava no token
+    dados["_mods"] = auth.modulos_de(r)
+    return dados
+
+
+NOMES_MODULOS = {m[0]: m[1] for m in auth.MODULOS}
+
+
+def _exige(u: dict, modulo: str):
+    """Barra quem não tem o módulo liberado."""
+    mods = u.get("_mods")
+    if mods is None:
+        with banco().conexao() as con:
+            r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+        if not r or not r["ativo"]:
+            raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
+        mods = auth.modulos_de(r)
+    if modulo not in mods:
+        raise HTTPException(403, f"Seu acesso não inclui o módulo {NOMES_MODULOS.get(modulo, modulo)}. Peça ao administrador.")
+
+
+def somente_admin(u: Annotated[dict, Depends(usuario_atual)]) -> dict:
+    if not u.get("adm"):
+        raise HTTPException(403, "Apenas o administrador pode fazer isso")
+    return u
+
+
+Usuario = Annotated[dict, Depends(usuario_atual)]
+Admin = Annotated[dict, Depends(somente_admin)]
+
+
+class Login(BaseModel):
+    usuario: str = Field(description="e-mail (ou o usuário antigo do administrador)")
+    senha: str
+    lembrar: bool = False  # mantém conectado por 30 dias
+
+
+class TrocaSenha(BaseModel):
+    senha_atual: str
+    nova_senha: str = Field(min_length=8)
+
+
+@app.get("/saude", tags=["sistema"])
+def saude():
+    return {"ok": True}
+
+
+@app.post("/auth/login", tags=["login"])
+def login(dados: Login):
+    u = auth.autenticar(banco(), dados.usuario, dados.senha)
+    if not u:
+        raise HTTPException(401, "E-mail ou senha incorretos")
+    if not u.get("ativo", 1):
+        raise HTTPException(403, "Seu acesso está bloqueado. Fale com o administrador.")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET ultimo_acesso=datetime('now') WHERE id=?", (u["id"],))
+    horas = 24 * 30 if dados.lembrar else config.TOKEN_HORAS
+    token = auth.criar_token(u["id"], bool(u["admin"]), estado["segredo"], horas)
+    return {"token": token, "usuario": u.get("nome") or u.get("email") or u["usuario"], "admin": bool(u["admin"]),
+            "expira_em_horas": horas, "trocar_senha": bool(u.get("trocar_senha"))}
+
+
+CAMPOS_PESSOA = "id, usuario, nome, email, cpf, cnpj, admin, criado_em, modulos, ativo, ultimo_acesso, trocar_senha, cargo"
+
+
+def _pessoa(r) -> dict:
+    d = dict(r)
+    d["admin"] = bool(d.get("admin"))
+    d["cpf_fmt"] = cadastro.fmt_cpf(d.get("cpf"))
+    d["cnpj_fmt"] = cadastro.fmt_cnpj(d.get("cnpj"))
+    d["cadastro_completo"] = all(d.get(k) for k in ("nome", "email", "cpf", "cnpj"))
+    d["modulos"] = auth.modulos_de(r)
+    d["todos_modulos"] = d.get("admin") or not dict(r).get("modulos")
+    d["ativo"] = bool(d.get("ativo", 1))
+    d["trocar_senha"] = bool(d.get("trocar_senha"))
+    return d
+
+
+@app.get("/modulos", tags=["login"])
+def lista_modulos(u: Usuario):
+    return [{"chave": k, "nome": n, "descricao": dsc} for k, n, dsc in auth.MODULOS]
+
+
+@app.get("/auth/eu", tags=["login"])
+def eu(u: Usuario):
+    with banco().conexao() as con:
+        r = con.execute(f"SELECT {CAMPOS_PESSOA} FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if not r:
+        raise HTTPException(401, "Usuário não existe mais")
+    d = _pessoa(r)
+    d["usuario"] = d.get("nome") or d.get("email") or d["usuario"]
+    return d
+
+
+@app.post("/auth/senha", tags=["login"])
+def trocar_senha(dados: TrocaSenha, u: Usuario):
+    with banco().conexao() as con:
+        r = con.execute("SELECT senha_hash FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if not r or not auth.conferir_senha(dados.senha_atual, r["senha_hash"]):
+        raise HTTPException(400, "Senha atual incorreta")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET senha_hash=?, trocar_senha=0 WHERE id=?", (auth.hash_senha(dados.nova_senha), u["uid"]))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- licitações
+
+
+@app.get("/licitacoes", tags=["licitações"])
+def pesquisar(
+    u: Usuario,
+    q: Annotated[str | None, Query(description='Palavras do objeto. Use "-palavra" para excluir e aspas para frase exata')] = None,
+    valor_min: float | None = None,
+    valor_max: float | None = None,
+    esfera: Annotated[list[str], Query(description="federal, estadual, municipal, distrital")] = [],
+    uf: Annotated[list[str], Query(description="Siglas: SP, RJ...")] = [],
+    municipio: str | None = None,
+    municipio_ibge: str | None = None,
+    modalidade: Annotated[list[int], Query(description="Códigos do PNCP (6 = pregão eletrônico...)")] = [],
+    srp: Annotated[bool | None, Query(description="true = só registro de preços; false = sem registro de preços")] = None,
+    financiamento: Annotated[list[str], Query(description="BID, BIRD, CAF, BNDES, NDB, FONPLATA, AFD, KfW ou 'qualquer'")] = [],
+    financiamento_tipo: Annotated[str | None, Query(description="internacional ou nacional")] = None,
+    abertura_de: Annotated[str | None, Query(description="Data da sessão a partir de (AAAA-MM-DD)")] = None,
+    abertura_ate: Annotated[str | None, Query(description="Data da sessão até (AAAA-MM-DD)")] = None,
+    publicado_de: str | None = None,
+    orgao: Annotated[str | None, Query(description="Nome ou CNPJ do órgão")] = None,
+    fonte: Annotated[list[str], Query(description="pncp, comprasgov, diario, petrobras")] = [],
+    estatal: Annotated[bool | None, Query(description="true = só empresas estatais; false = sem estatais")] = None,
+    origem: Annotated[list[str], Query(description="proprio, federal, estadual, emprestimo, nao_identificada")] = [],
+    somente_abertas: bool = True,
+    ordem: Annotated[str, Query(description="sessao, -sessao, valor, -valor, publicacao, relevancia")] = "sessao",
+    pagina: Annotated[int, Query(ge=1)] = 1,
+    por_pagina: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    _exige(u, "licitacoes")
+    f = busca.Filtros(
+        q=q, valor_min=valor_min, valor_max=valor_max, esfera=esfera, uf=uf, municipio=municipio,
+        municipio_ibge=municipio_ibge, modalidade=modalidade, srp=srp, financiamento=financiamento,
+        financiamento_tipo=financiamento_tipo, abertura_de=abertura_de, abertura_ate=abertura_ate,
+        publicado_de=publicado_de, orgao=orgao, fonte=fonte, estatal=estatal, origem=origem, somente_abertas=somente_abertas, ordem=ordem,
+        pagina=pagina, por_pagina=por_pagina,
+    )
+    resultado = busca.pesquisar(banco(), f)
+    with banco().conexao() as con:
+        salvos = {r[0] for r in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+    for item in resultado["itens"]:
+        item["salvo"] = item["id"] in salvos
+    return resultado
+
+
+QD_ORDEM = {"relevancia": "relevance", "recentes": "descending_date", "antigas": "ascending_date"}
+
+
+@app.get("/publicacoes", tags=["licitações"])
+def pesquisar_publicacoes(u: Usuario, q: str = "", dias: int = 30, ordem: str = "relevancia", pagina: int = 1):
+    """Pesquisa no texto completo dos diários oficiais municipais (Querido Diário), em tempo real."""
+    _exige(u, "licitacoes")
+    termo = " ".join((q or "").split())[:200]
+    if len(termo) < 3:
+        raise HTTPException(422, "Escreva pelo menos 3 letras para pesquisar nos diários oficiais")
+    dias = max(1, min(int(dias or 30), 3650))
+    pagina = max(1, min(int(pagina or 1), 50))
+    hoje = date.today()
+    qs = {"querystring": termo, "published_since": (hoje - timedelta(days=dias)).isoformat(), "published_until": hoje.isoformat(),
+          "excerpt_size": 420, "number_of_excerpts": 3, "pre_tags": "\u27e6", "post_tags": "\u27e7",
+          "size": 20, "offset": (pagina - 1) * 20, "sort_by": QD_ORDEM.get(ordem, "relevance")}
+    from .fontes import QD
+    try:
+        dados = pncp._get_json(f"{QD}/gazettes?" + urllib.parse.urlencode(qs), tentativas=2) or {}
+    except Exception as e:
+        log.info("Querido Diário indisponível: %s", e)
+        raise HTTPException(502, "Os diários oficiais não responderam agora. Tente de novo em instantes.")
+    itens = []
+    for g in dados.get("gazettes") or []:
+        trechos = [" ".join(str(t).split()) for t in (g.get("excerpts") or []) if str(t).strip()]
+        itens.append({"cidade": g.get("territory_name"), "uf": g.get("state_code"), "data": g.get("date"),
+                      "url": g.get("url"), "edicao": g.get("edition"), "extra": bool(g.get("is_extra_edition")),
+                      "trechos": trechos[:3]})
+    total = int(dados.get("total_gazettes") or 0)
+    return {"total": total, "pagina": pagina, "paginas": max(1, -(-min(total, 1000) // 20)), "itens": itens}
+
+
+@app.get("/licitacoes/opcoes", tags=["licitações"])
+def opcoes_de_filtro(u: Usuario):
+    """Listas para montar os filtros do site (UFs, modalidades, financiadores...)."""
+    _exige(u, "licitacoes")
+    return busca.opcoes(banco())
+
+
+COLUNAS_CSV = [
+    ("objeto", "Objeto"), ("orgao_nome", "Órgão"), ("municipio", "Município"), ("uf", "UF"), ("esfera", "Esfera"),
+    ("modalidade", "Modalidade"), ("valor_estimado", "Valor estimado (R$)"), ("data_abertura", "Propostas desde"),
+    ("data_sessao", "Abertura"), ("srp", "Registro de preços"), ("financiamento", "Financiamento"),
+    ("fonte", "Fonte"), ("link_pncp", "Link PNCP"), ("link_origem", "Link da fonte"), ("id", "Código"),
+]
+
+
+def _csv(itens: list[dict], extras: list[tuple[str, str]] | None = None, nome: str = "licitacoes") -> Response:
+    cols = COLUNAS_CSV + (extras or [])
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow([c[1] for c in cols])
+    for x in itens:
+        linha = []
+        for k, _ in cols:
+            v = x.get(k)
+            if isinstance(v, bool):
+                v = "Sim" if v else "Não"
+            elif isinstance(v, list):
+                v = ", ".join(v)
+            elif isinstance(v, float):
+                v = f"{v:.2f}".replace(".", ",")
+            elif k in ("data_sessao", "data_abertura") and v:
+                v = f"{v[8:10]}/{v[5:7]}/{v[:4]} {v[11:16]}".strip()
+            linha.append("" if v is None else v)
+        w.writerow(linha)
+    corpo = "\ufeff" + buf.getvalue()  # BOM: o Excel abre com acentos certos
+    return Response(corpo, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}.csv"'})
+
+
+def _filtros_da_url(request: Request) -> dict:
+    d: dict = {}
+    for k, v in request.query_params.multi_items():
+        if k in ("esfera", "uf", "modalidade", "financiamento", "fonte"):
+            d.setdefault(k, []).append(v)
+        else:
+            d[k] = v
+    return d
+
+
+@app.get("/licitacoes/exportar", tags=["licitações"])
+def exportar(request: Request, u: Usuario):
+    """Planilha (CSV para Excel) com os mesmos filtros da busca, até 5.000 linhas."""
+    _exige(u, "licitacoes")
+    f = busca.filtros_de_dict(_filtros_da_url(request))
+    f.por_pagina, itens = 100, []
+    for pag in range(1, 51):
+        f.pagina = pag
+        r = busca.pesquisar(banco(), f)
+        itens += r["itens"]
+        if pag >= r["paginas"]:
+            break
+    return _csv(itens, nome="spy-licitacoes")
+
+
+def _licitacao(lic_id: str) -> dict:
+    lic = busca.obter(banco(), lic_id)
+    if not lic:
+        raise HTTPException(404, "Licitação não encontrada")
+    return lic
+
+
+# Os IDs do PNCP têm barra (ex.: 12345678000190-1-000045/2026), por isso ":path".
+# As rotas mais específicas precisam vir antes da genérica.
+
+
+@app.get("/licitacoes/{lic_id:path}/edital", tags=["licitações"])
+def edital(lic_id: str, u: Usuario):
+    """Arquivos do edital (edital, termo de referência, anexos) com link de download."""
+    _exige(u, "licitacoes")
+    lic = _licitacao(lic_id)
+    if lic.get("fonte") and lic["fonte"] != "pncp":
+        nomes = {"comprasgov": "Abrir no Compras.gov.br", "diario": "Abrir o diário oficial", "petrobras": "Abrir na Petronect"}
+        arquivos = [{"titulo": nomes.get(lic["fonte"], "Abrir na fonte"), "tipo": None, "url": lic.get("link_origem")}] if lic.get("link_origem") else []
+        return {"licitacao_id": lic_id, "pagina_pncp": None, "sistema_origem": lic.get("link_origem"), "arquivos": arquivos}
+    try:
+        arquivos = pncp.arquivos_edital(lic)
+    except Exception as e:
+        log.warning("Falha ao buscar arquivos no PNCP: %s", e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+    return {"licitacao_id": lic_id, "pagina_pncp": lic.get("link_pncp"),
+            "sistema_origem": lic.get("link_origem"), "arquivos": arquivos}
+
+
+class Envio(BaseModel):
+    contato_ids: list[int] = []
+    numeros: list[str] = Field(default=[], description="Números avulsos, ex.: +5511999998888")
+
+
+@app.post("/licitacoes/{lic_id:path}/enviar", tags=["whatsapp"])
+def enviar_whatsapp(lic_id: str, dados: Envio, u: Usuario):
+    """Envia a licitação por WhatsApp. Sem a API da Meta configurada, devolve links wa.me para um clique."""
+    _exige(u, "contatos")
+    lic = _licitacao(lic_id)
+    destinos: list[tuple[int | None, str, str]] = []
+    if dados.contato_ids:
+        with banco().conexao() as con:
+            ph = ",".join("?" * len(dados.contato_ids))
+            for r in con.execute(
+                f"SELECT id, nome, whatsapp FROM contatos WHERE usuario_id=? AND id IN ({ph})",
+                [u["uid"], *dados.contato_ids],
+            ):
+                destinos.append((r["id"], r["nome"], r["whatsapp"]))
+    for n in dados.numeros:
+        try:
+            destinos.append((None, n, whatsapp.normalizar_numero(n)))
+        except whatsapp.NumeroInvalido as e:
+            raise HTTPException(422, f"{n}: {e}")
+    if not destinos:
+        raise HTTPException(422, "Escolha pelo menos um contato ou número")
+
+    resultados = []
+    for cid, nome, numero in destinos:
+        res = whatsapp.enviar(numero, lic)
+        resultados.append({"contato_id": cid, "nome": nome, "whatsapp": numero, **res})
+    with banco().escrita() as con:
+        con.executemany(
+            "INSERT INTO envios (contato_id, licitacao_id, status, detalhe) VALUES (?, ?, ?, ?)",
+            [(r["contato_id"], lic_id, r["status"], r.get("detalhe") or r.get("id")) for r in resultados],
+        )
+    return {"modo": "cloud_api" if whatsapp.cloud_api_configurada() else "links", "resultados": resultados}
+
+
+# ---------------------------------------------------------------- salvos
+
+
+class NovoSalvo(BaseModel):
+    licitacao_id: str
+    nota: str | None = None
+    etapa: str | None = None
+
+
+class AtualizaSalvo(BaseModel):
+    etapa: str | None = None
+    nota: str | None = None
+    responsavel: str | None = None
+
+
+def _salvos(uid: int) -> list[dict]:
+    with banco().conexao() as con:
+        linhas = con.execute(
+            "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em "
+            "FROM salvos s JOIN licitacoes l ON l.id = s.licitacao_id "
+            "WHERE s.usuario_id=? ORDER BY l.data_sessao IS NULL, l.data_sessao",
+            (uid,),
+        ).fetchall()
+    return [busca.formatar(dict(r)) for r in linhas]
+
+
+@app.get("/salvos/exportar", tags=["salvos"])
+def exportar_salvos(u: Usuario):
+    _exige(u, "licitacoes")
+    itens = _salvos(u["uid"])
+    for x in itens:
+        x["etapa"] = agenda.NOMES_ETAPAS.get(x.get("etapa"), x.get("etapa"))
+    return _csv(itens, [("etapa", "Etapa"), ("responsavel", "Responsável"), ("nota", "Anotações")], "spy-funil")
+
+
+@app.get("/salvos", tags=["salvos"])
+def listar_salvos(u: Usuario):
+    """Licitações salvas. Somem sozinhas quando a sessão acontece."""
+    _exige(u, "licitacoes")
+    limpar_salvos(banco())
+    return _salvos(u["uid"])
+
+
+@app.post("/salvos", tags=["salvos"], status_code=201)
+def salvar(dados: NovoSalvo, u: Usuario):
+    _exige(u, "licitacoes")
+    lic = _licitacao(dados.licitacao_id)
+    with banco().conexao() as con:
+        ja_passou = lic.get("data_sessao") and con.execute(
+            f"SELECT ? < {AGORA_BR}", (lic["data_sessao"],)).fetchone()[0]
+    if ja_passou:
+        raise HTTPException(409, "Essa licitação já aconteceu")
+    etapa = dados.etapa if dados.etapa in agenda.ETAPAS else "analisando"
+    with banco().escrita() as con:
+        con.execute(
+            "INSERT INTO salvos (usuario_id, licitacao_id, nota, etapa, atualizado_em) VALUES (?, ?, ?, ?, datetime('now')) "
+            "ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET nota=COALESCE(excluded.nota, nota)",
+            (u["uid"], dados.licitacao_id, dados.nota, etapa),
+        )
+    return {"ok": True}
+
+
+@app.put("/salvos/{lic_id:path}", tags=["salvos"])
+def atualizar_salvo(lic_id: str, dados: AtualizaSalvo, u: Usuario):
+    """Muda a etapa no funil, a anotação ou o responsável."""
+    _exige(u, "licitacoes")
+    if dados.etapa is not None and dados.etapa not in agenda.ETAPAS:
+        raise HTTPException(422, "Etapa inválida")
+    campos, valores = [], []
+    for k in ("etapa", "nota", "responsavel"):
+        v = getattr(dados, k)
+        if v is not None:
+            campos.append(f"{k}=?")
+            valores.append(v.strip()[:2000] if k != "etapa" else v)
+    if not campos:
+        return {"ok": True}
+    with banco().escrita() as con:
+        n = con.execute(f"UPDATE salvos SET {', '.join(campos)}, atualizado_em=datetime('now') "
+                        "WHERE usuario_id=? AND licitacao_id=?", [*valores, u["uid"], lic_id]).rowcount
+    if not n:
+        raise HTTPException(404, "Essa licitação não está nas suas salvas")
+    return {"ok": True}
+
+
+@app.delete("/salvos/{lic_id:path}", tags=["salvos"])
+def remover_salvo(lic_id: str, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().escrita() as con:
+        con.execute("DELETE FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- contatos
+
+
+class NovoContato(BaseModel):
+    nome: str = Field(min_length=1, max_length=120)
+    whatsapp: str = Field(description="Com DDI para outros países: +351 912 345 678. Sem DDI = Brasil.")
+
+
+@app.get("/contatos", tags=["whatsapp"])
+def listar_contatos(u: Usuario):
+    _exige(u, "contatos")
+    with banco().conexao() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT id, nome, whatsapp, criado_em FROM contatos WHERE usuario_id=? ORDER BY nome", (u["uid"],))]
+
+
+@app.post("/contatos", tags=["whatsapp"], status_code=201)
+def criar_contato(dados: NovoContato, u: Usuario):
+    _exige(u, "contatos")
+    try:
+        numero = whatsapp.normalizar_numero(dados.whatsapp)
+    except whatsapp.NumeroInvalido as e:
+        raise HTTPException(422, str(e))
+    with banco().escrita() as con:
+        if con.execute("SELECT 1 FROM contatos WHERE usuario_id=? AND whatsapp=?", (u["uid"], numero)).fetchone():
+            raise HTTPException(409, "Esse número já está cadastrado")
+        cid = con.execute(
+            "INSERT INTO contatos (usuario_id, nome, whatsapp) VALUES (?, ?, ?)",
+            (u["uid"], dados.nome.strip(), numero),
+        ).lastrowid
+    return {"id": cid, "nome": dados.nome.strip(), "whatsapp": numero}
+
+
+@app.delete("/contatos/{contato_id}", tags=["whatsapp"])
+def remover_contato(contato_id: int, u: Usuario):
+    _exige(u, "contatos")
+    with banco().escrita() as con:
+        n = con.execute("DELETE FROM contatos WHERE id=? AND usuario_id=?", (contato_id, u["uid"])).rowcount
+    if not n:
+        raise HTTPException(404, "Contato não encontrado")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- administração
+
+
+class DadosPessoa(BaseModel):
+    nome: str = Field(min_length=3, max_length=120)
+    email: str
+    cpf: str
+    cnpj: str = Field(description="CNPJ da empresa")
+    admin: bool = False
+    cargo: str | None = None
+    modulos: list[str] | None = Field(default=None, description="módulos liberados; vazio/None = todos")
+    ativo: bool = True
+
+
+class NovoUsuario(DadosPessoa):
+    senha: str = Field(min_length=8)
+
+
+def _validar_pessoa(d, uid_atual: int | None = None) -> dict:
+    try:
+        v = {"nome": " ".join(d.nome.split()), "email": cadastro.email(d.email), "cpf": cadastro.cpf(d.cpf),
+             "cnpj": cadastro.cnpj(d.cnpj)}
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    if len(v["nome"]) < 3:
+        raise HTTPException(422, "Escreva o nome completo")
+    with banco().conexao() as con:
+        r = con.execute("SELECT id FROM usuarios WHERE (email=? OR usuario=?) AND id<>?",
+                        (v["email"], v["email"], uid_atual or 0)).fetchone()
+    if r:
+        raise HTTPException(409, "Já existe um usuário com esse e-mail")
+    return v
+
+
+def _preencher_empresa(uid: int, cnpj: str):
+    """Se a tela Empresa ainda está vazia, busca razão social e endereço pelo CNPJ (em segundo plano)."""
+    def tarefa():
+        dados, _ = _empresa(uid)
+        if dados.get("razao_social"):
+            return
+        try:
+            achado = cadastro.consultar_cnpj(cnpj)
+        except Exception as e:
+            log.info("CNPJ %s não consultado: %s", cnpj, e)
+            achado = {"cnpj": cadastro.fmt_cnpj(cnpj)}
+        novos = {**{k: v for k, v in achado.items() if k in declaracoes.CAMPOS_EMPRESA}, **{k: v for k, v in dados.items() if v}}
+        with banco().escrita() as con:
+            con.execute("INSERT INTO empresa (usuario_id, dados) VALUES (?, ?) ON CONFLICT(usuario_id) DO UPDATE SET "
+                        "dados=excluded.dados, atualizado_em=datetime('now')", (uid, json.dumps(novos, ensure_ascii=False)))
+    threading.Thread(target=tarefa, daemon=True).start()
+
+
+@app.post("/admin/coletar", tags=["administração"], status_code=202)
+def coletar_agora(adm: Admin):
+    """Dispara uma coleta no PNCP agora (roda em segundo plano)."""
+    ag: Agendador = estado["agendador"]
+    if ag.coletando.locked():
+        return {"ok": False, "mensagem": "Já existe uma coleta em andamento"}
+    threading.Thread(target=ag.coletar_agora, daemon=True).start()
+    return {"ok": True, "mensagem": "Coleta iniciada. Veja o andamento em /admin/coletas"}
+
+
+@app.get("/admin/coletas", tags=["administração"])
+def historico_coletas(adm: Admin):
+    with banco().conexao() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM coletas ORDER BY id DESC LIMIT 30")]
+
+
+@app.get("/admin/usuarios", tags=["administração"])
+def listar_usuarios(adm: Admin):
+    with banco().conexao() as con:
+        return [_pessoa(r) for r in con.execute(f"SELECT {CAMPOS_PESSOA} FROM usuarios ORDER BY id")]
+
+
+@app.post("/admin/usuarios", tags=["administração"], status_code=201)
+def criar_usuario(dados: NovoUsuario, adm: Admin):
+    """Cria um acesso. O login é o e-mail."""
+    v = _validar_pessoa(dados)
+    with banco().escrita() as con:
+        uid = con.execute(
+            "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, cargo, modulos, ativo, trocar_senha) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            (v["email"], auth.hash_senha(dados.senha), int(dados.admin), v["nome"], v["email"], v["cpf"], v["cnpj"],
+             (dados.cargo or "").strip()[:80] or None, auth.limpar_modulos(dados.modulos), int(dados.ativo)),
+        ).lastrowid
+    _preencher_empresa(uid, v["cnpj"])
+    return {"id": uid, "usuario": v["email"], **v, "admin": dados.admin}
+
+
+@app.put("/admin/usuarios/{uid}", tags=["administração"])
+def editar_usuario(uid: int, dados: DadosPessoa, adm: Admin):
+    v = _validar_pessoa(dados, uid)
+    if uid == adm["uid"] and (not dados.admin or not dados.ativo):
+        raise HTTPException(400, "Você não pode tirar o seu próprio acesso de administrador nem se bloquear")
+    with banco().escrita() as con:
+        r = con.execute("SELECT usuario, email FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "Usuário não encontrado")
+        login = v["email"] if (not r["email"] or r["usuario"] == r["email"] or "@" in r["usuario"]) else r["usuario"]
+        con.execute("UPDATE usuarios SET nome=?, email=?, cpf=?, cnpj=?, admin=?, usuario=?, cargo=?, modulos=?, ativo=? WHERE id=?",
+                    (v["nome"], v["email"], v["cpf"], v["cnpj"], int(dados.admin), login, (dados.cargo or "").strip()[:80] or None,
+                     auth.limpar_modulos(dados.modulos), int(dados.ativo), uid))
+    _preencher_empresa(uid, v["cnpj"])
+    return {"ok": True}
+
+
+class NovaSenha(BaseModel):
+    nova_senha: str = Field(min_length=8)
+
+
+@app.put("/admin/usuarios/{uid}/senha", tags=["administração"])
+def redefinir_senha(uid: int, dados: NovaSenha, adm: Admin):
+    with banco().escrita() as con:
+        n = con.execute("UPDATE usuarios SET senha_hash=?, trocar_senha=1 WHERE id=?", (auth.hash_senha(dados.nova_senha), uid)).rowcount
+    if not n:
+        raise HTTPException(404, "Usuário não encontrado")
+    return {"ok": True}
+
+
+class Situacao(BaseModel):
+    ativo: bool
+
+
+@app.put("/admin/usuarios/{uid}/situacao", tags=["administração"])
+def bloquear_usuario(uid: int, dados: Situacao, adm: Admin):
+    """Bloqueia (ativo=false) ou libera de novo o acesso, sem apagar nada."""
+    if uid == adm["uid"]:
+        raise HTTPException(400, "Você não pode bloquear a si mesmo")
+    with banco().escrita() as con:
+        n = con.execute("UPDATE usuarios SET ativo=? WHERE id=?", (int(dados.ativo), uid)).rowcount
+    if not n:
+        raise HTTPException(404, "Usuário não encontrado")
+    return {"ok": True}
+
+
+@app.delete("/admin/usuarios/{uid}", tags=["administração"])
+def remover_usuario(uid: int, adm: Admin):
+    if uid == adm["uid"]:
+        raise HTTPException(400, "Você não pode remover a si mesmo")
+    with banco().escrita() as con:
+        n = con.execute("DELETE FROM usuarios WHERE id=?", (uid,)).rowcount
+    if not n:
+        raise HTTPException(404, "Usuário não encontrado")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- minha conta
+
+
+class Conta(BaseModel):
+    email: str | None = None
+    whatsapp: str | None = None
+    nome: str | None = None
+    cpf: str | None = None
+    cnpj: str | None = None
+
+
+@app.get("/conta", tags=["conta"])
+def minha_conta(u: Usuario):
+    with banco().conexao() as con:
+        r = con.execute(f"SELECT {CAMPOS_PESSOA}, whatsapp FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    return {**_pessoa(r), "whatsapp_automatico": whatsapp.cloud_api_configurada(),
+            "email_configurado": avisos.email_configurado(), "ia_configurada": ia.configurada()}
+
+
+@app.put("/conta", tags=["conta"])
+def atualizar_conta(dados: Conta, u: Usuario):
+    email = (dados.email or "").strip() or None
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "E-mail inválido")
+    numero = None
+    if (dados.whatsapp or "").strip():
+        try:
+            numero = whatsapp.normalizar_numero(dados.whatsapp)
+        except whatsapp.NumeroInvalido as e:
+            raise HTTPException(422, str(e))
+    with banco().conexao() as con:
+        atual = dict(con.execute("SELECT usuario, nome, email, cpf, cnpj FROM usuarios WHERE id=?", (u["uid"],)).fetchone())
+    novo = {"nome": atual["nome"], "cpf": atual["cpf"], "cnpj": atual["cnpj"]}
+    try:
+        if email:
+            email = cadastro.email(email)
+        elif atual["email"]:
+            raise HTTPException(422, "O e-mail é o seu login: não pode ficar em branco")
+        if dados.nome is not None:
+            novo["nome"] = " ".join(dados.nome.split()) or None
+        if dados.cpf is not None:
+            novo["cpf"] = cadastro.cpf(dados.cpf) if cadastro.digitos(dados.cpf) else None
+        if dados.cnpj is not None:
+            novo["cnpj"] = cadastro.cnpj(dados.cnpj) if cadastro.digitos(dados.cnpj) else None
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    if email:
+        with banco().conexao() as con:
+            if con.execute("SELECT 1 FROM usuarios WHERE (email=? OR usuario=?) AND id<>?", (email, email, u["uid"])).fetchone():
+                raise HTTPException(409, "Esse e-mail já é usado por outro usuário")
+    login = email if email and (not atual["email"] or atual["usuario"] == atual["email"] or "@" in atual["usuario"]) \
+        else atual["usuario"]
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET email=?, whatsapp=?, nome=?, cpf=?, cnpj=?, usuario=? WHERE id=?",
+                    (email, numero, novo["nome"], novo["cpf"], novo["cnpj"], login, u["uid"]))
+    if novo["cnpj"] and novo["cnpj"] != atual["cnpj"]:
+        _preencher_empresa(u["uid"], novo["cnpj"])
+    return {"ok": True, "email": email, "whatsapp": numero, **novo}
+
+
+@app.post("/conta/testar-aviso", tags=["conta"])
+def testar_aviso(u: Usuario):
+    """Manda um aviso de teste para conferir WhatsApp e e-mail."""
+    return avisos.avisar(banco(), u["uid"], "Teste do Spy", "Se você recebeu isto, os avisos estão funcionando.")
+
+
+# ---------------------------------------------------------------- buscas salvas e alertas
+
+
+class NovaBusca(BaseModel):
+    nome: str = Field(min_length=1, max_length=80)
+    filtros: dict = {}
+    alerta: bool = False
+
+
+class AtualizaBusca(BaseModel):
+    nome: str | None = None
+    alerta: bool | None = None
+    filtros: dict | None = None
+
+
+@app.get("/buscas", tags=["alertas"])
+def listar_buscas(u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        linhas = [dict(r) for r in con.execute("SELECT * FROM buscas WHERE usuario_id=? ORDER BY id", (u["uid"],))]
+    for b in linhas:
+        b["filtros"] = json.loads(b["filtros"] or "{}")
+        b["alerta"] = bool(b["alerta"])
+    return linhas
+
+
+@app.post("/buscas", tags=["alertas"], status_code=201)
+def criar_busca(dados: NovaBusca, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().escrita() as con:
+        bid = con.execute("INSERT INTO buscas (usuario_id, nome, filtros, alerta) VALUES (?, ?, ?, ?)",
+                          (u["uid"], dados.nome.strip(), json.dumps(dados.filtros), int(dados.alerta))).lastrowid
+    return {"id": bid}
+
+
+@app.put("/buscas/{bid}", tags=["alertas"])
+def atualizar_busca(bid: int, dados: AtualizaBusca, u: Usuario):
+    _exige(u, "licitacoes")
+    campos, valores = [], []
+    if dados.nome is not None:
+        campos.append("nome=?"); valores.append(dados.nome.strip()[:80])
+    if dados.alerta is not None:
+        campos.append("alerta=?"); valores.append(int(dados.alerta))
+        if dados.alerta:  # a partir de agora: não manda o que já existia
+            campos.append("ultimo_envio=datetime('now')")
+    if dados.filtros is not None:
+        campos.append("filtros=?"); valores.append(json.dumps(dados.filtros))
+    if campos:
+        with banco().escrita() as con:
+            n = con.execute(f"UPDATE buscas SET {', '.join(campos)} WHERE id=? AND usuario_id=?",
+                            [*valores, bid, u["uid"]]).rowcount
+        if not n:
+            raise HTTPException(404, "Busca não encontrada")
+    return {"ok": True}
+
+
+@app.delete("/buscas/{bid}", tags=["alertas"])
+def remover_busca(bid: int, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().escrita() as con:
+        con.execute("DELETE FROM buscas WHERE id=? AND usuario_id=?", (bid, u["uid"]))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- agenda e lembretes
+
+
+class NovoEvento(BaseModel):
+    titulo: str = Field(min_length=1, max_length=200)
+    inicio: str = Field(description="AAAA-MM-DD HH:MM (horário de Brasília)")
+    descricao: str | None = None
+    lembretes: list[int] = [1440, 60]
+    contato_ids: list[int] = []
+    avisar_eu: bool = True
+    licitacao_id: str | None = None
+
+
+class EventoDaLicitacao(BaseModel):
+    lembretes: list[int] = [1440, 60]
+    contato_ids: list[int] = []
+
+
+def _data_evento(v: str) -> str:
+    v = (v or "").strip().replace("T", " ")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", v):
+        v += ":00"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        v += " 09:00:00"
+    try:
+        agenda._ler(v)
+    except ValueError:
+        raise HTTPException(422, "Data inválida. Use AAAA-MM-DD HH:MM")
+    return v
+
+
+def _evento(eid: int, uid: int) -> dict:
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM eventos WHERE id=? AND usuario_id=?", (eid, uid)).fetchone()
+    if not r:
+        raise HTTPException(404, "Evento não encontrado")
+    e = dict(r)
+    e["lembretes"] = avisos.lista_json(e["lembretes"])
+    e["contato_ids"] = avisos.lista_json(e["contato_ids"])
+    e["avisar_eu"] = bool(e["avisar_eu"])
+    return e
+
+
+@app.get("/agenda", tags=["agenda"])
+def ver_agenda(u: Usuario, de: str | None = None, ate: str | None = None):
+    """Eventos, aberturas das licitações salvas e vencimento de documentos no período."""
+    _exige(u, "agenda")
+    hoje = agenda.agora_br().date()
+    de = de or (hoje.replace(day=1)).isoformat()
+    ate = ate or (hoje.replace(day=28) + timedelta(days=40)).isoformat()
+    itens = []
+    with banco().conexao() as con:
+        for r in con.execute("SELECT * FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+1 day') "
+                             "ORDER BY inicio", (u["uid"], de, ate)):
+            e = dict(r)
+            itens.append({"tipo": "evento", "id": e["id"], "titulo": e["titulo"], "quando": e["inicio"],
+                          "descricao": e["descricao"], "licitacao_id": e["licitacao_id"],
+                          "lembretes": avisos.lista_json(e["lembretes"]), "contato_ids": avisos.lista_json(e["contato_ids"]),
+                          "avisar_eu": bool(e["avisar_eu"])})
+        for r in con.execute("SELECT l.id, l.objeto, l.data_sessao, l.orgao_nome, s.etapa FROM salvos s "
+                             "JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? AND l.data_sessao >= ? "
+                             "AND l.data_sessao < date(?, '+1 day')", (u["uid"], de, ate)):
+            itens.append({"tipo": "abertura", "licitacao_id": r["id"], "titulo": r["objeto"], "quando": r["data_sessao"],
+                          "descricao": r["orgao_nome"], "etapa": r["etapa"]})
+        for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND validade >= ? AND validade <= ?",
+                             (u["uid"], de, ate)):
+            itens.append({"tipo": "documento", "id": r["id"], "titulo": f"Vence: {r['nome']}",
+                          "quando": r["validade"] + " 00:00:00", "descricao": r["observacao"]})
+    itens.sort(key=lambda x: x["quando"])
+    return {"de": de, "ate": ate, "itens": itens}
+
+
+@app.post("/eventos", tags=["agenda"], status_code=201)
+def criar_evento(dados: NovoEvento, u: Usuario):
+    _exige(u, "agenda")
+    eid = agenda.criar_evento(banco(), u["uid"], dados.titulo, _data_evento(dados.inicio), dados.descricao or "",
+                              dados.lembretes, dados.contato_ids, dados.licitacao_id, dados.avisar_eu)
+    return _evento(eid, u["uid"])
+
+
+@app.put("/eventos/{eid}", tags=["agenda"])
+def atualizar_evento(eid: int, dados: NovoEvento, u: Usuario):
+    _exige(u, "agenda")
+    _evento(eid, u["uid"])
+    inicio = _data_evento(dados.inicio)
+    lembretes = sorted({int(m) for m in dados.lembretes if int(m) >= 0}, reverse=True)
+    with banco().escrita() as con:
+        con.execute("UPDATE eventos SET titulo=?, descricao=?, inicio=?, lembretes=?, contato_ids=?, avisar_eu=? "
+                    "WHERE id=? AND usuario_id=?",
+                    (dados.titulo.strip(), (dados.descricao or "").strip(), inicio, json.dumps(lembretes),
+                     json.dumps(dados.contato_ids), int(dados.avisar_eu), eid, u["uid"]))
+        con.execute("DELETE FROM lembretes_enviados WHERE evento_id=?", (eid,))  # data nova: lembretes de novo
+    return _evento(eid, u["uid"])
+
+
+@app.delete("/eventos/{eid}", tags=["agenda"])
+def remover_evento(eid: int, u: Usuario):
+    _exige(u, "agenda")
+    with banco().escrita() as con:
+        con.execute("DELETE FROM eventos WHERE id=? AND usuario_id=?", (eid, u["uid"]))
+    return {"ok": True}
+
+
+@app.post("/licitacoes/{lic_id:path}/evento", tags=["agenda"], status_code=201)
+def evento_da_licitacao(lic_id: str, dados: EventoDaLicitacao, u: Usuario):
+    """Cria na agenda a abertura da licitação, com lembretes no WhatsApp."""
+    _exige(u, "agenda")
+    lic = _licitacao(lic_id)
+    try:
+        eid = agenda.evento_da_licitacao(banco(), u["uid"], lic, dados.lembretes, dados.contato_ids)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return _evento(eid, u["uid"])
+
+
+# ---------------------------------------------------------------- documentos da empresa
+
+
+class Documento(BaseModel):
+    nome: str = Field(min_length=1, max_length=150)
+    validade: str = Field(description="AAAA-MM-DD")
+    observacao: str | None = None
+    avisar_dias: int = Field(default=15, ge=0, le=180)
+
+
+def _validade(v: str) -> str:
+    v = (v or "").strip()[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise HTTPException(422, "Validade inválida. Use AAAA-MM-DD")
+    return v
+
+
+@app.get("/documentos", tags=["documentos"])
+def listar_documentos(u: Usuario):
+    _exige(u, "certidoes")
+    hoje = agenda.agora_br().date()
+    with banco().conexao() as con:
+        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? ORDER BY validade", (u["uid"],))]
+    for d in docs:
+        d["dias_restantes"] = (date.fromisoformat(d["validade"]) - hoje).days
+        d["tem_arquivo"] = bool(d.pop("arquivo", None))
+    return docs
+
+
+@app.post("/documentos", tags=["documentos"], status_code=201)
+def criar_documento(dados: Documento, u: Usuario):
+    _exige(u, "certidoes")
+    with banco().escrita() as con:
+        did = con.execute("INSERT INTO documentos (usuario_id, nome, validade, observacao, avisar_dias) VALUES (?, ?, ?, ?, ?)",
+                          (u["uid"], dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
+                           dados.avisar_dias)).lastrowid
+    return {"id": did}
+
+
+@app.put("/documentos/{did}", tags=["documentos"])
+def atualizar_documento(did: int, dados: Documento, u: Usuario):
+    _exige(u, "certidoes")
+    with banco().escrita() as con:
+        n = con.execute("UPDATE documentos SET nome=?, validade=?, observacao=?, avisar_dias=?, ultimo_aviso=NULL "
+                        "WHERE id=? AND usuario_id=?",
+                        (dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
+                         dados.avisar_dias, did, u["uid"])).rowcount
+    if not n:
+        raise HTTPException(404, "Documento não encontrado")
+    return {"ok": True}
+
+
+@app.delete("/documentos/{did}", tags=["documentos"])
+def remover_documento(did: int, u: Usuario):
+    _exige(u, "certidoes")
+    with banco().escrita() as con:
+        r = con.execute("SELECT arquivo FROM documentos WHERE id=? AND usuario_id=?", (did, u["uid"])).fetchone()
+        con.execute("DELETE FROM documentos WHERE id=? AND usuario_id=?", (did, u["uid"]))
+    if r:
+        _apagar(r["arquivo"])
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- notificações do app
+
+
+class Lidas(BaseModel):
+    ids: list[int] = []
+
+
+@app.get("/notificacoes", tags=["notificações"])
+def listar_notificacoes(u: Usuario):
+    with banco().conexao() as con:
+        itens = [dict(r) for r in con.execute(
+            "SELECT * FROM notificacoes WHERE usuario_id=? ORDER BY id DESC LIMIT 50", (u["uid"],))]
+        nao_lidas = con.execute("SELECT COUNT(*) FROM notificacoes WHERE usuario_id=? AND lida=0", (u["uid"],)).fetchone()[0]
+    for i in itens:
+        i["lida"] = bool(i["lida"])
+    return {"nao_lidas": nao_lidas, "itens": itens}
+
+
+@app.post("/notificacoes/lidas", tags=["notificações"])
+def marcar_lidas(dados: Lidas, u: Usuario):
+    with banco().escrita() as con:
+        if dados.ids:
+            ph = ",".join("?" * len(dados.ids))
+            con.execute(f"UPDATE notificacoes SET lida=1 WHERE usuario_id=? AND id IN ({ph})", [u["uid"], *dados.ids])
+        else:
+            con.execute("UPDATE notificacoes SET lida=1 WHERE usuario_id=?", (u["uid"],))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- arquivos enviados
+
+
+class Arquivo(BaseModel):
+    nome: str
+    conteudo: str = Field(description="arquivo em base64")
+
+
+TIPOS_OK = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".doc", ".docx", ".zip", ".xml", ".txt"}
+
+
+def _guardar(pasta: str, prefixo: str, arq: Arquivo, tipos=TIPOS_OK, max_mb: int = 15) -> tuple[str, str]:
+    nome = os.path.basename(arq.nome or "arquivo").strip() or "arquivo"
+    ext = os.path.splitext(nome)[1].lower()
+    if ext not in tipos:
+        raise HTTPException(422, "Tipo de arquivo não aceito")
+    try:
+        dados = base64.b64decode(arq.conteudo.split(",")[-1], validate=False)
+    except Exception:
+        raise HTTPException(422, "Arquivo inválido")
+    if len(dados) > max_mb * 1024 * 1024:
+        raise HTTPException(413, f"Arquivo maior que {max_mb} MB")
+    destino_dir = os.path.join(config.ARQUIVOS, pasta)
+    os.makedirs(destino_dir, exist_ok=True)
+    limpo = re.sub(r"[^\w.\- ]", "_", nome)[:120]
+    destino = os.path.join(destino_dir, f"{prefixo}-{secrets.token_hex(4)}{ext}")
+    with open(destino, "wb") as f:
+        f.write(dados)
+    return destino, limpo
+
+
+def _apagar(caminho: str | None):
+    if caminho and os.path.exists(caminho) and os.path.abspath(caminho).startswith(os.path.abspath(config.ARQUIVOS)):
+        os.remove(caminho)
+
+
+# ---------------------------------------------------------------- empresa e papel timbrado
+
+
+def _empresa(uid: int) -> tuple[dict, str | None]:
+    with banco().conexao() as con:
+        r = con.execute("SELECT dados, logo FROM empresa WHERE usuario_id=?", (uid,)).fetchone()
+    if not r:
+        return {}, None
+    return json.loads(r["dados"] or "{}"), r["logo"]
+
+
+@app.get("/empresa", tags=["empresa"])
+def ver_empresa(u: Usuario):
+    _exige(u, "declaracoes")
+    dados, logo = _empresa(u["uid"])
+    return {"dados": dados, "tem_logo": bool(logo and os.path.exists(logo)), "faltando": declaracoes.faltando(dados)}
+
+
+@app.put("/empresa", tags=["empresa"])
+def salvar_empresa(dados: dict, u: Usuario):
+    _exige(u, "declaracoes")
+    limpos = {k: str(dados.get(k) or "").strip()[:300] for k in declaracoes.CAMPOS_EMPRESA}
+    limpos["uf"] = limpos["uf"].upper()[:2]
+    limpos["porte"] = limpos["porte"].upper() if limpos["porte"].upper() in ("ME", "EPP", "DEMAIS") else ""
+    with banco().escrita() as con:
+        con.execute("INSERT INTO empresa (usuario_id, dados) VALUES (?, ?) ON CONFLICT(usuario_id) DO UPDATE SET "
+                    "dados=excluded.dados, atualizado_em=datetime('now')", (u["uid"], json.dumps(limpos, ensure_ascii=False)))
+    return {"ok": True, "faltando": declaracoes.faltando(limpos)}
+
+
+@app.get("/empresa/cnpj/{numero}", tags=["empresa"])
+def dados_do_cnpj(numero: str, u: Usuario):
+    """Razão social, endereço e porte pelo CNPJ (dados abertos da Receita, via BrasilAPI)."""
+    _exige(u, "declaracoes")
+    if not cadastro.cnpj_valido(numero):
+        raise HTTPException(422, "CNPJ inválido")
+    try:
+        return cadastro.consultar_cnpj(numero)
+    except Exception as e:
+        log.info("Consulta de CNPJ falhou: %s", e)
+        raise HTTPException(502, "Não consegui consultar o CNPJ agora. Tente de novo em instantes ou preencha à mão.")
+
+
+@app.put("/empresa/logo", tags=["empresa"])
+def enviar_logo(arq: Arquivo, u: Usuario):
+    _exige(u, "declaracoes")
+    destino, _ = _guardar("logos", f"u{u['uid']}", arq, {".png", ".jpg", ".jpeg"}, 3)
+    _, antiga = _empresa(u["uid"])
+    with banco().escrita() as con:
+        con.execute("INSERT INTO empresa (usuario_id, logo) VALUES (?, ?) ON CONFLICT(usuario_id) DO UPDATE SET logo=excluded.logo",
+                    (u["uid"], destino))
+    if antiga != destino:
+        _apagar(antiga)
+    return {"ok": True}
+
+
+@app.get("/empresa/logo", tags=["empresa"])
+def ver_logo(u: Usuario):
+    _exige(u, "declaracoes")
+    _, logo = _empresa(u["uid"])
+    if not (logo and os.path.exists(logo)):
+        raise HTTPException(404, "Sem logo")
+    return FileResponse(logo, media_type="image/png" if logo.endswith(".png") else "image/jpeg")
+
+
+@app.delete("/empresa/logo", tags=["empresa"])
+def remover_logo(u: Usuario):
+    _exige(u, "declaracoes")
+    _, logo = _empresa(u["uid"])
+    _apagar(logo)
+    with banco().escrita() as con:
+        con.execute("UPDATE empresa SET logo=NULL WHERE usuario_id=?", (u["uid"],))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- análise com IA
+
+
+def _analise_salva(lic_id: str) -> dict | None:
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM analises WHERE licitacao_id=?", (lic_id,)).fetchone()
+    if not r:
+        return None
+    return {"analise": json.loads(r["dados"]), "modelo": r["modelo"], "fonte": r["fonte_texto"], "criado_em": r["criado_em"]}
+
+
+class PedidoAnalise(BaseModel):
+    refazer: bool = False
+
+
+@app.get("/licitacoes/{lic_id:path}/analise", tags=["ia"])
+def ver_analise(lic_id: str, u: Usuario):
+    _exige(u, "ia")
+    a = _analise_salva(lic_id)
+    if not a:
+        raise HTTPException(404, "Ainda não analisada")
+    return a
+
+
+@app.post("/licitacoes/{lic_id:path}/analise", tags=["ia"])
+def analisar_edital(lic_id: str, dados: PedidoAnalise, u: Usuario):
+    """Lê o edital e devolve um resumo com prazos, habilitação, declarações e pontos de atenção."""
+    _exige(u, "ia")
+    if not dados.refazer and (a := _analise_salva(lic_id)):
+        return a
+    lic = _licitacao(lic_id)
+    try:
+        analise, fonte = ia.analisar(lic)
+    except ia.SemChave as e:
+        raise HTTPException(503, str(e) + ". Peça ao administrador para colocar a chave ANTHROPIC_API_KEY no arquivo .env.")
+    except ia.FalhaIA as e:
+        raise HTTPException(502, str(e))
+    with banco().escrita() as con:
+        con.execute("INSERT OR REPLACE INTO analises (licitacao_id, dados, modelo, fonte_texto) VALUES (?, ?, ?, ?)",
+                    (lic_id, json.dumps(analise, ensure_ascii=False), config.ANTHROPIC_MODELO, fonte))
+    try:
+        recursos.da_analise(banco(), lic, analise)
+    except Exception as e:  # a análise vale mesmo se a origem não puder ser gravada
+        log.warning("Origem dos recursos da IA não gravada: %s", e)
+    return _analise_salva(lic_id)
+
+
+@app.get("/licitacoes/{lic_id:path}/recursos", tags=["licitações"])
+def origem_dos_recursos(lic_id: str, u: Usuario):
+    """De onde vem o dinheiro: consulta a fonte orçamentária no PNCP na hora, se ainda não foi consultada."""
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM licitacoes WHERE id=?", (lic_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Licitação não encontrada")
+    lic = dict(r)
+    if lic.get("fonte") == "pncp" and not lic.get("origem_verificada"):
+        try:
+            recursos.verificar(banco(), busca.formatar(dict(lic)))
+        except Exception as e:
+            log.info("PNCP sem fonte orçamentária agora: %s", e)
+        with banco().conexao() as con:
+            lic = dict(con.execute("SELECT * FROM licitacoes WHERE id=?", (lic_id,)).fetchone())
+    return {**recursos.para_json(lic), "rotulo": recursos.rotulo(lic.get("origens"))}
+
+
+# ---------------------------------------------------------------- declarações
+
+
+class PedidoDeclaracoes(BaseModel):
+    chaves: list[str]
+    licitacao_id: str | None = None
+
+
+@app.get("/declaracoes/modelos", tags=["empresa"])
+def modelos_declaracoes(u: Usuario):
+    _exige(u, "declaracoes")
+    return declaracoes.catalogo()
+
+
+@app.post("/declaracoes", tags=["empresa"])
+def gerar_declaracoes(dados: PedidoDeclaracoes, u: Usuario):
+    """Word (.docx) com as declarações escolhidas no papel timbrado da empresa."""
+    _exige(u, "declaracoes")
+    emp, logo = _empresa(u["uid"])
+    if declaracoes.faltando(emp):
+        raise HTTPException(422, "Complete os dados da empresa antes: " + ", ".join(declaracoes.faltando(emp)))
+    lic = _licitacao(dados.licitacao_id) if dados.licitacao_id else None
+    salva = _analise_salva(dados.licitacao_id) if dados.licitacao_id else None
+    try:
+        conteudo = declaracoes.gerar(emp, dados.chaves, lic, salva["analise"] if salva else None, logo,
+                                     agenda.agora_br().date())
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    return Response(conteudo, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": 'attachment; filename="declaracoes.docx"'})
+
+
+# ---------------------------------------------------------------- arquivos das certidões
+
+
+def _doc(did: int, uid: int) -> dict:
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM documentos WHERE id=? AND usuario_id=?", (did, uid)).fetchone()
+    if not r:
+        raise HTTPException(404, "Documento não encontrado")
+    return dict(r)
+
+
+@app.put("/documentos/{did}/arquivo", tags=["documentos"])
+def anexar_arquivo(did: int, arq: Arquivo, u: Usuario):
+    _exige(u, "certidoes")
+    d = _doc(did, u["uid"])
+    destino, nome = _guardar("certidoes", f"u{u['uid']}-d{did}", arq)
+    with banco().escrita() as con:
+        con.execute("UPDATE documentos SET arquivo=?, arquivo_nome=? WHERE id=?", (destino, nome, did))
+    _apagar(d.get("arquivo"))
+    return {"ok": True, "arquivo_nome": nome}
+
+
+@app.get("/documentos/{did}/arquivo", tags=["documentos"])
+def baixar_arquivo(did: int, u: Usuario):
+    _exige(u, "certidoes")
+    d = _doc(did, u["uid"])
+    if not (d.get("arquivo") and os.path.exists(d["arquivo"])):
+        raise HTTPException(404, "Nenhum arquivo anexado")
+    return FileResponse(d["arquivo"], filename=d.get("arquivo_nome") or os.path.basename(d["arquivo"]))
+
+
+@app.get("/documentos-zip", tags=["documentos"])
+def baixar_todos(u: Usuario, somente_validos: bool = True):
+    """Um ZIP com todas as certidões anexadas (para montar a habilitação)."""
+    _exige(u, "certidoes")
+    hoje = agenda.agora_br().date().isoformat()
+    with banco().conexao() as con:
+        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND arquivo IS NOT NULL", (u["uid"],))]
+    buf = io.BytesIO()
+    usados = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in docs:
+            if somente_validos and d["validade"] < hoje:
+                continue
+            if not os.path.exists(d["arquivo"]):
+                continue
+            ext = os.path.splitext(d["arquivo"])[1]
+            nome = re.sub(r"[^\w\- ]", "", d["nome"])[:60].strip() or f"documento {d['id']}"
+            nome = f"{nome} (val {d['validade'][8:10]}-{d['validade'][5:7]}-{d['validade'][:4]}){ext}"
+            while nome in usados:
+                nome = "_" + nome
+            usados.add(nome)
+            z.write(d["arquivo"], nome)
+    if not usados:
+        raise HTTPException(404, "Nenhuma certidão válida com arquivo anexado")
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="certidoes.zip"'})
+
+
+# ---------------------------------------------------------------- certidões automáticas
+
+
+def _cnpj_usuario(uid: int) -> str | None:
+    with banco().conexao() as con:
+        r = con.execute("SELECT cnpj FROM usuarios WHERE id=?", (uid,)).fetchone()
+    return (r["cnpj"] if r else None) or None
+
+
+@app.get("/certidoes/auto", tags=["documentos"])
+def certidoes_automaticas(u: Usuario):
+    _exige(u, "certidoes")
+    with banco().conexao() as con:
+        r = con.execute("SELECT cnpj, certidoes_auto FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    return {"configurado": certidoes.configurado(), "cnpj": cadastro.fmt_cnpj(r["cnpj"]) if r["cnpj"] else None,
+            "ligado": bool(r["certidoes_auto"]), "renovar_dias": config.CERTIDOES_RENOVAR_DIAS,
+            "itens": certidoes.situacao(banco(), u["uid"])}
+
+
+class LigaCertidoes(BaseModel):
+    ligado: bool
+
+
+@app.put("/certidoes/auto", tags=["documentos"])
+def ligar_certidoes(dados: LigaCertidoes, u: Usuario):
+    _exige(u, "certidoes")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET certidoes_auto=? WHERE id=?", (int(dados.ligado), u["uid"]))
+    return {"ok": True}
+
+
+@app.post("/certidoes/auto/{tipo}", tags=["documentos"])
+def emitir_certidao(tipo: str, u: Usuario):
+    """Emite agora (tipo = federal, fgts, trabalhista ou todas)."""
+    _exige(u, "certidoes")
+    cnpj = _cnpj_usuario(u["uid"])
+    if not cnpj:
+        raise HTTPException(422, "Cadastre o CNPJ da empresa em Minha conta para emitir as certidões")
+    if not certidoes.configurado():
+        raise HTTPException(503, "A emissão automática ainda não foi ligada pelo administrador")
+    tipos = certidoes.ORDEM if tipo == "todas" else [tipo]
+    if any(t not in certidoes.TIPOS for t in tipos):
+        raise HTTPException(404, "Certidão desconhecida")
+    feitas, erros = [], []
+    for t in tipos:
+        try:
+            feitas.append(certidoes.emitir(banco(), u["uid"], t, cnpj))
+        except Exception as e:
+            log.warning("Certidão %s falhou: %s", t, e)
+            erros.append({"tipo": t, "nome": certidoes.TIPOS[t][1], "erro": str(e)[:300]})
+    if not feitas and erros:
+        raise HTTPException(502, "Não foi possível emitir agora: " + erros[0]["erro"])
+    return {"emitidas": feitas, "erros": erros}
+
+
+# ---------------------------------------------------------------- chaves coladas pelo site (administrador)
+
+
+def _mascara(v: str) -> str:
+    return (v[:6] + "…" + v[-4:]) if v and len(v) > 12 else ("••••" if v else "")
+
+
+def carregar_chaves(b: Banco):
+    with b.conexao() as con:
+        for r in con.execute("SELECT chave, valor FROM controle WHERE chave LIKE 'cfg:%'"):
+            nome = r["chave"][4:]
+            if nome in config.CHAVES_PELO_SITE and r["valor"]:
+                setattr(config, nome, r["valor"])
+
+
+@app.get("/admin/chaves", tags=["administração"])
+def ver_chaves(adm: Admin):
+    return {n: _mascara(getattr(config, n, "")) for n in config.CHAVES_PELO_SITE}
+
+
+class Chave(BaseModel):
+    nome: str
+    valor: str = ""
+
+
+@app.put("/admin/chaves", tags=["administração"])
+def salvar_chave(dados: Chave, adm: Admin):
+    if dados.nome not in config.CHAVES_PELO_SITE:
+        raise HTTPException(404, "Chave desconhecida")
+    valor = dados.valor.strip()
+    if dados.nome == "ANTHROPIC_API_KEY" and valor and not valor.startswith("sk-ant-"):
+        raise HTTPException(422, "A chave da Anthropic começa com sk-ant-")
+    with banco().escrita() as con:
+        con.execute("INSERT INTO controle (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
+                    ("cfg:" + dados.nome, valor))
+    setattr(config, dados.nome, valor)
+    return {"ok": True, "valor": _mascara(valor)}
+
+
+# ---------------------------------------------------------------- contratos
+
+
+def _chave_empresa(uid: int) -> str:
+    return _cnpj_usuario(uid) or f"u{uid}"
+
+
+def _hoje() -> date:
+    return agenda.agora_br().date()
+
+
+def _contrato(cid: int, uid: int) -> dict:
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM contratos WHERE id=? AND empresa=?", (cid, _chave_empresa(uid))).fetchone()
+    if not r:
+        raise HTTPException(404, "Contrato não encontrado")
+    return dict(r)
+
+
+def _limpar_contrato(tipo: str, dados: dict, parcial: bool = False) -> dict:
+    try:
+        return contratos.limpar(tipo, dados, parcial)
+    except contratos.Erro as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/contratos", tags=["contratos"])
+def listar_contratos(u: Usuario, situacao: str | None = None, dias: int | None = None, q: str | None = None):
+    """situacao: vigente, a_expirar, vencido, encerrado ou todos. dias: janela de "a expirar" (padrão: o de cada contrato)."""
+    _exige(u, "contratos")
+    return contratos.listar(banco(), _chave_empresa(u["uid"]), _hoje(), situacao, dias, q)
+
+
+COLUNAS_CONTRATO = [("numero", "Número"), ("orgao", "Órgão"), ("objeto", "Objeto"), ("processo", "Processo"),
+                    ("situacao_nome", "Situação"), ("vigencia_inicio", "Início"), ("vigencia_atual", "Vigência até"),
+                    ("dias_restantes", "Dias restantes"), ("valor_inicial", "Valor inicial"), ("valor_atual", "Valor atual"),
+                    ("n_aditivos", "Aditivos"), ("faturado", "Faturado"), ("recebido", "Recebido"), ("a_receber", "A receber"),
+                    ("saldo", "Saldo do contrato"), ("gestor_nome", "Gestor"), ("gestor_email", "E-mail do gestor")]
+
+
+@app.get("/contratos/exportar", tags=["contratos"])
+def exportar_contratos(u: Usuario, situacao: str | None = None, dias: int | None = None, q: str | None = None):
+    _exige(u, "contratos")
+    itens = contratos.listar(banco(), _chave_empresa(u["uid"]), _hoje(), situacao, dias, q)["itens"]
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow([c[1] for c in COLUNAS_CONTRATO])
+    for x in itens:
+        linha = []
+        for k, _ in COLUNAS_CONTRATO:
+            v = x.get(k)
+            if isinstance(v, float):
+                v = f"{v:.2f}".replace(".", ",")
+            elif isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                v = f"{v[8:10]}/{v[5:7]}/{v[:4]}"
+            linha.append("" if v is None else v)
+        w.writerow(linha)
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="contratos.csv"'})
+
+
+@app.post("/contratos/importar", tags=["contratos"], status_code=202)
+def importar_contratos(u: Usuario):
+    """Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor (roda em segundo plano)."""
+    _exige(u, "contratos")
+    cnpj = _cnpj_usuario(u["uid"])
+    if not cnpj:
+        raise HTTPException(422, "Cadastre o CNPJ da empresa em Minha conta para importar os contratos")
+    uid = u["uid"]
+
+    def tarefa():
+        try:
+            r = contratos.importar_comprasgov(banco(), cnpj, cnpj, uid)
+            avisos.notificar(banco(), uid, "Importação de contratos concluída",
+                             f"{r['novos']} contrato(s) novo(s), {r['atualizados']} completado(s) e {r['itens']} item(ns) de planilha.")
+        except Exception as e:
+            log.warning("Importação de contratos falhou: %s", e)
+            avisos.notificar(banco(), uid, "Importação de contratos não terminou",
+                             "O Compras.gov.br não respondeu agora. Tente de novo mais tarde.")
+    threading.Thread(target=tarefa, daemon=True).start()
+    return {"ok": True, "mensagem": "Buscando seus contratos no Compras.gov.br. Avisamos no sino quando terminar."}
+
+
+@app.post("/contratos", tags=["contratos"], status_code=201)
+def criar_contrato(dados: dict, u: Usuario):
+    _exige(u, "contratos")
+    lic_id = str(dados.get("licitacao_id") or "").strip()
+    if lic_id:  # criar a partir de uma licitação ganha: já vem com órgão, objeto e valor
+        try:
+            lic = _licitacao(lic_id)
+            dados = {"orgao": lic.get("orgao_nome"), "orgao_cnpj": lic.get("orgao_cnpj"), "objeto": lic.get("objeto"),
+                     "modalidade": lic.get("modalidade"), "valor_inicial": lic.get("valor_estimado"),
+                     **{k: v for k, v in dados.items() if v not in (None, "")}}
+        except HTTPException:
+            pass
+    c = _limpar_contrato("contratos", dados)
+    c.setdefault("status", "ativo")
+    c["status"] = c["status"] or "ativo"
+    if c.get("avisar_dias") is None:
+        c["avisar_dias"] = 90
+    cols = ["empresa", "usuario_id", *c]
+    with banco().escrita() as con:
+        cid = con.execute(f"INSERT INTO contratos ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                          [_chave_empresa(u["uid"]), u["uid"], *c.values()]).lastrowid
+    return {"id": cid}
+
+
+@app.get("/contratos/{cid}", tags=["contratos"])
+def ver_contrato(cid: int, u: Usuario):
+    _exige(u, "contratos")
+    d = contratos.detalhe(banco(), _chave_empresa(u["uid"]), cid, _hoje())
+    if not d:
+        raise HTTPException(404, "Contrato não encontrado")
+    return d
+
+
+@app.put("/contratos/{cid}", tags=["contratos"])
+def editar_contrato(cid: int, dados: dict, u: Usuario):
+    _exige(u, "contratos")
+    _contrato(cid, u["uid"])
+    c = _limpar_contrato("contratos", dados, parcial=True)
+    if "objeto" in c and not c["objeto"]:
+        raise HTTPException(422, "Descreva o objeto do contrato")
+    if "status" in c and not c["status"]:
+        c["status"] = "ativo"
+    if c:
+        with banco().escrita() as con:
+            con.execute(f"UPDATE contratos SET {', '.join(k + '=?' for k in c)}, atualizado_em=datetime('now') WHERE id=?",
+                        [*c.values(), cid])
+    return {"ok": True}
+
+
+def _arquivos_do_contrato(con, cid: int) -> list[str]:
+    out = []
+    for tab in ("contrato_aditivos", "contrato_registros", "contrato_financeiro"):
+        out += [r[0] for r in con.execute(f"SELECT arquivo FROM {tab} WHERE contrato_id=? AND arquivo IS NOT NULL", (cid,))]
+    return out
+
+
+@app.delete("/contratos/{cid}", tags=["contratos"])
+def remover_contrato(cid: int, u: Usuario):
+    _exige(u, "contratos")
+    _contrato(cid, u["uid"])
+    with banco().escrita() as con:
+        arqs = _arquivos_do_contrato(con, cid)
+        con.execute("DELETE FROM contratos WHERE id=?", (cid,))
+    for a in arqs:
+        _apagar(a)
+    return {"ok": True}
+
+
+class Colagem(BaseModel):
+    texto: str
+    substituir: bool = False
+
+
+@app.post("/contratos/{cid}/itens/colar", tags=["contratos"])
+def colar_planilha(cid: int, dados: Colagem, u: Usuario):
+    """Cole as linhas do Excel: [item] descrição, unidade, quantidade, valor unitário."""
+    _exige(u, "contratos")
+    _contrato(cid, u["uid"])
+    itens = contratos.ler_planilha(dados.texto)
+    if not itens:
+        raise HTTPException(422, "Não reconheci nenhuma linha. Copie do Excel as colunas: descrição, unidade, quantidade e valor unitário.")
+    with banco().escrita() as con:
+        if dados.substituir:
+            con.execute("DELETE FROM contrato_itens WHERE contrato_id=?", (cid,))
+        con.executemany("INSERT INTO contrato_itens (contrato_id, numero, descricao, unidade, quantidade, valor_unitario) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        [(cid, i["numero"], i["descricao"], i["unidade"], i["quantidade"], i["valor_unitario"]) for i in itens])
+    return {"ok": True, "itens": len(itens)}
+
+
+class EmailContrato(BaseModel):
+    para: str
+    assunto: str = Field(min_length=1, max_length=200)
+    texto: str = Field(min_length=1)
+
+
+@app.post("/contratos/{cid}/email", tags=["contratos"])
+def enviar_email_contrato(cid: int, dados: EmailContrato, u: Usuario):
+    """Manda um e-mail pelo Spy (precisa do SMTP configurado) e guarda no histórico do contrato."""
+    _exige(u, "contratos")
+    _contrato(cid, u["uid"])
+    try:
+        para = cadastro.email(dados.para)
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    if not avisos.email_configurado():
+        raise HTTPException(503, "O envio de e-mail não está configurado no servidor. Registre o e-mail manualmente.")
+    if not avisos.enviar_email(para, dados.assunto, dados.texto):
+        raise HTTPException(502, "O servidor de e-mail recusou o envio. Tente de novo.")
+    with banco().escrita() as con:
+        rid = con.execute("INSERT INTO contrato_registros (contrato_id, tipo, titulo, data, de_para, texto, usuario_id) "
+                          "VALUES (?, 'email', ?, ?, ?, ?, ?)",
+                          (cid, dados.assunto, _hoje().isoformat(), "Para: " + para, dados.texto, u["uid"])).lastrowid
+    return {"ok": True, "id": rid}
+
+
+TIPOS_CONTRATO = TIPOS_OK | {".xlsx", ".xls", ".csv", ".eml", ".msg", ".html", ".odt", ".ods"}
+
+
+def _anexar(sub: str, cid: int, sid: int, arq: dict | None) -> tuple[str, str] | None:
+    if not arq or not arq.get("conteudo"):
+        return None
+    if sub not in contratos.COM_ARQUIVO:
+        raise HTTPException(422, "Esse registro não aceita arquivo")
+    return _guardar(f"contratos/{cid}", f"{sub}-{sid}", Arquivo(nome=arq.get("nome") or "arquivo", conteudo=arq["conteudo"]),
+                    tipos=TIPOS_CONTRATO, max_mb=25)
+
+
+def _sub(sub: str) -> str:
+    if sub not in contratos.TABELAS:
+        raise HTTPException(404, "Parte do contrato desconhecida")
+    return contratos.TABELAS[sub]
+
+
+@app.post("/contratos/{cid}/{sub}", tags=["contratos"], status_code=201)
+def criar_parte(cid: int, sub: str, dados: dict, u: Usuario):
+    """sub: itens, aditivos, registros (e-mails, notificações, documentos) ou financeiro. Pode vir "arquivo": {nome, conteudo}."""
+    _exige(u, "contratos")
+    tab = _sub(sub)
+    _contrato(cid, u["uid"])
+    v = _limpar_contrato(sub, dados)
+    if sub == "registros":
+        v["usuario_id"] = u["uid"]
+        if v.get("tipo") == "notificacao" and not v.get("situacao"):
+            v["situacao"] = "pendente"
+        v["data"] = v.get("data") or _hoje().isoformat()
+    if sub == "financeiro" and v.get("tipo") == "nota_fiscal" and not v.get("situacao"):
+        v["situacao"] = "pendente"
+    cols = ["contrato_id", *v]
+    with banco().escrita() as con:
+        sid = con.execute(f"INSERT INTO {tab} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", [cid, *v.values()]).lastrowid
+    try:
+        guardado = _anexar(sub, cid, sid, dados.get("arquivo"))
+    except HTTPException:
+        with banco().escrita() as con:
+            con.execute(f"DELETE FROM {tab} WHERE id=?", (sid,))
+        raise
+    if guardado:
+        with banco().escrita() as con:
+            con.execute(f"UPDATE {tab} SET arquivo=?, arquivo_nome=? WHERE id=?", (*guardado, sid))
+    with banco().escrita() as con:
+        con.execute("UPDATE contratos SET atualizado_em=datetime('now') WHERE id=?", (cid,))
+    return {"id": sid}
+
+
+def _parte(tab: str, cid: int, sid: int) -> dict:
+    with banco().conexao() as con:
+        r = con.execute(f"SELECT * FROM {tab} WHERE id=? AND contrato_id=?", (sid, cid)).fetchone()
+    if not r:
+        raise HTTPException(404, "Registro não encontrado")
+    return dict(r)
+
+
+@app.put("/contratos/{cid}/{sub}/{sid}", tags=["contratos"])
+def editar_parte(cid: int, sub: str, sid: int, dados: dict, u: Usuario):
+    _exige(u, "contratos")
+    tab = _sub(sub)
+    _contrato(cid, u["uid"])
+    atual = _parte(tab, cid, sid)
+    v = _limpar_contrato(sub, dados, parcial=True)
+    for campo in contratos.OBRIGATORIOS[sub]:
+        if campo in v and v[campo] in (None, ""):
+            raise HTTPException(422, f"Preencha {campo}")
+    guardado = _anexar(sub, cid, sid, dados.get("arquivo"))
+    if guardado:
+        v["arquivo"], v["arquivo_nome"] = guardado
+    if v:
+        with banco().escrita() as con:
+            con.execute(f"UPDATE {tab} SET {', '.join(k + '=?' for k in v)} WHERE id=?", [*v.values(), sid])
+    if guardado:
+        _apagar(atual.get("arquivo"))
+    return {"ok": True}
+
+
+@app.delete("/contratos/{cid}/{sub}/{sid}", tags=["contratos"])
+def remover_parte(cid: int, sub: str, sid: int, u: Usuario):
+    _exige(u, "contratos")
+    tab = _sub(sub)
+    _contrato(cid, u["uid"])
+    atual = _parte(tab, cid, sid)
+    with banco().escrita() as con:
+        con.execute(f"DELETE FROM {tab} WHERE id=?", (sid,))
+    _apagar(atual.get("arquivo"))
+    return {"ok": True}
+
+
+@app.get("/contratos/{cid}/{sub}/{sid}/arquivo", tags=["contratos"])
+def baixar_parte(cid: int, sub: str, sid: int, u: Usuario):
+    _exige(u, "contratos")
+    tab = _sub(sub)
+    _contrato(cid, u["uid"])
+    atual = _parte(tab, cid, sid)
+    if not (atual.get("arquivo") and os.path.exists(atual["arquivo"])):
+        raise HTTPException(404, "Nenhum arquivo anexado")
+    return FileResponse(atual["arquivo"], filename=atual.get("arquivo_nome") or os.path.basename(atual["arquivo"]))
+
+
+# ---------------------------------------------------------------- painel inicial
+
+
+@app.get("/painel", tags=["painel"])
+def painel(u: Usuario):
+    """Resumo do dia: o que pede atenção em cada módulo liberado."""
+    uid, mods = u["uid"], u.get("_mods")
+    if mods is None:
+        with banco().conexao() as con:
+            mods = auth.modulos_de(con.execute("SELECT admin, modulos FROM usuarios WHERE id=?", (uid,)).fetchone())
+    agora = agenda.agora_br()
+    hoje = agora.date()
+    agora_s = agora.strftime("%Y-%m-%d %H:%M:%S")
+    out: dict = {"hoje": hoje.isoformat(), "modulos": mods}
+    with banco().conexao() as con:
+        r = con.execute("SELECT nome, usuario FROM usuarios WHERE id=?", (uid,)).fetchone()
+        out["nome"] = (r["nome"] or r["usuario"]) if r else ""
+        out["notificacoes"] = con.execute("SELECT COUNT(*) FROM notificacoes WHERE usuario_id=? AND lida=0", (uid,)).fetchone()[0]
+        if "licitacoes" in mods:
+            sete = (agora + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            out["licitacoes"] = {
+                "abertas": con.execute("SELECT COUNT(*) FROM licitacoes WHERE data_sessao IS NULL OR data_sessao >= ?", (agora_s,)).fetchone()[0],
+                "novas_24h": con.execute("SELECT COUNT(*) FROM licitacoes WHERE inserido_em >= datetime('now','-1 day')").fetchone()[0],
+                "abrem_7_dias": con.execute("SELECT COUNT(*) FROM licitacoes WHERE data_sessao >= ? AND data_sessao <= ?", (agora_s, sete)).fetchone()[0],
+                "funil": {e: 0 for e in agenda.ETAPAS},
+                "alertas": con.execute("SELECT COUNT(*) FROM buscas WHERE usuario_id=? AND alerta=1", (uid,)).fetchone()[0],
+            }
+            for e, n in con.execute("SELECT etapa, COUNT(*) FROM salvos WHERE usuario_id=? GROUP BY etapa", (uid,)):
+                out["licitacoes"]["funil"][e or "analisando"] = n
+            out["licitacoes"]["proximas"] = [busca.formatar(dict(x)) for x in con.execute(
+                "SELECT l.*, s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? "
+                "AND s.etapa NOT IN ('perdeu','desistiu') AND l.data_sessao >= ? ORDER BY l.data_sessao LIMIT 5", (uid, agora_s))]
+        if "certidoes" in mods:
+            docs = [dict(x) for x in con.execute("SELECT id, nome, validade, avisar_dias FROM documentos WHERE usuario_id=? ORDER BY validade", (uid,))]
+            for d in docs:
+                d["dias"] = (date.fromisoformat(d["validade"]) - hoje).days
+            out["certidoes"] = {"total": len(docs), "vencidas": sum(1 for d in docs if d["dias"] < 0),
+                                "a_vencer": sum(1 for d in docs if 0 <= d["dias"] <= d["avisar_dias"]),
+                                "atencao": [d for d in docs if d["dias"] <= d["avisar_dias"]][:5]}
+        if "agenda" in mods:
+            out["agenda"] = [dict(x) for x in con.execute(
+                "SELECT id, titulo, inicio FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+8 day') ORDER BY inicio LIMIT 5",
+                (uid, agora_s, hoje.isoformat()))]
+    if "contratos" in mods:
+        lc = contratos.listar(banco(), _chave_empresa(uid), hoje)
+        atencao = [c for c in lc["itens"] if c["situacao"] in ("a_expirar", "vencido") or c["notificacoes_pendentes"] or c["nfs_vencidas"]]
+        out["contratos"] = {"contagem": lc["contagem"], "totais": lc["totais"],
+                            "nfs_vencidas": sum(c["nfs_vencidas"] for c in lc["itens"]),
+                            "notificacoes_pendentes": sum(c["notificacoes_pendentes"] for c in lc["itens"]),
+                            "atencao": [{k: c.get(k) for k in ("id", "numero", "orgao", "objeto", "situacao", "situacao_nome", "dias_restantes",
+                                                              "vigencia_atual", "notificacoes_pendentes", "proximo_prazo", "nfs_vencidas")}
+                                        for c in atencao[:5]]}
+    return out
+
+
+# ---------------------------------------------------------------- backup
+
+
+@app.post("/admin/backup", tags=["administração"])
+def backup_agora(adm: Admin):
+    caminho = agenda.fazer_backup(banco())
+    return {"ok": True, "arquivo": os.path.basename(caminho)}
+
+
+@app.get("/admin/backup", tags=["administração"])
+def baixar_backup(adm: Admin):
+    caminho = agenda.ultimo_backup(banco()) or agenda.fazer_backup(banco())
+    return FileResponse(caminho, filename=os.path.basename(caminho), media_type="application/octet-stream")
+
+
+# ---------------------------------------------------------------- site
+
+SITE = os.path.join(os.path.dirname(__file__), "static", "index.html")
+
+
+@app.get("/", include_in_schema=False)
+def site():
+    return FileResponse(SITE, headers={"Cache-Control": "no-cache"})
+
+
+ESTATICOS = os.path.join(os.path.dirname(__file__), "static")
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifesto():
+    return FileResponse(os.path.join(ESTATICOS, "manifest.webmanifest"), media_type="application/manifest+json")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(os.path.join(ESTATICOS, "sw.js"), media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
+@app.get("/icones/{nome}", include_in_schema=False)
+def icone(nome: str):
+    if not re.fullmatch(r"[a-z0-9\-]+\.png", nome):
+        raise HTTPException(404)
+    caminho = os.path.join(ESTATICOS, "icones", nome)
+    if not os.path.exists(caminho):
+        raise HTTPException(404)
+    return FileResponse(caminho, media_type="image/png", headers={"Cache-Control": "public, max-age=604800"})
+
+
+# A rota genérica de detalhe fica por último: o ID do PNCP tem barra e engoliria /analise, /edital etc.
+
+
+@app.get("/licitacoes/{lic_id:path}", tags=["licitações"])
+def detalhe(lic_id: str, u: Usuario):
+    _exige(u, "licitacoes")
+    lic = _licitacao(lic_id)
+    with banco().conexao() as con:
+        lic["salvo"] = bool(con.execute(
+            "SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone())
+    return lic

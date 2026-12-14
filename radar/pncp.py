@@ -1,0 +1,279 @@
+"""Coletor do PNCP (Portal Nacional de Contratações Públicas).
+
+A API pública de consulta do PNCP não tem busca por texto nem por valor,
+então o Radar baixa as licitações abertas para um banco próprio e faz a
+busca localmente, com todos os filtros.
+"""
+import http.client
+import json
+import logging
+import re
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, timedelta
+
+from . import config
+from .db import Banco
+from .estatais import eh_estatal
+
+log = logging.getLogger("radar.pncp")
+
+ESFERAS = {"F": "federal", "E": "estadual", "M": "municipal", "D": "distrital"}
+
+MODALIDADES = {
+    1: "Leilão - Eletrônico", 2: "Diálogo Competitivo", 3: "Concurso",
+    4: "Concorrência - Eletrônica", 5: "Concorrência - Presencial",
+    6: "Pregão - Eletrônico", 7: "Pregão - Presencial",
+    8: "Dispensa de Licitação", 9: "Inexigibilidade", 10: "Manifestação de Interesse",
+    11: "Pré-qualificação", 12: "Credenciamento", 13: "Leilão - Presencial",
+}
+
+# Órgãos financiadores detectados no texto da licitação
+FINANCIADORES = {
+    "BID": [r"\bBID\b", r"banco interamericano"],
+    "BIRD": [r"\bBIRD\b", r"banco mundial", r"world bank", r"banco internacional para reconstrucao"],
+    "CAF": [r"\bCAF\b", r"corporacao andina", r"banco de desenvolvimento da america latina"],
+    "BNDES": [r"\bBNDES\b", r"banco nacional de desenvolvimento economico"],
+    "NDB": [r"\bNDB\b", r"novo banco de desenvolvimento", r"banco do brics"],
+    "FONPLATA": [r"\bFONPLATA\b"],
+    "AFD": [r"\bAFD\b", r"agence francaise", r"agencia francesa de desenvolvimento"],
+    "KfW": [r"(?<![a-z])kfw(?![a-z])"],
+}
+INTERNACIONAIS = {"BID", "BIRD", "CAF", "NDB", "FONPLATA", "AFD", "KfW"}
+# Lei 14.133, art. 1º, § 3º: contratações com recursos de organismo internacional
+_RE_ART1_P3 = re.compile(r"art\.?\s*1\D{0,6}\s*§\s*3", re.I)
+_RE_EMPRESTIMO = re.compile(r"emprestimo|financiamento|contrato de credito|acordo de credito", re.I)
+
+
+def sem_acento(t: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", t or "") if unicodedata.category(c) != "Mn")
+
+
+def detectar_financiamento(*textos: str) -> tuple[str | None, str | None]:
+    texto = sem_acento(" ".join(t for t in textos if t))
+    achados = []
+    for sigla, padroes in FINANCIADORES.items():
+        for p in padroes:
+            # siglas maiúsculas exigem caixa alta, nomes por extenso não
+            flags = 0 if p.startswith(r"\b") and p[2:-2].isupper() else re.I
+            if re.search(p, texto, flags):
+                achados.append(sigla)
+                break
+    if not achados:
+        if _RE_ART1_P3.search(texto):
+            return "organismo internacional", "internacional"
+        return None, None
+    tipo = "internacional" if any(a in INTERNACIONAIS for a in achados) else "nacional"
+    return ",".join(achados), tipo
+
+
+def _data(v: str | None) -> str | None:
+    if not v:
+        return None
+    return v.replace("T", " ")[:19]
+
+
+def converter(item: dict) -> dict:
+    """Converte um registro da API do PNCP para o formato do Radar."""
+    orgao = item.get("orgaoEntidade") or {}
+    unidade = item.get("unidadeOrgao") or {}
+    amparo = item.get("amparoLegal") or {}
+    amparo_txt = " ".join(str(amparo.get(k) or "") for k in ("nome", "descricao")).strip()
+    cnpj = orgao.get("cnpj")
+    ano, seq = item.get("anoCompra"), item.get("sequencialCompra")
+    fin, fin_tipo = detectar_financiamento(
+        item.get("objetoCompra"), item.get("informacaoComplementar"), amparo_txt
+    )
+    mod_id = item.get("modalidadeId")
+    return {
+        "id": item["numeroControlePNCP"],
+        "objeto": (item.get("objetoCompra") or "").strip(),
+        "informacao": item.get("informacaoComplementar"),
+        "valor_estimado": item.get("valorTotalEstimado"),
+        "modalidade_id": mod_id,
+        "modalidade": item.get("modalidadeNome") or MODALIDADES.get(mod_id),
+        "srp": 1 if item.get("srp") else 0,
+        "esfera": ESFERAS.get(orgao.get("esferaId")),
+        "orgao_cnpj": cnpj,
+        "orgao_nome": orgao.get("razaoSocial"),
+        "unidade_nome": unidade.get("nomeUnidade"),
+        "uf": unidade.get("ufSigla"),
+        "municipio": unidade.get("municipioNome"),
+        "municipio_ibge": str(unidade.get("codigoIbge") or "") or None,
+        "ano": ano,
+        "sequencial": seq,
+        "data_publicacao": _data(item.get("dataPublicacaoPncp")),
+        "data_abertura": _data(item.get("dataAberturaProposta")),
+        "data_sessao": _data(item.get("dataEncerramentoProposta")),
+        "situacao": item.get("situacaoCompraNome"),
+        "amparo_legal": amparo_txt or None,
+        "financiamento": fin,
+        "financiamento_tipo": fin_tipo,
+        "link_origem": item.get("linkSistemaOrigem"),
+        "link_pncp": f"https://pncp.gov.br/app/editais/{cnpj}/{ano}/{seq}" if cnpj and ano and seq else None,
+        "fonte": "pncp",
+        "estatal": 1 if eh_estatal(orgao.get("razaoSocial")) else 0,
+        **origens_do_texto(item.get("objetoCompra"), item.get("informacaoComplementar"), amparo_txt),
+    }
+
+
+def origens_do_texto(*textos) -> dict:
+    from .recursos import _juntar, classificar_texto
+    o, d = classificar_texto(*textos)
+    return {"origens": _juntar(o), "origem_detalhe": ", ".join(d) or None,
+            "origem_fonte": "texto" if (o or d) else None}
+
+
+_CAMPOS = list(converter({"numeroControlePNCP": "x"}).keys())
+_SQL_UPSERT = (
+    f"INSERT INTO licitacoes ({', '.join(_CAMPOS)}, atualizado_em, inserido_em) "
+    f"VALUES ({', '.join(':' + c for c in _CAMPOS)}, datetime('now'), datetime('now')) "
+    "ON CONFLICT(id) DO UPDATE SET "
+    + ", ".join(
+        # a origem confirmada pelo PNCP ou pela IA não é apagada pela leitura do texto
+        f"{c}=CASE WHEN licitacoes.origem_fonte IN ('pncp','ia') THEN licitacoes.{c} ELSE excluded.{c} END"
+        if c in ("origens", "origem_detalhe", "origem_fonte") else f"{c}=excluded.{c}"
+        for c in _CAMPOS if c != "id")
+    + ", atualizado_em=datetime('now')"
+)
+
+
+def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
+    """Grava licitações de qualquer fonte (campos ausentes ficam vazios)."""
+    novas = atualizadas = 0
+    with banco.escrita() as con:
+        for r in registros:
+            r = {c: r.get(c) for c in _CAMPOS}
+            r["fonte"] = r["fonte"] or "pncp"
+            r["estatal"] = 1 if r["estatal"] else 0
+            r["srp"] = 1 if r["srp"] else 0
+            if not r["objeto"]:
+                continue
+            existe = con.execute("SELECT 1 FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
+            con.execute(_SQL_UPSERT, r)
+            if existe:
+                atualizadas += 1
+            else:
+                novas += 1
+    return novas, atualizadas
+
+
+def _get_json(url: str, tentativas: int = 4):
+    espera = 3
+    for n in range(tentativas):
+        try:
+            req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Spy/1.0"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                if r.status == 204:
+                    return None
+                corpo = r.read()
+                return json.loads(corpo) if corpo else None
+        except urllib.error.HTTPError as e:
+            if e.code == 204:
+                return None
+            if e.code < 500 and e.code != 429:
+                raise
+            erro = e
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
+            erro = e
+        log.warning("PNCP falhou (%s), tentando de novo em %ss", erro, espera)
+        time.sleep(espera)
+        espera = min(espera * 2, 40)
+    raise RuntimeError(f"PNCP indisponível: {url}")
+
+
+def _pagina_proposta(data_final: str, pagina: int, modalidade: int | None):
+    q = {"dataFinal": data_final, "pagina": pagina, "tamanhoPagina": 50}
+    if modalidade:
+        q["codigoModalidadeContratacao"] = modalidade
+    return _get_json(f"{config.PNCP_CONSULTA}/v1/contratacoes/proposta?{urllib.parse.urlencode(q)}", tentativas=5)
+
+
+def coletar(banco: Banco, dias_a_frente: int | None = None, max_paginas: int | None = None) -> dict:
+    """Baixa todas as licitações com propostas abertas no PNCP.
+
+    Percorre modalidade por modalidade (listas menores e mais estáveis) e,
+    se uma página falhar, pula para a próxima em vez de abandonar a coleta.
+    """
+    dias = dias_a_frente or config.COLETA_DIAS_A_FRENTE
+    data_final = (date.today() + timedelta(days=dias)).strftime("%Y%m%d")
+    with banco.escrita() as con:
+        coleta_id = con.execute("INSERT INTO coletas (fonte) VALUES ('pncp')").lastrowid
+    total_novas = total_atual = paginas_lidas = 0
+    falhas: list[str] = []
+
+    def progresso():
+        with banco.escrita() as con:
+            con.execute("UPDATE coletas SET novas=?, atualizadas=? WHERE id=?", (total_novas, total_atual, coleta_id))
+
+    def percorrer(mod):
+        nonlocal total_novas, total_atual, paginas_lidas
+        pagina, total_pag, seguidas = 1, None, 0
+        while True:
+            try:
+                dados = _pagina_proposta(data_final, pagina, mod)
+                seguidas = 0
+            except Exception as e:
+                seguidas += 1
+                falhas.append(f"mod {mod} pág {pagina}: {type(e).__name__}")
+                log.warning("PNCP modalidade %s página %s falhou: %s", mod, pagina, e)
+                if seguidas >= 3 or total_pag is None:
+                    break  # desiste desta modalidade; a próxima coleta tenta de novo
+                pagina += 1
+                continue
+            itens = (dados or {}).get("data") or []
+            if not itens:
+                break
+            regs = []
+            for i in itens:
+                try:
+                    if i.get("numeroControlePNCP"):
+                        regs.append(converter(i))
+                except Exception as e:  # um registro estranho não derruba a página
+                    log.warning("Registro ignorado (%s): %s", i.get("numeroControlePNCP"), e)
+            n, a = salvar(banco, regs)
+            total_novas += n
+            total_atual += a
+            paginas_lidas += 1
+            total_pag = (dados or {}).get("totalPaginas") or pagina
+            log.info("PNCP %s – página %s/%s: %s novas, %s atualizadas", MODALIDADES.get(mod, "todas"), pagina, total_pag, n, a)
+            if paginas_lidas % 10 == 0:
+                progresso()
+            if pagina >= total_pag or (max_paginas and pagina >= max_paginas):
+                break
+            pagina += 1
+            time.sleep(0.25)  # gentileza com o servidor do governo
+
+    for mod in sorted(MODALIDADES):
+        percorrer(mod)
+    if paginas_lidas == 0:  # se o filtro por modalidade não funcionar, busca tudo de uma vez
+        percorrer(None)
+    erro = None
+    if falhas:
+        erro = f"{len(falhas)} página(s) falharam e serão tentadas de novo: " + "; ".join(falhas[:8])
+    with banco.escrita() as con:
+        con.execute(
+            "UPDATE coletas SET fim=datetime('now'), novas=?, atualizadas=?, erro=? WHERE id=?",
+            (total_novas, total_atual, erro, coleta_id),
+        )
+    return {"novas": total_novas, "atualizadas": total_atual, "paginas": paginas_lidas, "erro": erro}
+
+
+def arquivos_edital(lic: dict) -> list[dict]:
+    """Lista os arquivos (edital, termo de referência, anexos) de uma licitação."""
+    cnpj, ano, seq = lic.get("orgao_cnpj"), lic.get("ano"), lic.get("sequencial")
+    if not (cnpj and ano and seq):
+        return []
+    dados = _get_json(f"{config.PNCP_API}/v1/orgaos/{cnpj}/compras/{ano}/{seq}/arquivos") or []
+    saida = []
+    for a in dados:
+        saida.append({
+            "titulo": a.get("titulo"),
+            "tipo": a.get("tipoDocumentoNome") or a.get("tipoDocumentoDescricao"),
+            "url": a.get("url") or a.get("uri"),
+            "data": a.get("dataPublicacaoPncp"),
+        })
+    return saida

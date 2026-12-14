@@ -1,0 +1,28 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RADAR_DB: /data/radar.db
+    volumes:
+      - dados:/data
+
+  # Caddy coloca o cadeado (HTTPS) automaticamente no seu domínio
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_dados:/data
+    depends_on:
+      - api
+
+volumes:
+  dados:
+  caddy_dados:
