@@ -967,6 +967,13 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .tit-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.tit-link:hover{color:var(--primary);text-decoration:underline}
 .btn.pasta .badge{position:static;margin-left:2px}
 .bol{padding:16px 18px;margin-bottom:14px}
+.vh-acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bol-h .nav{margin-left:auto;display:flex;gap:6px}
+.lbl-bol{margin:4px 0 6px;font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.bol-env{display:grid;gap:8px;margin:14px 0 10px}.bol-env .btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px}
+.bol-env #bolres{display:grid;gap:6px}.wa-bol{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#25d366!important;color:#fff!important;border-color:#25d366!important;font-weight:700}
+.ok-bol{margin:0;color:var(--teal);font-weight:600}.aviso-bol{margin:8px 0 0;font-size:.86rem;color:var(--muted)}
+.bol-sem{display:flex;margin:4px 0 12px}
 .bol-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.bol-h h3{margin:0;font-size:1.05rem}.bol-h .nav{margin-left:auto;display:flex;gap:6px}
 .bol-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
 .bol-k div{background:var(--bg);border-radius:10px;padding:8px 12px}.bol-k small{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}.bol-k b{font-size:1.1rem}
@@ -1250,9 +1257,8 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 <div id="v-sav" class="wide" hidden>
   <div id="scart">
   <div class="vh"><div><h2 class="section-h">Carteira de licitações</h2>
-  <p class="section-p">Suas licitações salvas. Abra cada uma para guardar documentos, como num drive. As que já abriram vão para <b>Vencidas</b>, onde você pode apagar as que não participou.</p></div>
-  <button class="btn" type="button" id="bexpf">Baixar Excel</button></div>
-  <section class="panel bol" id="cbol" aria-label="Boletim da semana"></section>
+  <p class="section-p">Acompanhe cada licitação escolhendo a etapa no cartão; filtre pelas etapas acima da lista. As que já abriram vão para <b>Vencidas</b>.</p></div>
+  <div class="vh-acoes"><button class="btn" type="button" id="bbol">📰 Boletim da semana</button><button class="btn" type="button" id="bexpf">Baixar Excel</button></div></div>
   <div class="panel ctr-filtro">
     <div class="pills" id="fetapas" role="group" aria-label="Filtrar por etapa"></div>
     <input class="ctl" id="fbusca" type="search" placeholder="Buscar na carteira por objeto, órgão ou cidade" aria-label="Buscar na carteira">
@@ -1745,7 +1751,7 @@ function carregarSalvos(){
   return api("GET","/salvos").then(function(l){
     salvos=l;savedIds={};l.forEach(function(x){savedIds[x.id]=1});
     var na=l.filter(function(x){return!x.vencida}).length;$("nsav").textContent=na;$("nsav").hidden=!na;desenhaFunil();
-    if(!$("v-sav").hidden){carregarBoletim();if(DET.id)abrirPasta(DET.id,true)}
+    if(!$("v-sav").hidden&&DET.id)abrirPasta(DET.id,true)
   }).catch(erro)}
 function atualizaSalvo(id,dados,redesenha){
   return api("PUT","/salvos/"+idPath(id),dados).then(function(){
@@ -2649,27 +2655,36 @@ $("vtodas").addEventListener("change",function(){var on=this.checked;VSEL={};if(
 $("vapagar").onclick=function(){var b=this,ids=Object.keys(VSEL);if(!ids.length)return;
   if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: apagar "+ids.length+" (com os arquivos)";setTimeout(function(){if(b.dataset.conf)atualizaVbar()},5000);return}
   b.disabled=true;api("POST","/salvos/remover",{ids:ids}).then(function(r){VSEL={};toast(r.removidas+" licitaç"+(r.removidas>1?"ões apagadas":"ão apagada")+" da carteira.",3500);return carregarSalvos()}).catch(erro).then(function(){atualizaVbar()})};
-/* boletim */
-var BOLSEM=null;
+/* boletim: botão que monta e manda no WhatsApp */
+var BOLSEM=null,BOL=null;
 function brDia(v){return v.slice(8,10)+"/"+v.slice(5,7)}
+$("bbol").onclick=function(){BOLSEM=null;abrirModal("Boletim da semana","<div class=\"carregando\"><span class=\"spin\"></span> Montando…</div>");carregarBoletim()};
 function carregarBoletim(){
-  api("GET","/carteira/boletim"+(BOLSEM?"?semana="+BOLSEM:"")).then(function(b){
+  api("GET","/carteira/boletim"+(BOLSEM?"?semana="+BOLSEM:"")).then(function(b){BOL=b;
     var atual=!BOLSEM;
-    $("cbol").innerHTML="<div class=\"bol-h\"><span aria-hidden=\"true\">📰</span><h3>Boletim da semana</h3><span class=\"muted\">"+brDia(b.inicio)+" a "+brDia(b.fim)+(atual?" · esta semana":"")+"</span>"+
-      "<div class=\"nav\"><button type=\"button\" class=\"btn sm\" data-bolsem=\"-7\" aria-label=\"Semana anterior\">◀</button>"+(atual?"":"<button type=\"button\" class=\"btn sm\" data-bolsem=\"0\">Hoje</button>")+"<button type=\"button\" class=\"btn sm\" data-bolsem=\"7\" aria-label=\"Próxima semana\">▶</button>"+
-      "<button type=\"button\" class=\"btn sm\" id=\"bolhist\">Boletins anteriores</button>"+(atual?"<button type=\"button\" class=\"btn sm\" id=\"bolreg\" title=\"Guarda o boletim e manda no app, WhatsApp e e-mail\">Registrar e enviar</button>":"")+"</div></div>"+
+    $("modal-corpo").innerHTML="<div class=\"bol-h\"><b>"+brDia(b.inicio)+" a "+brDia(b.fim)+"</b><span class=\"muted\">"+(atual?"esta semana":"")+"</span>"+
+      "<div class=\"nav\"><button type=\"button\" class=\"btn sm\" data-bolsem=\"-7\" aria-label=\"Semana anterior\">◀</button>"+(atual?"":"<button type=\"button\" class=\"btn sm\" data-bolsem=\"0\">Hoje</button>")+"<button type=\"button\" class=\"btn sm\" data-bolsem=\"7\" aria-label=\"Próxima semana\">▶</button></div></div>"+
       "<div class=\"bol-k\"><div><small>Aberturas</small><b>"+b.total+"</b></div><div><small>Valor estimado</small><b>"+fmt.format(b.valor||0)+"</b></div><div><small>Habilitação pendente</small><b>"+b.habilitacao_pendente+"</b></div><div><small>Sem documentos</small><b>"+b.sem_arquivos+"</b></div></div>"+
-      (b.dias.length?"<div class=\"bol-dias\">"+b.dias.map(function(d){return"<div class=\"bol-dia\"><b>"+d.dia+"<small>"+brDia(d.data)+"</small></b><div>"+d.itens.map(function(x){
-        return"<button type=\"button\" class=\"bol-it\" data-bolabrir=\""+esc(x.id)+"\"><i>"+((x.data_sessao||"").slice(11,16)||"--:--")+"</i><span>"+esc(x.objeto)+"</span><em>"+esc(x.uf||"")+(x.ck_total?" · 📋 "+(x.ck_feitos||0)+"/"+x.ck_total:"")+(x.arquivos?" · 📁 "+x.arquivos:"")+"</em></button>"}).join("")+"</div></div>"}).join("")+"</div>"
-       :"<p class=\"muted\" style=\"margin:0\">Nenhuma abertura da carteira nessa semana.</p>")}).catch(function(){})}
-document.addEventListener("click",function(e){var b=e.target.closest("[data-bolsem],[data-bolabrir],#bolhist,#bolreg");if(!b)return;
+      "<p class=\"lbl-bol\">Mensagem que vai no WhatsApp</p><div class=\"resumo-txt\">"+esc(b.texto)+"</div>"+
+      (b.tem_whatsapp?"":"<p class=\"aviso-bol\">Cadastre o seu WhatsApp em <button type=\"button\" class=\"link\" data-v=\"cta\">Minha conta</button> para receber o boletim.</p>")+
+      "<div class=\"bol-env\"><button type=\"button\" class=\"btn-primary\" id=\"bolenv\">"+IC.wa+"Enviar no WhatsApp</button><div id=\"bolres\"></div></div>"+
+      "<label class=\"chk-l bol-sem\"><input type=\"checkbox\" id=\"bolsemanal\""+(b.semanal?" checked":"")+"> Enviar sozinho toda segunda-feira de manhã</label>"+
+      "<button type=\"button\" class=\"link\" id=\"bolhist\">Ver boletins anteriores</button>"}).catch(function(x){$("modal-corpo").innerHTML="<p>"+esc(x.message)+"</p>"})}
+document.addEventListener("change",function(e){if(e.target.id!=="bolsemanal")return;var on=e.target.checked;
+  api("PUT","/carteira/boletim/semanal",{ligado:on}).then(function(){toast(on?"Pronto: o boletim chega no WhatsApp toda segunda.":"Envio semanal do boletim desligado.",3000)}).catch(function(x){e.target.checked=!on;erro(x)})});
+document.addEventListener("click",function(e){var b=e.target.closest("[data-bolsem],#bolhist,#bolenv");if(!b)return;
   if(b.dataset.bolsem!==undefined){var n=+b.dataset.bolsem;if(!n)BOLSEM=null;else{var d=BOLSEM?new Date(BOLSEM+"T12:00"):new Date();d.setDate(d.getDate()+n);BOLSEM=d.toISOString().slice(0,10)}carregarBoletim()}
-  else if(b.dataset.bolabrir)abrirPasta(b.dataset.bolabrir);
-  else if(b.id==="bolreg"){b.disabled=true;api("POST","/carteira/boletim/registrar").then(function(){toast("Boletim registrado e enviado.",3000)}).catch(erro).then(function(){b.disabled=false})}
+  else if(b.id==="bolenv"){b.disabled=true;var res=$("bolres");res.innerHTML="";
+    api("POST","/carteira/boletim/enviar"+(BOLSEM?"?semana="+BOLSEM:"")).then(function(r){
+      var w=(r.whatsapp||[])[0];
+      if(w&&w.status==="enviado"){toast("Boletim enviado no seu WhatsApp.",3500);res.innerHTML="<p class=\"ok-bol\">✓ Enviado no WhatsApp.</p>"}
+      else if(w&&w.link){res.innerHTML="<a class=\"btn wa-bol\" href=\""+esc(w.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.wa+"Abrir no WhatsApp e enviar</a><small class=\"muted\">A mensagem já vai pronta; é só tocar em enviar.</small>"}
+      else{res.innerHTML="<p class=\"aviso-bol\">Boletim guardado no sino"+(r.email?" e enviado por e-mail":"")+". Para receber no WhatsApp, cadastre o número em <button type=\"button\" class=\"link\" data-v=\"cta\">Minha conta</button>.</p>"}
+    }).catch(erro).then(function(){b.disabled=false})}
   else if(b.id==="bolhist"){abrirModal("Boletins anteriores","<div class=\"carregando\"><span class=\"spin\"></span> Carregando…</div>");
     api("GET","/carteira/boletins").then(function(l){$("modal-corpo").innerHTML=l.length?l.map(function(b){return"<details class=\"bol-old\"><summary><b>Semana de "+brDia(b.inicio)+" a "+brDia(b.fim)+"</b> · "+b.total+" abertura"+(b.total===1?"":"s")+" · "+fmt.format(b.valor||0)+"</summary>"+
       (b.dias.map(function(d){return"<p style=\"margin:8px 0 2px\"><b>"+d.dia+" "+brDia(d.data)+"</b></p>"+d.itens.map(function(x){return"<div class=\"muted\" style=\"font-size:.86rem\">"+((x.data_sessao||"").slice(11,16))+" · "+esc(x.objeto)+"</div>"}).join("")}).join("")||"<p class=\"muted\">Sem aberturas.</p>")+"</details>"}).join("")
-      :"<p>Nenhum boletim registrado ainda. Toda segunda-feira o Spy registra o boletim da semana sozinho.</p>"}).catch(function(x){$("modal-corpo").innerHTML="<p>"+esc(x.message)+"</p>"})}});
+      :"<p>Nenhum boletim enviado ainda. Toque em <b>Enviar no WhatsApp</b> ou deixe ligado o envio de toda segunda.</p>"}).catch(function(x){$("modal-corpo").innerHTML="<p>"+esc(x.message)+"</p>"})}});
 /* pasta da licitação (drive) */
 var ABRINDO=false,DET={id:null,pasta:"Todas",arquivos:[],pastas:[]};
 function tamanho(n){return n>1048576?(n/1048576).toFixed(1).replace(".",",")+" MB":Math.max(1,Math.round(n/1024))+" KB"}
@@ -2720,7 +2735,7 @@ function enviarParaPasta(files){var id=DET.id;if(!id)return;var pasta=DET.pasta=
 document.addEventListener("click",function(e){
   var t=e.target;if(!t.closest)return;
   var ab=t.closest("[data-abrir]");if(ab){var c=ab.closest("[data-id]");if(c){abrirPasta(c.getAttribute("data-id"));return}}
-  if(t.closest("#detvolta")){fecharPasta();carregarBoletim();desenhaFunil();return}
+  if(t.closest("#detvolta")){fecharPasta();desenhaFunil();return}
   var dp=t.closest("#detapagar");if(dp){if(!dp.dataset.conf){dp.dataset.conf="1";dp.textContent="Confirmar: apagar com os arquivos";setTimeout(function(){if(dp.isConnected){delete dp.dataset.conf;dp.textContent="Apagar da carteira"}},4000);return}
     api("POST","/salvos/remover",{ids:[DET.id]}).then(function(){toast("Apagada da carteira.",3000);fecharPasta();return carregarSalvos()}).catch(erro);return}
   var pp=t.closest("[data-drvp]");if(pp){DET.pasta=pp.dataset.drvp;desenhaArquivos();return}

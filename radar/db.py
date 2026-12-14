@@ -478,7 +478,8 @@ class Banco:
             c.execute("ALTER TABLE licitacoes ADD COLUMN pncp_atualizado TEXT")
         ucols = {r[1] for r in c.execute("PRAGMA table_info(usuarios)")}
         for col, tipo in (("totp_segredo", "TEXT"), ("totp_ativo", "INTEGER NOT NULL DEFAULT 0"),
-                          ("resumo_diario", "INTEGER NOT NULL DEFAULT 1")):
+                          ("resumo_diario", "INTEGER NOT NULL DEFAULT 1"),
+                          ("boletim_semanal", "INTEGER NOT NULL DEFAULT 1")):
             if col not in ucols:
                 c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
 

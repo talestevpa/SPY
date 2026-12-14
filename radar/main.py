@@ -606,13 +606,39 @@ def boletim_da_semana(u: Usuario, semana: str | None = None):
         d = date.fromisoformat(semana) if semana else agenda.agora_br().date()
     except ValueError:
         raise HTTPException(422, "Data inválida")
-    return carteira.boletim(banco(), u["uid"], carteira.segunda(d))
+    b = carteira.boletim(banco(), u["uid"], carteira.segunda(d))
+    with banco().conexao() as con:
+        r = con.execute("SELECT whatsapp FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    return {**b, "texto": carteira.texto(b), "semanal": carteira.semanal(banco(), u["uid"]),
+            "tem_whatsapp": bool(r and r["whatsapp"]), "whatsapp_automatico": whatsapp.cloud_api_configurada()}
 
 
 @app.get("/carteira/boletins", tags=["salvos"])
 def boletins_anteriores(u: Usuario):
     _exige(u, "licitacoes")
     return carteira.historico(banco(), u["uid"])
+
+
+class Semanal(BaseModel):
+    ligado: bool
+
+
+@app.put("/carteira/boletim/semanal", tags=["salvos"])
+def boletim_semanal(dados: Semanal, u: Usuario):
+    """Liga ou desliga o envio do boletim toda segunda-feira."""
+    _exige(u, "licitacoes")
+    return {"ok": True, "semanal": carteira.semanal(banco(), u["uid"], dados.ligado)}
+
+
+@app.post("/carteira/boletim/enviar", tags=["salvos"])
+def enviar_boletim(u: Usuario, semana: str | None = None):
+    """Monta o boletim da semana e manda agora no WhatsApp (e no app e e-mail)."""
+    _exige(u, "licitacoes")
+    try:
+        d = date.fromisoformat(semana) if semana else agenda.agora_br().date()
+    except ValueError:
+        raise HTTPException(422, "Data inválida")
+    return carteira.enviar(banco(), u["uid"], carteira.segunda(d))
 
 
 @app.post("/carteira/boletim/registrar", tags=["salvos"])

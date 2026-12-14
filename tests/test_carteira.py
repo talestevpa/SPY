@@ -46,6 +46,20 @@ class TesteCarteira(unittest.TestCase):
         h = carteira.historico(self.b, 1)
         self.assertEqual((len(h), h[0]["total"]), (1, 2))
 
+    def test_botao_enviar_e_envio_semanal(self):
+        with mock.patch("radar.avisos.avisar", return_value={"ok": True, "whatsapp": []}) as av:
+            r = carteira.enviar(self.b, 1, self.seg + timedelta(days=14))   # semana vazia: manda mesmo assim
+            self.assertEqual(r["boletim"]["total"], 0)
+            self.assertTrue(av.call_args.args[2].startswith("Boletim da semana"))
+            self.assertTrue(carteira.semanal(self.b, 1))                      # ligado por padrão
+            carteira.semanal(self.b, 1, False)
+            av.reset_mock()
+            self.assertEqual(carteira.processar_semanal(self.b, self.seg), 1)  # registra, mas não manda
+            av.assert_not_called()
+            carteira.semanal(self.b, 1, True)
+            carteira.processar_semanal(self.b, self.seg)
+            av.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

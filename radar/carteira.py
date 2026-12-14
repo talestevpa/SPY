@@ -61,6 +61,22 @@ def _texto(b: dict) -> str:
     return "\n".join(partes)
 
 
+def texto(b: dict) -> str:
+    return _texto(b)
+
+
+def titulo(b: dict) -> str:
+    br = lambda v: f"{v[8:10]}/{v[5:7]}"
+    return f"Boletim da semana · {br(b['inicio'])} a {br(b['fim'])}"
+
+
+def enviar(banco: Banco, uid: int, inicio: date) -> dict:
+    """Botão "Enviar boletim": guarda e manda agora (app, WhatsApp e e-mail), mesmo sem aberturas."""
+    b = registrar(banco, uid, inicio, avisar=False)
+    r = avisos.avisar(banco, uid, titulo(b), _texto(b))
+    return {**r, "boletim": b}
+
+
 def registrar(banco: Banco, uid: int, inicio: date, avisar: bool = True) -> dict:
     b = boletim(banco, uid, inicio)
     with banco.escrita() as con:
@@ -68,25 +84,37 @@ def registrar(banco: Banco, uid: int, inicio: date, avisar: bool = True) -> dict
                     "ON CONFLICT(usuario_id, semana) DO UPDATE SET dados=excluded.dados, criado_em=datetime('now')",
                     (uid, inicio.isoformat(), json.dumps(b, ensure_ascii=False)))
     if avisar and b["total"]:
-        avisos.avisar(banco, uid, f"Boletim da semana · {b['total']} abertura{'s' if b['total'] > 1 else ''}", _texto(b))
+        avisos.avisar(banco, uid, titulo(b), _texto(b))
     return b
 
 
 def processar_semanal(banco: Banco, hoje: date) -> int:
-    """Toda segunda: registra o boletim da semana de cada usuário com carteira."""
+    """Toda segunda: registra o boletim da semana de cada usuário com carteira
+    e manda no WhatsApp de quem deixou o envio semanal ligado."""
     if hoje.weekday() != 0:
         return 0
     with banco.conexao() as con:
-        uids = [r[0] for r in con.execute(
-            "SELECT DISTINCT s.usuario_id FROM salvos s JOIN usuarios u ON u.id=s.usuario_id WHERE u.ativo=1")]
+        uids = [(r[0], r[1]) for r in con.execute(
+            "SELECT DISTINCT s.usuario_id, COALESCE(u.boletim_semanal,1) FROM salvos s JOIN usuarios u ON u.id=s.usuario_id WHERE u.ativo=1")]
     n = 0
-    for uid in uids:
+    for uid, ligado in uids:
         try:
-            registrar(banco, uid, hoje)
+            registrar(banco, uid, hoje, avisar=bool(ligado))
             n += 1
         except Exception:
             log.exception("Boletim do usuário %s falhou", uid)
     return n
+
+
+def semanal(banco: Banco, uid: int, ligado: bool | None = None) -> bool:
+    """Lê (ou muda) o envio automático do boletim toda segunda."""
+    if ligado is not None:
+        with banco.escrita() as con:
+            con.execute("UPDATE usuarios SET boletim_semanal=? WHERE id=?", (1 if ligado else 0, uid))
+        return ligado
+    with banco.conexao() as con:
+        r = con.execute("SELECT COALESCE(boletim_semanal,1) FROM usuarios WHERE id=?", (uid,)).fetchone()
+    return bool(r[0]) if r else True
 
 
 def historico(banco: Banco, uid: int, limite: int = 12) -> list[dict]:
