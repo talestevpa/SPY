@@ -16,6 +16,7 @@ import urllib.request
 from datetime import date, timedelta
 
 from . import config
+from . import segmentos
 from .db import Banco
 from .estatais import eh_estatal
 
@@ -117,6 +118,8 @@ def converter(item: dict) -> dict:
         "fonte": "pncp",
         "estatal": 1 if eh_estatal(orgao.get("razaoSocial")) else 0,
         **origens_do_texto(item.get("objetoCompra"), item.get("informacaoComplementar"), amparo_txt),
+        "segmento": None,  # preenchido em salvar() pelas palavras do objeto
+        "pncp_atualizado": _data(item.get("dataAtualizacaoGlobal") or item.get("dataAtualizacao")),
     }
 
 
@@ -152,6 +155,8 @@ def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
             r["srp"] = 1 if r["srp"] else 0
             if not r["objeto"]:
                 continue
+            if not r.get("segmento"):
+                r["segmento"] = segmentos.classificar(r["objeto"])
             existe = con.execute("SELECT 1 FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
             con.execute(_SQL_UPSERT, r)
             if existe:

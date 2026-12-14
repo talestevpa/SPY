@@ -2,6 +2,7 @@
 import re
 from dataclasses import dataclass, field
 
+from . import segmentos
 from .db import Banco
 
 ORDENS = {
@@ -35,6 +36,7 @@ class Filtros:
     fonte: list[str] = field(default_factory=list)   # pncp, comprasgov, diario, petrobras
     estatal: bool | None = None                       # True = só estatais
     novas_desde: str | None = None
+    segmento: list[str] = field(default_factory=list)
     origem: list[str] = field(default_factory=list)  # proprio, federal, estadual, emprestimo, nao_identificada                    # só licitações que entraram no Spy depois disso
     ordem: str = "sessao"
     pagina: int = 1
@@ -103,6 +105,10 @@ def pesquisar(banco: Banco, f: Filtros) -> dict:
         params += [f"%{f.orgao}%", re.sub(r"\D", "", f.orgao)]
     if f.fonte:
         _em("l.fonte", [x.lower() for x in f.fonte])
+    segs = [x for x in f.segmento if x]
+    if segs:
+        where.append("(" + " OR ".join("COALESCE(l.segmento,'') LIKE ?" for _ in segs) + ")")
+        params += [f"%,{x},%" for x in segs]
     ors = [o for o in f.origem if o]
     if ors:
         partes = []
@@ -165,6 +171,7 @@ def formatar(r: dict) -> dict:
     r["estatal"] = bool(r.get("estatal"))
     r["origens"] = r["origens"].split(",") if r.get("origens") else []
     r.pop("origem_verificada", None)
+    r["segmentos"] = [x for x in (r.pop("segmento", None) or "").split(",") if x]
     r["financiamento"] = r["financiamento"].split(",") if r.get("financiamento") else []
     return r
 
@@ -190,6 +197,12 @@ def opcoes(banco: Banco) -> dict:
         total = con.execute("SELECT COUNT(*) FROM licitacoes").fetchone()[0]
         por_fonte = {r[0]: r[1] for r in con.execute("SELECT fonte, COUNT(*) FROM licitacoes GROUP BY fonte")}
         estatais = con.execute("SELECT COUNT(*) FROM licitacoes WHERE estatal=1").fetchone()[0]
+        segs = {}
+        for (v, n) in con.execute("SELECT segmento, COUNT(*) FROM licitacoes WHERE segmento IS NOT NULL "
+                                  "AND (data_sessao IS NULL OR data_sessao >= datetime('now','-3 hours')) GROUP BY segmento"):
+            for x in v.split(","):
+                if x:
+                    segs[x] = segs.get(x, 0) + n
         coletas_fonte = {r["fonte"]: dict(r) for r in con.execute(
             "SELECT c.* FROM coletas c JOIN (SELECT fonte, MAX(id) mid FROM coletas GROUP BY fonte) u ON c.id=u.mid")}
     return {
@@ -200,6 +213,7 @@ def opcoes(banco: Banco) -> dict:
         "total_licitacoes": total,
         "por_fonte": por_fonte,
         "estatais": estatais,
+        "segmentos": [{"chave": k, "nome": n, "total": segs.get(k, 0)} for k, n in segmentos.NOMES.items()],
         "coletas_por_fonte": coletas_fonte,
         "ultima_coleta": dict(ult) if ult else None,
     }
@@ -234,5 +248,5 @@ def filtros_de_dict(d: dict) -> Filtros:
         srp=_bool(d.get("srp")), financiamento=_lista(d.get("financiamento")),
         financiamento_tipo=d.get("financiamento_tipo") or None, abertura_de=d.get("abertura_de") or None,
         abertura_ate=d.get("abertura_ate") or None, orgao=d.get("orgao") or None, fonte=_lista(d.get("fonte")),
-        estatal=_bool(d.get("estatal")), ordem=d.get("ordem") or "sessao", origem=_lista(d.get("origem")),
+        estatal=_bool(d.get("estatal")), ordem=d.get("ordem") or "sessao", origem=_lista(d.get("origem")), segmento=_lista(d.get("segmento")),
     )

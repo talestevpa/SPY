@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, pncp, recursos, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, pncp, recursos, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -224,6 +224,7 @@ def pesquisar(
     fonte: Annotated[list[str], Query(description="pncp, comprasgov, diario, petrobras")] = [],
     estatal: Annotated[bool | None, Query(description="true = só empresas estatais; false = sem estatais")] = None,
     origem: Annotated[list[str], Query(description="proprio, federal, estadual, emprestimo, nao_identificada")] = [],
+    segmento: Annotated[list[str], Query(description="obras, saude, alimentacao, ti, limpeza, veiculos…")] = [],
     somente_abertas: bool = True,
     ordem: Annotated[str, Query(description="sessao, -sessao, valor, -valor, publicacao, relevancia")] = "sessao",
     pagina: Annotated[int, Query(ge=1)] = 1,
@@ -234,7 +235,7 @@ def pesquisar(
         q=q, valor_min=valor_min, valor_max=valor_max, esfera=esfera, uf=uf, municipio=municipio,
         municipio_ibge=municipio_ibge, modalidade=modalidade, srp=srp, financiamento=financiamento,
         financiamento_tipo=financiamento_tipo, abertura_de=abertura_de, abertura_ate=abertura_ate,
-        publicado_de=publicado_de, orgao=orgao, fonte=fonte, estatal=estatal, origem=origem, somente_abertas=somente_abertas, ordem=ordem,
+        publicado_de=publicado_de, orgao=orgao, fonte=fonte, estatal=estatal, origem=origem, segmento=segmento, somente_abertas=somente_abertas, ordem=ordem,
         pagina=pagina, por_pagina=por_pagina,
     )
     resultado = busca.pesquisar(banco(), f)
@@ -243,6 +244,32 @@ def pesquisar(
     for item in resultado["itens"]:
         item["salvo"] = item["id"] in salvos
     return resultado
+
+
+@app.get("/perfil", tags=["licitações"])
+def ver_perfil(u: Usuario):
+    """Perfil de interesse usado nas sugestões (palavras, segmentos, estados e faixa de valor)."""
+    _exige(u, "licitacoes")
+    return {"perfil": sugestoes.ler(banco(), u["uid"]),
+            "segmentos": [{"chave": k, "nome": n} for k, n in segmentos.NOMES.items()]}
+
+
+@app.put("/perfil", tags=["licitações"])
+def salvar_perfil(dados: dict, u: Usuario):
+    _exige(u, "licitacoes")
+    return {"perfil": sugestoes.gravar(banco(), u["uid"], dados)}
+
+
+@app.get("/sugestoes", tags=["licitações"])
+def licitacoes_sugeridas(u: Usuario, limite: int = 30):
+    """Licitações abertas compatíveis com o perfil, com nota de 0 a 100 e os motivos."""
+    _exige(u, "licitacoes")
+    r = sugestoes.sugerir(banco(), u["uid"], agenda.agora_br().replace(tzinfo=None), max(1, min(limite, 100)))
+    with banco().conexao() as con:
+        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+    for x in r["itens"]:
+        x["salvo"] = x["id"] in salvos
+    return r
 
 
 QD_ORDEM = {"relevancia": "relevance", "recentes": "descending_date", "antigas": "ascending_date"}
@@ -1450,6 +1477,33 @@ def exportar_contratos(u: Usuario, situacao: str | None = None, dias: int | None
                     headers={"Content-Disposition": 'attachment; filename="contratos.csv"'})
 
 
+@app.get("/contratos/financeiro", tags=["contratos"])
+def financeiro_dos_contratos(u: Usuario, ano: int | None = None):
+    """Faturado e recebido por mês, a receber por órgão e notas fiscais atrasadas de todos os contratos."""
+    _exige(u, "contratos")
+    return contratos.financeiro_geral(banco(), _chave_empresa(u["uid"]), _hoje(), ano)
+
+
+@app.post("/contratos/ler-pdf", tags=["contratos"])
+def ler_contrato_pdf(dados: dict, u: Usuario):
+    """A IA lê o PDF do contrato e devolve os campos para preencher o cadastro (nada é salvo aqui)."""
+    _exige(u, "contratos")
+    _exige(u, "ia")
+    arq = dados.get("arquivo") or {}
+    try:
+        conteudo = base64.b64decode(arq.get("conteudo") or "", validate=False)
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Arquivo inválido")
+    if not conteudo:
+        raise HTTPException(422, "Envie o PDF do contrato")
+    if not ia.configurada():
+        raise HTTPException(503, "A leitura por IA precisa da chave da IA (Administração › Integrações)")
+    try:
+        return ia.ler_contrato(conteudo, arq.get("nome") or "")
+    except ia.FalhaIA as e:
+        raise HTTPException(502, str(e))
+
+
 @app.post("/contratos/importar", tags=["contratos"], status_code=202)
 def importar_contratos(u: Usuario):
     """Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor (roda em segundo plano)."""
@@ -1718,6 +1772,7 @@ def painel(u: Usuario):
             }
             for e, n in con.execute("SELECT etapa, COUNT(*) FROM salvos WHERE usuario_id=? GROUP BY etapa", (uid,)):
                 out["licitacoes"]["funil"][e or "analisando"] = n
+            out["licitacoes"]["sugestoes"] = None
             out["licitacoes"]["proximas"] = [busca.formatar(dict(x)) for x in con.execute(
                 "SELECT l.*, s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? "
                 "AND s.etapa NOT IN ('perdeu','desistiu') AND l.data_sessao >= ? ORDER BY l.data_sessao LIMIT 5", (uid, agora_s))]
@@ -1732,6 +1787,12 @@ def painel(u: Usuario):
             out["agenda"] = [dict(x) for x in con.execute(
                 "SELECT id, titulo, inicio FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+8 day') ORDER BY inicio LIMIT 5",
                 (uid, agora_s, hoje.isoformat()))]
+    if "licitacoes" in mods:
+        try:
+            sg = sugestoes.sugerir(banco(), uid, agora.replace(tzinfo=None), 5)
+            out["licitacoes"]["sugestoes"] = {"configurado": sg["configurado"], "total": sg.get("total", 0), "itens": sg["itens"]}
+        except Exception as e:
+            log.warning("Sugestões do painel falharam: %s", e)
     if "contratos" in mods:
         lc = contratos.listar(banco(), _chave_empresa(uid), hoje)
         atencao = [c for c in lc["itens"] if c["situacao"] in ("a_expirar", "vencido") or c["notificacoes_pendentes"] or c["nfs_vencidas"]]

@@ -219,3 +219,52 @@ def analisar(lic: dict) -> tuple[dict, str]:
                                                          "data": base64.b64encode(pdf).decode()}})
     conteudo.append({"type": "text", "text": instrucoes + "\n\n===== MATERIAL =====\n" + texto})
     return ler_json(_chamar(conteudo)), fonte
+
+
+INSTRUCOES_CONTRATO = """Você lê contratos administrativos brasileiros (Lei 14.133/2021 e 8.666/1993).
+Extraia os dados do contrato abaixo e responda SOMENTE com um JSON válido, sem comentários, neste formato:
+{
+ "numero": "número do contrato, ex. 012/2026",
+ "orgao": "órgão contratante",
+ "orgao_cnpj": "CNPJ do contratante",
+ "objeto": "objeto do contrato, resumido em até 300 caracteres",
+ "processo": "número do processo administrativo",
+ "modalidade": "modalidade da licitação que originou o contrato",
+ "valor_inicial": 0.0,
+ "data_assinatura": "AAAA-MM-DD",
+ "vigencia_inicio": "AAAA-MM-DD",
+ "vigencia_fim": "AAAA-MM-DD",
+ "gestor_nome": "gestor do contrato pelo órgão",
+ "gestor_email": "e-mail do gestor, se houver",
+ "fiscal_nome": "fiscal do contrato",
+ "data_base": "AAAA-MM-DD da data-base do reajuste (data do orçamento ou da proposta), se houver",
+ "indice_reajuste": "índice de reajuste (IPCA, INPC, IGP-M, INCC...), se houver",
+ "itens": [{"numero": "1", "descricao": "...", "unidade": "un", "quantidade": 0, "valor_unitario": 0.0}]
+}
+Use null quando a informação não estiver no texto. Valores numéricos sem "R$" e com ponto decimal.
+Se a vigência estiver em meses/dias a partir de uma data, calcule a data final."""
+
+
+def ler_contrato(dados: bytes, nome: str = "") -> dict:
+    """Lê o PDF/Word de um contrato e devolve os campos para preencher o cadastro."""
+    if len(dados) > LIMITE_ARQUIVO:
+        raise FalhaIA("O arquivo é grande demais (máximo 30 MB)")
+    texto, pdf = texto_arquivo(dados, nome)
+    texto = (texto or "")[:LIMITE_TEXTO]
+    conteudo: list[dict] = []
+    if pdf and len(texto.strip()) < 1500 and len(pdf) < 20 * 1024 * 1024:
+        conteudo.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                         "data": base64.b64encode(pdf).decode()}})
+    elif len(texto.strip()) < 200:
+        raise FalhaIA("Não consegui ler o texto desse arquivo")
+    conteudo.append({"type": "text", "text": INSTRUCOES_CONTRATO + "\n\n===== CONTRATO =====\n" + texto})
+    t = _chamar(conteudo).strip()
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t)
+    ini, fim = t.find("{"), t.rfind("}")
+    try:
+        d = json.loads(t[ini:fim + 1])
+    except (ValueError, json.JSONDecodeError):
+        raise FalhaIA("A IA não devolveu os dados no formato esperado")
+    itens = [i for i in (d.pop("itens", None) or []) if isinstance(i, dict) and i.get("descricao")]
+    campos = {k: v for k, v in d.items() if v not in (None, "", "null")}
+    return {"dados": campos, "itens": itens[:500]}

@@ -283,6 +283,12 @@ CREATE TABLE IF NOT EXISTS contrato_avisos (           -- marcos já avisados (p
     PRIMARY KEY (contrato_id, marco)
 );
 
+CREATE TABLE IF NOT EXISTS perfis (                 -- perfil de interesse (sugestões de licitações)
+    usuario_id    INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    dados         TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS uasgs (
     codigo     TEXT PRIMARY KEY,
     nome       TEXT,
@@ -361,6 +367,24 @@ class Banco:
             from .estatais import eh_estatal
             ids = [r[0] for r in c.execute("SELECT id, orgao_nome FROM licitacoes") if eh_estatal(r[1])]
             c.executemany("UPDATE licitacoes SET estatal=1 WHERE id=?", [(i,) for i in ids])
+
+        if "segmento" not in cols:
+            # classifica as licitações que já existem (sem mexer no índice de texto, que não muda)
+            c.execute("ALTER TABLE licitacoes ADD COLUMN segmento TEXT")
+            from .segmentos import classificar
+            gatilho = c.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='lic_au'").fetchone()
+            c.execute("DROP TRIGGER IF EXISTS lic_au")
+            lote = [(classificar(o), i) for i, o in c.execute("SELECT id, objeto FROM licitacoes")]
+            c.executemany("UPDATE licitacoes SET segmento=? WHERE id=?", lote)
+            if gatilho:
+                c.execute(gatilho[0])
+        c.execute("CREATE INDEX IF NOT EXISTS ix_lic_segmento ON licitacoes(segmento)")
+        ccols = {r[1] for r in c.execute("PRAGMA table_info(contratos)")}
+        for col in ("data_base", "indice_reajuste"):
+            if col not in ccols:
+                c.execute(f"ALTER TABLE contratos ADD COLUMN {col} TEXT")
+        if "pncp_atualizado" not in cols:
+            c.execute("ALTER TABLE licitacoes ADD COLUMN pncp_atualizado TEXT")
 
     @contextmanager
     def conexao(self):

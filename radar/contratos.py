@@ -20,6 +20,7 @@ CAMPOS = {
         "valor_inicial": "n", "data_assinatura": "d", "vigencia_inicio": "d", "vigencia_fim": "d",
         "status": "e:" + ",".join(STATUS), "gestor_nome": "t", "gestor_email": "t", "gestor_telefone": "t",
         "fiscal_nome": "t", "observacoes": "t", "avisar_dias": "i", "licitacao_id": "t",
+        "data_base": "d", "indice_reajuste": "t",
     },
     "itens": {"numero": "t", "descricao": "t", "unidade": "t", "quantidade": "n", "valor_unitario": "n", "qtd_executada": "n"},
     "aditivos": {"numero": "t", "tipo": "e:prazo,valor,prazo_valor,reequilibrio,apostilamento,outro", "data": "d",
@@ -148,7 +149,9 @@ def resumo(c: dict, itens: list, aditivos: list, financeiro: list, registros: li
     prox = min((r["prazo_resposta"] for r in pend if r.get("prazo_resposta")), default=None)
     planilha_total = round(sum((i.get("quantidade") or 0) * (i.get("valor_unitario") or 0) for i in itens), 2)
     planilha_exec = round(sum((i.get("qtd_executada") or 0) * (i.get("valor_unitario") or 0) for i in itens), 2)
+    reaj = proximo_reajuste(c, hoje)
     return {
+        "proximo_reajuste": reaj,
         "vigencia_atual": vig, "dias_restantes": dias, "situacao": sit, "situacao_nome": NOMES_SITUACAO[sit],
         "valor_atual": valor_atual, "aditivos_valor": _soma(aditivos), "n_aditivos": len(aditivos),
         "empenhado": _soma(financeiro, "empenho"), "medido": medido, "faturado": faturado, "recebido": recebido,
@@ -161,6 +164,26 @@ def resumo(c: dict, itens: list, aditivos: list, financeiro: list, registros: li
         "n_documentos": sum(1 for r in registros if r.get("tipo") == "documento"),
         "n_notificacoes": sum(1 for r in registros if r.get("tipo") == "notificacao"),
     }
+
+
+def proximo_reajuste(c: dict, hoje: date) -> str | None:
+    """Aniversário da data-base (ou do início da vigência) a partir de 12 meses."""
+    base = c.get("data_base") or c.get("vigencia_inicio")
+    if not base or c.get("status") in ("encerrado", "rescindido"):
+        return None
+    try:
+        b = date.fromisoformat(base)
+    except ValueError:
+        return None
+    ano = max(hoje.year, b.year + 1)
+    for a in (ano, ano + 1):
+        try:
+            d = b.replace(year=a)
+        except ValueError:  # 29/02
+            d = date(a, 3, 1)
+        if d >= hoje and d > b:
+            return d.isoformat()
+    return None
 
 
 def _filhos(con, ids: list[int]) -> dict:
@@ -378,6 +401,15 @@ def processar_avisos(banco: Banco, hoje: date | None = None) -> int:
             if (c["id"], chave) not in feitos:
                 quando = "vence hoje" if d == 0 else f"vence em {d} dia{'s' if d > 1 else ''} ({_br(r['vigencia_atual'])})"
                 mensagens.append((chave, f"{nome}: {quando}", f"Objeto: {c['objeto'][:200]}\nVeja se cabe aditivo de prazo ou prepare o encerramento."))
+        if r.get("proximo_reajuste") and (c.get("data_base") or c.get("indice_reajuste")):
+            dr = (date.fromisoformat(r["proximo_reajuste"]) - hoje).days
+            for m in (60, 30, 0):
+                if dr <= m:
+                    chave = f"reaj{r['proximo_reajuste']}-{m}"
+                    if (c["id"], chave) not in feitos and dr >= 0:
+                        mensagens.append((chave, f"{nome}: reajuste {'hoje' if dr == 0 else f'em {dr} dias'} ({_br(r['proximo_reajuste'])})",
+                                          f"Índice: {c.get('indice_reajuste') or 'ver contrato'}. Prepare o pedido de reajuste ao órgão."))
+                    break
         for reg in f["registros"]:
             if reg["tipo"] != "notificacao" or (reg.get("situacao") or "pendente") != "pendente" or not reg.get("prazo_resposta"):
                 continue
@@ -408,3 +440,45 @@ def processar_avisos(banco: Banco, hoje: date | None = None) -> int:
 
 def _br(v: str | None) -> str:
     return f"{v[8:10]}/{v[5:7]}/{v[:4]}" if v and len(v) >= 10 else "—"
+
+
+def financeiro_geral(banco: Banco, empresa: str, hoje: date, ano: int | None = None) -> dict:
+    """Visão do dinheiro de todos os contratos: por mês, por órgão e o que está atrasado."""
+    ano = ano or hoje.year
+    with banco.conexao() as con:
+        cs = {r["id"]: dict(r) for r in con.execute("SELECT id, numero, orgao, objeto, status FROM contratos WHERE empresa=?", (empresa,))}
+        if not cs:
+            return {"ano": ano, "meses": [], "orgaos": [], "atrasadas": [], "totais": {}}
+        ph = ",".join("?" * len(cs))
+        fins = [dict(r) for r in con.execute(f"SELECT * FROM contrato_financeiro WHERE contrato_id IN ({ph})", list(cs))]
+    meses = [{"mes": m, "faturado": 0.0, "recebido": 0.0} for m in range(1, 13)]
+    orgaos: dict = {}
+    atrasadas = []
+    hoje_s = hoje.isoformat()
+    for f in fins:
+        c = cs[f["contrato_id"]]
+        d = f.get("data") or ""
+        if d[:4] == str(ano) and f["tipo"] in ("nota_fiscal", "pagamento"):
+            meses[int(d[5:7]) - 1]["faturado" if f["tipo"] == "nota_fiscal" else "recebido"] += f["valor"] or 0
+        o = orgaos.setdefault(c.get("orgao") or "Órgão não informado", {"orgao": c.get("orgao") or "Órgão não informado", "faturado": 0.0, "recebido": 0.0})
+        if f["tipo"] == "nota_fiscal":
+            o["faturado"] += f["valor"] or 0
+            if f.get("situacao") != "paga" and f.get("vencimento") and f["vencimento"] < hoje_s:
+                atrasadas.append({"contrato_id": c["id"], "contrato": c.get("numero") or str(c["id"]), "orgao": c.get("orgao"),
+                                  "numero": f.get("numero"), "valor": f["valor"], "vencimento": f["vencimento"],
+                                  "dias": (hoje - date.fromisoformat(f["vencimento"])).days})
+        elif f["tipo"] == "pagamento":
+            o["recebido"] += f["valor"] or 0
+    lista_org = []
+    for o in orgaos.values():
+        o["a_receber"] = round(o["faturado"] - o["recebido"], 2)
+        lista_org.append(o)
+    lista_org.sort(key=lambda x: -x["a_receber"])
+    atrasadas.sort(key=lambda x: -x["dias"])
+    tot_fat = sum(m["faturado"] for m in meses)
+    tot_rec = sum(m["recebido"] for m in meses)
+    return {"ano": ano, "meses": [{**m, "faturado": round(m["faturado"], 2), "recebido": round(m["recebido"], 2)} for m in meses],
+            "orgaos": lista_org[:15], "atrasadas": atrasadas[:30],
+            "totais": {"faturado_ano": round(tot_fat, 2), "recebido_ano": round(tot_rec, 2),
+                       "a_receber": round(sum(o["a_receber"] for o in lista_org), 2),
+                       "atrasado": round(sum(a["valor"] for a in atrasadas), 2)}}
