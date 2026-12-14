@@ -869,6 +869,17 @@ html[data-tema="escuro"] .ini-q.breve{color:var(--amber)}
 .spy-splash b{font-size:1.9rem;font-weight:800;letter-spacing:-.03em}
 .spy-splash small{color:#9fb4c9;font-size:.95rem}
 .toast.spy{display:flex;align-items:center;gap:10px}
+
+/* ---------- funil em lista ---------- */
+#v-sav .cards{max-width:none}
+.fc-gestao{display:grid;grid-template-columns:200px 200px 1fr;gap:10px;margin:12px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
+.fc-gestao label{display:flex;flex-direction:column;gap:4px;font-size:.74rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0}
+.fc-gestao .ctl{text-transform:none;letter-spacing:0;font-weight:500;font-size:.9rem;color:var(--ink);padding:8px 10px}
+.fc-gestao textarea{resize:vertical;min-height:38px}
+.fc{border-left:4px solid var(--line2)}
+.fc.et-analisando{border-left-color:#7c8da0}.fc.et-participar{border-left-color:var(--primary)}.fc.et-proposta{border-left-color:#8b5cf6}
+.fc.et-ganhou{border-left-color:var(--teal)}.fc.et-perdeu{border-left-color:var(--red)}.fc.et-desistiu{border-left-color:var(--muted);opacity:.85}
+@media (max-width:900px){.fc-gestao{grid-template-columns:1fr 1fr}.fc-gestao .fc-nota{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -1066,9 +1077,13 @@ html[data-tema="escuro"] .ini-q.breve{color:var(--amber)}
 <!-- ---------- SALVAS ---------- -->
 <div id="v-sav" class="wide" hidden>
   <div class="vh"><div><h2 class="section-h">Funil de licitações</h2>
-  <p class="section-p">Mova cada licitação pelas etapas escolhendo a etapa no cartão. As que ficarem em "Analisando" somem sozinhas depois da abertura; as outras ficam guardadas.<span class="only-m"> Deslize para o lado para ver todas as etapas.</span></p></div>
+  <p class="section-p">Acompanhe cada licitação escolhendo a etapa no cartão; filtre pelas etapas acima da lista. As que ficarem em "Analisando" somem sozinhas depois da abertura; as outras ficam guardadas.</p></div>
   <button class="btn" type="button" id="bexpf">Baixar Excel</button></div>
-  <div class="kanban" id="slist"></div>
+  <div class="panel ctr-filtro">
+    <div class="pills" id="fetapas" role="group" aria-label="Filtrar por etapa"></div>
+    <input class="ctl" id="fbusca" type="search" placeholder="Buscar no funil por objeto, órgão ou cidade" aria-label="Buscar no funil">
+  </div>
+  <div class="cards" id="slist"></div>
 </div>
 
 <!-- ---------- AGENDA ---------- -->
@@ -1473,26 +1488,37 @@ function sendUI(){
 
 /* ---------- funil (licitações salvas) ---------- */
 var ETAPAS=[["analisando","Analisando"],["participar","Vou participar"],["proposta","Proposta enviada"],["ganhou","Ganhei"],["perdeu","Perdi"],["desistiu","Desisti"]];
+var FETAPA="todas";
 function funilCard(x){
-  var local=[x.municipio,x.uf].filter(Boolean).join(" / ");
-  return"<article class=\"panel fc\" data-id=\""+esc(x.id)+"\">"+
-  "<div class=\"c-org\">"+esc(x.orgao_nome||"")+"</div><h4>"+esc(x.objeto.length>150?x.objeto.slice(0,150)+"…":x.objeto)+"</h4>"+
-  "<div class=\"meta\">"+(local?esc(local)+" · ":"")+"Abertura "+dtBr(x.data_sessao)+(x.valor_estimado?" · <b>"+fmt.format(x.valor_estimado)+"</b>":"")+"</div>"+
-  "<div class=\"tags\">"+prazo(x)+tagOrigem(x)+"</div>"+
-  "<select class=\"ctl\" data-etapa=\"1\" aria-label=\"Etapa\">"+ETAPAS.map(function(e){return"<option value=\""+e[0]+"\""+(x.etapa===e[0]?" selected":"")+">"+e[1]+"</option>"}).join("")+"</select>"+
-  "<input class=\"ctl\" data-resp=\"1\" placeholder=\"Responsável\" value=\""+esc(x.responsavel||"")+"\" aria-label=\"Responsável\">"+
-  "<textarea class=\"ctl\" data-nota=\"1\" rows=\"2\" placeholder=\"Anotações (preço, dúvidas, documentos…)\" aria-label=\"Anotações\">"+esc(x.nota||"")+"</textarea>"+
-  "<div class=\"acts\">"+(x.data_sessao?"<button type=\"button\" class=\"btn sm\" data-lemb=\"1\">"+IC.cal+"Lembrete</button>":"")+
-  "<button type=\"button\" class=\"btn sm\" data-ed=\"1\">"+IC.down+"Edital</button>"+
-  "<button type=\"button\" class=\"btn sm ia\" data-ia=\"1\">"+IC.ia+"IA</button><button type=\"button\" class=\"btn sm\" data-decl=\"1\">"+IC.doc+"Declarações</button>"+
-  ((x.link_pncp||x.link_origem)?"<a class=\"btn sm\" href=\""+esc(x.link_pncp||x.link_origem)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+"Abrir</a>":"")+
-  (x.etapa==="ganhou"?"<button type=\"button\" class=\"btn sm\" data-mkctr=\"1\" style=\"border-color:var(--teal);color:var(--teal)\">+ Criar contrato</button>":"")+
-  "<button type=\"button\" class=\"btn sm\" data-save=\"1\" title=\"Tirar do funil\">Remover</button></div></article>"}
+  var local=[x.municipio,x.uf].filter(Boolean).join(" / "),t=[prazo(x)];
+  if(x.modalidade)t.push("<span class=\"tag\">"+esc(x.modalidade)+"</span>");
+  if(x.srp)t.push("<span class=\"tag srp\">Registro de preços</span>");
+  t.push(tagOrigem(x));
+  return"<article class=\"panel card fc et-"+esc(x.etapa||"analisando")+"\" data-id=\""+esc(x.id)+"\">"+
+  "<div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao_nome||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto)+"</h3></div>"+
+  "<div class=\"c-val\">"+(x.valor_estimado?"<b>"+fmt.format(x.valor_estimado)+"</b><small>valor estimado</small>":"<small>valor sigiloso ou<br>não informado</small>")+"</div></div>"+
+  "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+"<span>"+IC.cal+"Abertura: "+dtBr(x.data_sessao)+"</span></div>"+
+  "<div class=\"tags\">"+t.join("")+"</div>"+
+  "<div class=\"fc-gestao\"><label>Etapa<select class=\"ctl\" data-etapa=\"1\">"+ETAPAS.map(function(e){return"<option value=\""+e[0]+"\""+((x.etapa||"analisando")===e[0]?" selected":"")+">"+e[1]+"</option>"}).join("")+"</select></label>"+
+  "<label>Responsável<input class=\"ctl\" data-resp=\"1\" placeholder=\"Quem cuida\" value=\""+esc(x.responsavel||"")+"\"></label>"+
+  "<label class=\"fc-nota\">Anotações<textarea class=\"ctl\" data-nota=\"1\" rows=\"1\" placeholder=\"Preço, dúvidas, documentos…\">"+esc(x.nota||"")+"</textarea></label></div>"+
+  "<div class=\"c-act\">"+(x.data_sessao?"<button type=\"button\" class=\"btn\" data-lemb=\"1\">"+IC.cal+"Lembrete</button>":"")+
+  "<button type=\"button\" class=\"btn\" data-ed=\"1\">"+IC.down+"Edital</button>"+
+  "<button type=\"button\" class=\"btn ia\" data-ia=\"1\">"+IC.ia+"Analisar com IA</button><button type=\"button\" class=\"btn\" data-decl=\"1\">"+IC.doc+"Declarações</button>"+
+  ((x.link_pncp||x.link_origem)?"<a class=\"btn\" href=\""+esc(x.link_pncp||x.link_origem)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+(x.link_pncp?"PNCP":"Abrir")+"</a>":"")+
+  (x.etapa==="ganhou"?"<button type=\"button\" class=\"btn\" data-mkctr=\"1\" style=\"color:var(--teal)\">+ Criar contrato</button>":"")+
+  "<button type=\"button\" class=\"btn perigo\" data-save=\"1\" title=\"Tirar do funil\">Remover</button></div></article>"}
 function desenhaFunil(){
-  if(!salvos.length){$("slist").innerHTML="<div class=\"panel empty\" style=\"grid-column:1/-1\"><b>Seu funil está vazio</b>Toque em Salvar numa licitação para começar a acompanhar.</div>";return}
-  $("slist").innerHTML=ETAPAS.map(function(e){
-    var l=salvos.filter(function(x){return(x.etapa||"analisando")===e[0]});
-    return"<section class=\"col col-"+e[0]+"\"><h3>"+e[1]+"<span class=\"badge\">"+l.length+"</span></h3>"+l.map(funilCard).join("")+"</section>"}).join("")}
+  var cont={todas:salvos.length};ETAPAS.forEach(function(e){cont[e[0]]=salvos.filter(function(x){return(x.etapa||"analisando")===e[0]}).length});
+  $("fetapas").innerHTML=[["todas","Todas"]].concat(ETAPAS).map(function(e){return"<button type=\"button\" class=\"pill\" data-fet=\""+e[0]+"\" aria-pressed=\""+(FETAPA===e[0])+"\">"+e[1]+" ("+(cont[e[0]]||0)+")</button>"}).join("");
+  if(!salvos.length){$("slist").innerHTML="<div class=\"panel empty\"><b>Seu funil está vazio</b>Toque em Salvar numa licitação do Buscar para começar a acompanhar.</div>";return}
+  var q=semAcentoF($("fbusca").value.trim()),agora=new Date().toISOString().slice(0,16).replace("T"," ");
+  var l=salvos.filter(function(x){return(FETAPA==="todas"||(x.etapa||"analisando")===FETAPA)&&(!q||semAcentoF([x.objeto,x.orgao_nome,x.municipio,x.uf,x.responsavel,x.nota].join(" ")).indexOf(q)>-1)});
+  l.sort(function(a,b){var pa=!a.data_sessao||a.data_sessao<agora,pb=!b.data_sessao||b.data_sessao<agora;if(pa!==pb)return pa?1:-1;return(a.data_sessao||"").localeCompare(b.data_sessao||"")*(pa?-1:1)});
+  $("slist").innerHTML=l.length?l.map(funilCard).join(""):"<div class=\"panel empty\"><b>Nada nessa etapa</b>Escolha outra etapa acima.</div>"}
+function semAcentoF(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase()}
+document.addEventListener("click",function(e){var b=e.target.closest("button[data-fet]");if(!b)return;FETAPA=b.dataset.fet;desenhaFunil()});
+$("fbusca").addEventListener("input",function(){clearTimeout(window._ft);window._ft=setTimeout(desenhaFunil,200)});
 function carregarSalvos(){
   return api("GET","/salvos").then(function(l){
     salvos=l;savedIds={};l.forEach(function(x){savedIds[x.id]=1});
