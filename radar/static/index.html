@@ -15,7 +15,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d2742'/><g fill='none' stroke='%2322c3a6' stroke-width='1.4'><path d='M6 21 L11 24 L15 19 L11 15 L6 21 M15 19 L20 14 L24 10 L27 7 M20 14 L25 16'/></g><g fill='white'><circle cx='6' cy='21' r='1.6'/><circle cx='11' cy='24' r='1.3'/><circle cx='11' cy='15' r='1.3'/><circle cx='15' cy='19' r='1.5'/><circle cx='20' cy='14' r='1.4'/><circle cx='25' cy='16' r='1.2'/><circle cx='24' cy='10' r='1.3'/></g><circle cx='27' cy='7' r='2.4' fill='%23f5a524'/></svg>">
 <script>(function(){var d=false;try{var t=localStorage.getItem("spy_tema")||"auto";d=t==="escuro"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches)}catch(e){}document.documentElement.setAttribute("data-tema",d?"escuro":"claro")})()</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
 <style>
 :root{
   --nav:#0a1f33;--nav2:#12304d;--nav-ink:#e6eef6;
@@ -496,7 +496,7 @@ details.add summary::-webkit-details-marker{display:none}
 }
 @media (max-width:520px){.gform,#ctrform .gform,.ca-g{grid-template-columns:1fr}}
 /* =====================================================================
-   VISUAL 2 — base refinada (cores, botões, cartões)
+   VISUAL 2 — sofisticado: barra lateral, vidro fosco, tipografia refinada
    ===================================================================== */
 :root{
   --bg:#f5f5f7;--surface:#ffffff;--surface2:#fbfbfd;--ink:#1d1d1f;--muted:#6e6e73;--line:rgba(0,0,0,.07);--line2:rgba(0,0,0,.13);
@@ -506,7 +506,7 @@ details.add summary::-webkit-details-marker{display:none}
   --shadow:0 1px 1px rgba(0,0,0,.03),0 2px 6px rgba(0,0,0,.03),0 10px 30px -12px rgba(0,0,0,.08);
   --shadow-up:0 2px 4px rgba(0,0,0,.04),0 18px 40px -16px rgba(0,0,0,.18);
   --glass:rgba(250,250,252,.78);--side:252px;
-  --serif:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  --serif:"Newsreader",ui-serif,Georgia,"Times New Roman",serif}
 html[data-tema="escuro"]{
   --bg:#0d0e10;--surface:#17181b;--surface2:#1c1d21;--ink:#f5f5f7;--muted:#9a9aa1;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.15);
   --primary:#4d9bff;--primary-ink:#04111f;--primary-soft:rgba(77,155,255,.14);
@@ -558,18 +558,56 @@ html[data-tema="escuro"] .tag{background:rgba(255,255,255,.08)}
 .kpi b{letter-spacing:-.02em}
 .kpi{border-radius:14px}
 
-
+/* ---------- navegação: computador = barra lateral ---------- */
+@media (min-width:901px){
+  #app{padding-left:var(--side)}
+  .top{position:fixed;inset:0 auto 0 0;width:var(--side);background:var(--glass);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+    color:var(--ink);border-right:1px solid var(--line);padding:0;z-index:40}
+  .top-in{height:100%;flex-direction:column;align-items:stretch;gap:0;padding:20px 14px 16px;max-width:none}
+  .top .logo{padding:2px 10px 22px;font-size:1.3rem}
+  .top nav{flex-direction:column;gap:2px;margin:0;flex:1;overflow:auto}
+  .top nav button{color:var(--ink);opacity:.82;padding:9px 12px;border-radius:10px;font-weight:500;font-size:.94rem;gap:11px;width:100%;justify-content:flex-start}
+  .top nav button svg{opacity:.75}
+  .top nav button:hover{background:rgba(0,0,0,.05);color:var(--ink);opacity:1}
+  .top nav button[aria-selected="true"]{background:var(--surface);opacity:1;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
+  .top nav button[aria-selected="true"] svg{opacity:1;color:var(--primary)}
+  html[data-tema="escuro"] .top nav button:hover{background:rgba(255,255,255,.06)}html[data-tema="escuro"] .top nav button[aria-selected="true"]{background:rgba(255,255,255,.09);box-shadow:none}
+  .top nav .badge{margin-left:auto}
+  #t-mais{display:none!important}
+  .mais-wrap{display:block}
+  .top .menu[hidden]{display:flex!important}
+  .top .menu{position:static;box-shadow:none;border:0;background:none;padding:0;min-width:0;margin-top:16px;gap:2px}
+  .top .menu::before{content:"Gestão";font-size:.7rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);padding:6px 12px 6px}
+  .top .menu button{padding:9px 12px;border-radius:10px;font-weight:500;font-size:.94rem;gap:11px;opacity:.82}
+  .top .menu button[aria-selected="true"]{background:var(--surface);color:var(--ink);opacity:1;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
+  .spacer{display:none}
+  .who{flex-wrap:wrap;gap:8px;padding:12px 6px 0;border-top:1px solid var(--line);color:var(--muted)}
+  .who .avatar{order:1}
+  .who .nm{order:2;flex:1;min-width:0;color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .who .sino-wrap{order:3}
+  .who #sair{order:4}
+  .who #bcoleta{order:5;width:100%}
+  .ghost{border:0;background:rgba(0,0,0,.05);color:var(--ink);border-radius:999px;padding:6px 12px}
+  .ghost:hover{background:rgba(0,0,0,.09)}
+  html[data-tema="escuro"] .ghost{background:rgba(255,255,255,.08)}html[data-tema="escuro"] .ghost:hover{background:rgba(255,255,255,.13)}
+  .sino{padding:6px 8px}
+  .painel-not{left:0;right:auto;top:auto;bottom:44px;width:360px}
+  .aviso-topo{border-radius:0}
+  #filtros{top:20px;max-height:calc(100vh - 40px)}
+  .toast{bottom:28px;left:calc(50% + var(--side)/2)}
+}
 .avatar{background:linear-gradient(135deg,#0f9d80,#0b63ce);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
 
 /* ---------- celular: barra superior clara e abas embaixo ---------- */
 @media (max-width:900px){
+  .top{background:var(--surface2);color:var(--ink);border-bottom:1px solid var(--line)}
   .top-in{height:56px}
-  .top nav{background:#0a1f33!important;border-top:1px solid rgba(255,255,255,.06)!important}
-  .top nav button{color:#93a9bf}
-  .top nav button[aria-selected="true"]{color:#fff;background:none}
-  .top nav button[aria-selected="true"] svg{color:#5fd4bd}
+  .ghost{border:0;background:rgba(0,0,0,.05);color:var(--ink);border-radius:999px}
+  .top nav{background:var(--surface2)!important;border-top:1px solid var(--line)!important;box-shadow:0 -6px 20px -12px rgba(0,0,0,.15)}
+  .top nav button{color:var(--muted)}
+  .top nav button[aria-selected="true"]{color:var(--primary);background:none}
   .top nav button[aria-selected="true"] svg{transform:scale(1.08)}
-  .top nav button:hover{background:none;color:#fff}
+  .top nav button:hover{background:none;color:var(--ink)}
   .menu{border-radius:18px;box-shadow:var(--shadow-up)}
   .single,.wide{padding:22px 16px}
   .section-h{font-size:1.6rem}
@@ -690,6 +728,7 @@ html[data-tema="escuro"] .seg3{background:rgba(255,255,255,.07)}
 .zona-arq.tem b{color:var(--primary)}
 .ctr-card.arrastando{outline:2px dashed var(--primary);outline-offset:3px}
 
+@media (min-width:901px){.who .tema-bt{order:6}.who #bcoleta{width:auto!important;flex:1}}
 .l-form{position:relative}.tema-login{position:absolute;top:16px;right:16px}
 
 /* ---------- recolher menu e filtros ---------- */
@@ -697,6 +736,28 @@ html[data-tema="escuro"] .seg3{background:rgba(255,255,255,.07)}
 .so-pc{display:none}
 @media (min-width:901px){
   .so-pc{display:inline}
+  .top-in{position:relative}
+  .recolher{display:flex;position:absolute;top:22px;right:12px;width:30px;height:30px;align-items:center;justify-content:center;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+  .recolher:hover{background:rgba(127,127,127,.14);color:var(--ink)}
+  .top nav{scrollbar-width:none}.top nav::-webkit-scrollbar{display:none}
+  .top nav button,.top .menu button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html.menu-recolhido{--side:72px}
+  html.menu-recolhido .top-in{padding:20px 10px 14px;align-items:center}
+  html.menu-recolhido .top .logo{padding:2px 0 14px}
+  html.menu-recolhido .top .logo span{display:none}
+  html.menu-recolhido .recolher{position:static;margin:0 0 12px}
+  html.menu-recolhido .recolher svg{transform:scaleX(-1)}
+  html.menu-recolhido .top nav{width:100%;align-items:center}
+  html.menu-recolhido .top nav button,html.menu-recolhido .top .menu button{font-size:0;width:46px;height:42px;padding:0;justify-content:center;position:relative;gap:0}
+  html.menu-recolhido .top nav button svg{width:20px;height:20px}
+  html.menu-recolhido .top nav .badge{position:absolute;top:3px;right:2px;font-size:.6rem;line-height:15px;min-width:15px;padding:0 4px;margin:0}
+  html.menu-recolhido .top .menu{align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+  html.menu-recolhido .top .menu::before{display:none}
+  html.menu-recolhido .who{flex-direction:column;align-items:center;padding:10px 0 0}
+  html.menu-recolhido .who .nm,html.menu-recolhido .who #bcoleta{display:none}
+  html.menu-recolhido .who>*{order:0!important}
+  html.menu-recolhido .who #sair{font-size:.75rem;padding:5px 8px}
+  html.menu-recolhido .painel-not{left:56px;bottom:0}
   .wrap.sem-filtros{grid-template-columns:1fr}
   .wrap.sem-filtros #filtros{display:none}
   .wrap:not(.sem-filtros) #bfiltros{display:none}
@@ -755,96 +816,63 @@ html[data-tema="escuro"] .ini-q.breve{color:var(--amber)}
 @media (max-width:900px){.cmd-fundo{padding:10px}.cmd-pe{display:none}}
 .top .logo{cursor:pointer}
 
-
-/* =====================================================================
-   VISUAL 3 — barra azul-escura no topo, sem serifa, acabamento premium
-   ===================================================================== */
-h1,h2,h3,.section-h,.modal-h b,.ini-bh h3,.f-head h2,.empty>b:first-child{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif!important}
-.section-h{font-weight:750;font-size:clamp(1.55rem,2.3vw,1.95rem);letter-spacing:-.03em}
-.modal-h b{font-weight:700;font-size:1.1rem;letter-spacing:-.01em}
-.ini-bh h3{font-weight:700;font-size:1rem}
-.f-head h2{font-weight:700;font-size:1rem}
-.empty>b:first-child{font-weight:700;font-size:1.05rem}
-#v-res .hero h1{font-weight:800;letter-spacing:-.035em}
-.top{position:sticky;top:0;z-index:40;background:linear-gradient(180deg,#0c2440 0,#0a1f33 100%);color:#e6eef6;border-bottom:1px solid rgba(255,255,255,.06);box-shadow:0 6px 24px -12px rgba(3,12,24,.55)}
-.top-in{max-width:1320px;height:62px;padding:0 24px;gap:14px}
-.top .logo{color:#fff}
-.top nav{margin-left:18px;gap:2px}
-.top nav button{color:#9fb4c9;font-weight:600;font-size:.9rem;padding:8px 13px;border-radius:999px;transition:background .15s,color .15s}
-.top nav button:hover{color:#fff;background:rgba(255,255,255,.07)}
-.top nav button[aria-selected="true"]{color:#fff;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
-.top nav button[aria-selected="true"] svg{color:#5fd4bd}
-.top .menu{top:50px;border-radius:16px;padding:6px;box-shadow:0 18px 40px -12px rgba(3,12,24,.45);border:1px solid var(--line)}
-.top .menu button{border-radius:10px}
-.who{color:#9fb4c9}
-.who .nm{color:#e6eef6;font-weight:600}
-.ghost{border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#e6eef6;border-radius:999px}
-.ghost:hover{background:rgba(255,255,255,.1)}
-.busca-lateral{order:2;display:flex;align-items:center;gap:8px;margin-left:auto;padding:7px 10px 7px 12px;min-width:210px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#9fb4c9;font:inherit;font-size:.86rem;cursor:pointer}
-.busca-lateral:hover{background:rgba(255,255,255,.1);color:#fff}
-.busca-lateral span{flex:1;text-align:left}
-.busca-lateral kbd{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#c7d6e4}
-.top .spacer{display:none}
-.top .who{order:3}
-.recolher{display:none!important}
-.aviso-topo{font-size:.86rem}
-@media (max-width:1180px){.busca-lateral{min-width:0}.busca-lateral span,.busca-lateral kbd{display:none}.top nav button{padding:8px 10px}}
-@media (max-width:900px){
-  .top-in{height:56px;padding:0 14px}
-  .busca-lateral{width:36px;height:36px;justify-content:center;padding:0;min-width:0}
-  .ghost{border:0;background:rgba(255,255,255,.08)}
+.busca-lateral{display:none}
+@media (min-width:901px){
+  .busca-lateral{display:flex;align-items:center;gap:8px;margin:0 2px 14px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;font-size:.86rem;cursor:pointer;text-align:left}
+  .busca-lateral:hover{border-color:var(--primary);color:var(--ink)}
+  .busca-lateral span{flex:1}
+  html.menu-recolhido .busca-lateral{width:46px;height:40px;justify-content:center;padding:0;margin:0 0 10px}
+  html.menu-recolhido .busca-lateral span,html.menu-recolhido .busca-lateral kbd{display:none}
 }
-/* ---------- página de entrada ---------- */
-#login{position:relative;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 85% 0%,#17406a 0,transparent 55%),radial-gradient(90% 70% at 0% 100%,#0d3350 0,transparent 60%),linear-gradient(170deg,#061322 0,#0a1f33 55%,#071726 100%);color:#e6eef6;overflow:hidden}
-#login canvas.ceu{position:absolute;inset:0;width:100%;height:100%;opacity:.95}
-#login>*:not(canvas){position:relative;z-index:1}
-.e-topo{display:flex;justify-content:space-between;align-items:center;padding:22px clamp(18px,4vw,56px)}
-.e-logo{color:#fff;font-size:1.35rem}
-.e-logo small{display:inline;font-size:.95rem;font-weight:600;letter-spacing:0;text-transform:none;color:#5fd4bd;margin:0 0 0 2px}
-.e-acoes{display:flex;gap:10px;align-items:center}
-.e-entrar{color:#fff;text-decoration:none;font-weight:600;font-size:.92rem;padding:8px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06)}
-.e-entrar:hover{background:rgba(255,255,255,.12)}
-#login .tema-login{position:static}
-.e-meio{flex:1;display:grid;grid-template-columns:1.15fr minmax(340px,420px);gap:clamp(28px,5vw,80px);align-items:center;max-width:1240px;width:100%;margin:0 auto;padding:12px clamp(18px,4vw,56px) 40px}
-.e-hero .kicker{color:#7fe3d0}
-.e-hero h2{font-size:clamp(2.1rem,4.6vw,3.6rem);line-height:1.04;letter-spacing:-.045em;font-weight:800;margin:6px 0 18px;color:#fff}
-.e-hero h2 span{background:linear-gradient(90deg,#7fe3d0,#5fb8ff 60%,#a9c9ff);-webkit-background-clip:text;background-clip:text;color:transparent}
-.e-hero>p{font-size:1.08rem;line-height:1.6;color:#b4c5d6;max-width:46ch;margin:0 0 28px}
-.e-recursos{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:620px}
-.e-recursos div{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:start;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.e-recursos svg{grid-row:span 2;color:#5fd4bd;margin-top:2px}
-.e-recursos b{color:#fff;font-size:.95rem}
-.e-recursos small{color:#9fb4c9;font-size:.82rem;line-height:1.4}
-.e-cartao{background:var(--surface);color:var(--ink);border-radius:24px;padding:32px 30px 26px;box-shadow:0 30px 80px -24px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
-.e-cartao form{max-width:none}
-.e-cartao h1{margin:0 0 4px;font-size:1.55rem;font-weight:800;letter-spacing:-.03em}
-.e-cartao p.s{margin:0 0 18px;color:var(--muted)}
-.e-cartao label{display:block;font-weight:600;font-size:.86rem;margin:14px 0 6px}
-.e-cartao input:not([type=checkbox]){width:100%;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);font-size:1rem}
-.e-cartao input:focus{border-color:var(--primary);outline:none;box-shadow:0 0 0 4px var(--primary-soft)}
-.e-cartao .lembrar{display:flex;align-items:center;gap:8px;margin:14px 0 0;font-size:.88rem;font-weight:500}
-.e-cartao .lembrar input{width:auto;margin:0}
-.e-cartao .btn-primary{width:100%;margin-top:18px;padding:13px;font-size:1rem;border-radius:12px}
-.e-cartao .err{margin:10px 0 0}
-.e-cartao .l-app{margin-top:20px;box-shadow:none;border:1px solid var(--line);background:var(--surface2)}
-.e-rodape{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px clamp(18px,4vw,56px) 22px;color:#7f97ae;font-size:.8rem;border-top:1px solid rgba(255,255,255,.06)}
-@media (max-width:900px){
-  .e-meio{grid-template-columns:1fr;padding-top:0}
-  .e-hero h2{font-size:2.15rem}
-  .e-hero>p{font-size:1rem;margin-bottom:18px}
-  .e-recursos{grid-template-columns:1fr}
-  .e-recursos div{padding:12px 14px}
-  .e-cartao{padding:24px 20px}
-  .e-topo{padding:16px 18px}
-}
-@media (max-width:520px){.e-recursos{display:none}}
+@media (max-width:900px){.busca-lateral{display:flex;align-items:center;justify-content:center;width:36px;height:36px;margin-left:auto;border:0;border-radius:999px;background:rgba(127,127,127,.12);color:var(--ink)}.busca-lateral span,.busca-lateral kbd{display:none}.top .spacer{display:none}}
 
-.who #bcoleta{white-space:nowrap}
-@media (max-width:1320px){.who #bcoleta{display:none}}
-body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
+/* ---------- menu organizado por módulos (computador) ---------- */
+.nav-grupo{display:none}
+@media (min-width:901px){
+  .top nav{display:flex;flex-direction:column}
+  .top nav .mais-wrap,.top nav .menu,.top nav .menu[hidden]{display:contents!important}
+  .top .menu::before{display:none!important;content:none}
+  #t-mais{display:none!important}
+  .nav-grupo{display:block;font-size:.68rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);padding:14px 12px 4px}
+  #t-ini{order:0}
+  .g-lic{order:10}#t-res{order:11}#t-sav{order:12}#t-ale{order:13}#t-age{order:14}
+  .g-ctr{order:20}#t-ctr{order:21}#t-doc{order:22}
+  .g-emp{order:30}#t-emp{order:31}#t-con{order:32}
+  .g-conta{order:40}#t-cta{order:41}#t-adm{order:42}
+  .top nav .menu button{width:100%}
+  html.menu-recolhido .nav-grupo{font-size:0;padding:0;margin:8px 10px;height:1px;background:var(--line);align-self:stretch}
+}
+/* ---------- identidade do Spy ao carregar ---------- */
+.spy-radar{position:relative;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle,#0f2b47 0,#0a1f33 70%);box-shadow:0 0 0 1px rgba(95,184,255,.25),0 10px 30px -10px rgba(11,99,206,.6);overflow:hidden;flex:none}
+.spy-radar::before{content:"";position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(34,195,166,.55),rgba(34,195,166,0) 28%);animation:varre 1.4s linear infinite;border-radius:50%}
+.spy-radar::after{content:"";position:absolute;inset:14px;border:1px solid rgba(95,184,255,.35);border-radius:50%;box-shadow:0 0 0 12px rgba(95,184,255,.06)}
+.spy-radar i{position:absolute;width:6px;height:6px;border-radius:50%;background:#f5a524;box-shadow:0 0 10px #f5a524;top:18px;left:38px;animation:pisca 1.4s ease-in-out infinite;z-index:1}
+.spy-radar.p{width:22px;height:22px;box-shadow:0 0 0 1px rgba(95,184,255,.25)}
+.spy-radar.p::after{inset:5px;box-shadow:none}
+.spy-radar.p i{width:3px;height:3px;top:6px;left:13px}
+.spy-radar.parado::before,.spy-radar.parado i{animation:none}
+@keyframes varre{to{transform:rotate(360deg)}}
+@keyframes pisca{0%,100%{opacity:.25}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.spy-radar::before,.spy-radar i{animation:none}}
+.spy-busca{display:flex;align-items:center;gap:18px;padding:26px 24px;margin-bottom:12px}
+.spy-busca b{display:block;font-size:1.05rem}
+.spy-busca small{color:var(--muted)}
+#count{display:flex;align-items:center;gap:10px}
+#count .spy-radar{display:inline-block}
+#count em{font-style:normal;color:var(--primary)}
+.spy-splash{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:radial-gradient(90% 70% at 80% 0%,#17406a 0,transparent 60%),linear-gradient(170deg,#061322,#0a1f33);color:#fff;transition:opacity .45s ease,visibility .45s}
+.spy-splash.sai{opacity:0;visibility:hidden}
+.spy-splash div{display:flex;flex-direction:column;align-items:center;gap:16px}
+.spy-splash .spy-radar{width:92px;height:92px}
+.spy-splash .spy-radar::after{inset:20px;box-shadow:0 0 0 18px rgba(95,184,255,.06)}
+.spy-splash .spy-radar i{top:24px;left:56px;width:8px;height:8px}
+.spy-splash b{font-size:1.9rem;font-weight:800;letter-spacing:-.03em}
+.spy-splash small{color:#9fb4c9;font-size:.95rem}
+.toast.spy{display:flex;align-items:center;gap:10px}
 </style>
 </head>
 <body>
+<div class="spy-splash" id="spysplash" aria-hidden="true"><div><span class="spy-radar"><i></i></span><b>Spy</b><small>Procurando licitações para você…</small></div></div>
 
 <!-- ================= LOGIN (página de entrada) ================= -->
 <div id="login" hidden>
@@ -899,6 +927,10 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
     <button type="button" class="busca-lateral" id="bcmd" aria-label="Busca rápida (Ctrl K)" title="Busca rápida (Ctrl K)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Busca rápida</span><kbd>Ctrl K</kbd></button>
     <nav aria-label="Seções">
       <button type="button" id="t-ini" data-v="ini" aria-selected="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Início</button>
+      <span class="nav-grupo g-lic">Licitações</span>
+      <span class="nav-grupo g-ctr">Contratos</span>
+      <span class="nav-grupo g-emp">Empresa</span>
+      <span class="nav-grupo g-conta">Conta</span>
       <button type="button" id="t-res" data-v="res" aria-selected="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Buscar</button>
       <button type="button" id="t-sav" data-v="sav" aria-selected="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>Funil <span class="badge" id="nsav" hidden>0</span></button>
       <button type="button" id="t-ctr" data-v="ctr" aria-selected="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></svg>Contratos <span class="badge vermelho" id="nctr" hidden>0</span></button>
@@ -946,7 +978,6 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
       <div class="kicker">Spy · inteligência em licitações</div>
       <h1>Encontre licitações abertas em todo o Brasil</h1>
       <p>Pesquise pelo que está sendo comprado e refine por valor, local, modalidade e origem dos recursos.</p>
-      <div class="modos" role="group" aria-label="Onde pesquisar"><button type="button" data-modo="abertas" aria-pressed="true">Licitações abertas</button><button type="button" data-modo="todas" aria-pressed="false">Todas as licitações</button><button type="button" data-modo="diarios" aria-pressed="false">Diários oficiais</button></div>
       <form class="search" id="sform" role="search">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Ex.: merenda, pneus, obras" autocomplete="off" aria-label="Palavra-chave">
@@ -1240,7 +1271,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
       <button class="btn-primary" type="button" id="bbackup">Baixar cópia agora</button>
     </div>
   </div>
-  <div class="vh" style="margin-top:8px"><h3 class="section-h" style="font-size:1.05rem;margin:0">Coletas de licitações</h3><button class="btn" type="button" id="bcoleta2">Atualizar agora</button></div>
+  <h3 class="section-h" style="font-size:1.05rem;margin-top:8px">Coletas de licitações</h3>
   <p class="section-p">Situação da última busca em cada fonte. O Spy repete tudo sozinho a cada 3 horas.</p>
   <div class="cards" id="clog" style="margin-bottom:24px"></div>
 </div>
@@ -1293,7 +1324,7 @@ function idPath(id){return id.split("/").map(encodeURIComponent).join("/")}
 function erro(e){$("gerr").textContent=e.message||String(e)}
 
 /* ---------- login ---------- */
-function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus()}
+function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus()}
 function sair(){token=null;try{localStorage.removeItem(KT);sessionStorage.removeItem(KT)}catch(e){}mostrarLogin()}
 $("lform").addEventListener("submit",function(e){
   e.preventDefault();$("lerr").textContent="";
@@ -1325,7 +1356,7 @@ function carregarOpcoes(){
     var c=o.ultima_coleta,t;
     if(!o.total_licitacoes)t="Baixando as licitações do PNCP pela primeira vez. Leva alguns minutos; a lista aparece sozinha.";
     else{var pf=o.por_fonte||{},partes=[];["pncp","comprasgov","diario","petrobras"].forEach(function(k){if(pf[k])partes.push(FONTES[k].split(" ·")[0]+" "+pf[k].toLocaleString("pt-BR"))});
-      t=o.total_licitacoes.toLocaleString("pt-BR")+" licitações no Spy"+(partes.length>1?" ("+partes.join(" · ")+")":"")}
+      window.TOTAL_SPY=o.total_licitacoes;t=o.total_licitacoes.toLocaleString("pt-BR")+" licitações no Spy"+(partes.length>1?" ("+partes.join(" · ")+")":"")}
     var fon=$("fon"),fc=fon.value;[].forEach.call(fon.options,function(op){if(!op.value)return;var n=(o.por_fonte||{})[op.value]||0;op.textContent=op.textContent.replace(/ \([\d.]+\)$/,"")+" ("+n.toLocaleString("pt-BR")+")"});fon.value=fc;
     if(o.total_licitacoes&&c&&c.fim)t+=" · atualizado "+new Date(c.fim.replace(" ","T")+"Z").toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
     else if(c&&!c.fim)t+=" · atualizando agora…";
@@ -1371,7 +1402,7 @@ function ativos(){
   var n=l.length-($("q").value.trim()?1:0);$("nfil").textContent=n;$("nfil").hidden=!n}
 
 function buscar(reset){
-  if(reset){page=1;results=[];$("list").innerHTML="<div class=\"skel\"></div><div class=\"skel\"></div><div class=\"skel\"></div>";$("count").textContent="Buscando…"}
+  if(reset){page=1;results=[];$("list").innerHTML="<div class=\"panel spy-busca\"><span class=\"spy-radar\"><i></i></span><div><b>Spy está procurando…</b><small>Varrendo as licitações abertas de todo o Brasil</small></div></div><div class=\"skel\"></div><div class=\"skel\"></div>";$("count").innerHTML="<span class=\"spy-radar p\"><i></i></span><span>Spy está procurando…</span>"}
   ativos();
   var p=filtros(),n=++reqN;p.set("pagina",page);p.set("por_pagina",30);
   $("more").disabled=true;
@@ -1380,7 +1411,7 @@ function buscar(reset){
     $("gerr").textContent="";
     results=results.concat(r.itens);
     r.itens.forEach(function(x){if(x.salvo)savedIds[x.id]=1});
-    $("count").textContent=r.total.toLocaleString("pt-BR")+(r.total===1?" licitação encontrada":" licitações encontradas");
+    $("count").innerHTML="<span class=\"spy-radar p parado\"><i></i></span><span>Spy encontrou <em>"+r.total.toLocaleString("pt-BR")+"</em>"+(r.total===1?" licitação aberta":" licitações abertas")+"</span>";fecharSplash();
     desenhaLista();
     $("more").hidden=page>=r.paginas;$("more").disabled=false;
   }).catch(function(e){if(n===reqN){erro(e);$("count").textContent="";$("list").innerHTML=""}})}
@@ -1580,7 +1611,14 @@ $("fo").addEventListener("change",function(){if($("fo").value&&$("og").value!=="
 $("og").addEventListener("change",function(){if($("og").value&&$("og").value!=="emprestimo"){$("fo").value="";$("ti").value=""}});
 $("clear").onclick=limpar;$("clear2").onclick=limpar;
 $("fname").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();salvarBusca()}});
-$("bcoleta").onclick=function(){var b=this;b.disabled=true;api("POST","/admin/coletar").then(function(r){toast(r.mensagem,5000);$("dinfo").textContent="Atualizando agora…";setTimeout(function(){carregarOpcoes();buscar(true)},60000)}).catch(erro).then(function(){setTimeout(function(){b.disabled=false},5000)})};
+$("bcoleta").onclick=function(){var b=this,antes=window.TOTAL_SPY||0;b.disabled=true;api("POST","/admin/coletar").then(function(r){toastSpy("Spy está atualizando: buscando licitações novas nas fontes oficiais…",6000);$("dinfo").textContent="Spy atualizando agora…";
+  var tent=0;(function confere(){setTimeout(function(){api("GET","/licitacoes/opcoes").then(function(o){var c=o.ultima_coleta;tent++;
+    if(c&&!c.fim&&tent<20)return confere();var novas=Math.max(0,(o.total_licitacoes||0)-antes);carregarOpcoes();buscar(true);
+    toastSpy(novas?"Spy encontrou "+novas.toLocaleString("pt-BR")+(novas===1?" licitação nova":" licitações novas")+"!":"Spy atualizou: nenhuma licitação nova desde a última busca.",7000)}).catch(function(){})},30000)})()}).catch(erro).then(function(){setTimeout(function(){b.disabled=false},5000)})};
+function toastSpy(t,ms){toast(t,ms);var el=document.querySelector(".toast:not([hidden])")||$("wamsg");if(el){el.classList.add("spy");if(!el.querySelector(".spy-radar"))el.insertAdjacentHTML("afterbegin","<span class=\"spy-radar p\"><i></i></span>")}}
+var SPLASH0=Date.now();
+function fecharSplash(){var s=$("spysplash");if(!s||s.classList.contains("sai"))return;var falta=Math.max(0,900-(Date.now()-SPLASH0));setTimeout(function(){s.classList.add("sai");setTimeout(function(){s.remove()},600)},falta)}
+setTimeout(fecharSplash,5000);
 
 document.addEventListener("click",function(e){
   var ad=e.target.closest("a[data-v]");if(ad){e.preventDefault();show(ad.dataset.v);return}
@@ -1701,7 +1739,6 @@ document.addEventListener("click",function(e){
   else if(p[0]==="bloquear"||p[0]==="liberar"){b.disabled=true;api("PUT","/admin/usuarios/"+u.id+"/situacao",{ativo:p[0]==="liberar"}).then(function(){toast(p[0]==="liberar"?"Acesso liberado.":"Acesso bloqueado. A pessoa sai do sistema na próxima ação.",3500);carregarUsuarios()}).catch(function(x){$("aerr").textContent=x.message;b.disabled=false})}
   else if(p[0]==="remover"){if(b.dataset.conf){api("DELETE","/admin/usuarios/"+u.id).then(function(){toast("Usuário removido.",3000);carregarUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}else{b.dataset.conf="1";b.textContent="Confirmar remoção";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Remover"}},4000)}}});
 $("unovo").onclick=function(){formUsuario(null)};
-$("bcoleta2").onclick=function(){var b=this;b.disabled=true;$("bcoleta").onclick.call($("bcoleta"));setTimeout(function(){b.disabled=false;carregarColetas()},5000)};
 $("ubusca").addEventListener("input",desenhaUsuarios);
 $("pform").addEventListener("submit",function(e){
   e.preventDefault();$("perr").textContent="";$("pok").textContent="";
@@ -2139,7 +2176,7 @@ var GRUPOS=lerPref("spy_grupos_fechados",[]);
   var g=l.parentNode;if(GRUPOS.indexOf(nome)>-1)g.classList.add("fechado");l.setAttribute("aria-expanded",String(!g.classList.contains("fechado")));
   function alterna(){var f=g.classList.toggle("fechado");l.setAttribute("aria-expanded",String(!f));GRUPOS=GRUPOS.filter(function(x){return x!==nome});if(f)GRUPOS.push(nome);gravarPref("spy_grupos_fechados",GRUPOS)}
   l.addEventListener("click",alterna);l.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();alterna()}})});
-filtrosRecolhidos(!!lerPref("spy_filtros_recolhidos",false));
+menuRecolhido(!!lerPref("spy_menu_recolhido",false));filtrosRecolhidos(!!lerPref("spy_filtros_recolhidos",false));
 /* ---------- início (painel) ---------- */
 function saudacao(){var h=new Date().getHours();return h<5?"Boa noite":h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}
 function carregarPainel(){
@@ -2151,7 +2188,7 @@ function carregarPainel(){
       var f=L.funil,ativos=(f.analisando||0)+(f.participar||0)+(f.proposta||0);k.push(["sav",ativos,"No seu funil",(f.ganhou||0)+" ganha"+((f.ganhou||0)===1?"":"s")])}
     if(p.contratos){var C=p.contratos,c=C.contagem;k.push(["ctr",c.vigente+c.a_expirar,"Contratos vigentes",c.a_expirar?c.a_expirar+" a expirar":"nenhum a expirar",c.a_expirar||c.vencido?"breve":""]);k.push(["ctr",moedaCurta(Math.round(C.totais.a_receber)),"A receber",C.nfs_vencidas?C.nfs_vencidas+" NF vencida":"em dia",C.nfs_vencidas?"urg":""])}
     if(p.certidoes){var D=p.certidoes;k.push(["doc",D.vencidas+D.a_vencer,"Certidões pedindo atenção",D.vencidas?D.vencidas+" vencida"+(D.vencidas>1?"s":""):"de "+D.total+" cadastradas",D.vencidas?"urg":D.a_vencer?"breve":""])}
-    $("ini-kpis").innerHTML=k.slice(0,6).map(function(x){return"<button type=\"button\" class=\"panel kpi k-ini "+(x[4]?"k-"+x[4]:"")+"\" data-v=\""+x[0]+"\"><small>"+x[2]+"</small><b>"+x[1]+"</b><em>"+esc(x[3])+"</em></button>"}).join("");
+    fecharSplash();$("ini-kpis").innerHTML=k.slice(0,6).map(function(x){return"<button type=\"button\" class=\"panel kpi k-ini "+(x[4]?"k-"+x[4]:"")+"\" data-v=\""+x[0]+"\"><small>"+x[2]+"</small><b>"+x[1]+"</b><em>"+esc(x[3])+"</em></button>"}).join("");
     var cards=[];
     if(p.licitacoes){cards.push(bloco("Próximas aberturas do funil","sav","Ver funil",p.licitacoes.proximas.length?p.licitacoes.proximas.map(function(x){return linhaIni(dtBr(x.data_sessao),x.objeto,(x.orgao_nome||"")+(x.municipio?" · "+x.municipio+"/"+x.uf:""),"data-id=\""+esc(x.id)+"\" data-irlic=\"1\"",prazoCls(x.data_sessao))}).join(""):vazioIni("Nenhuma licitação com abertura marcada no funil.","Buscar licitações","res")))}
     if(p.contratos){cards.push(bloco("Contratos que pedem atenção","ctr","Ver contratos",p.contratos.atencao.length?p.contratos.atencao.map(function(x){var mot=x.situacao==="vencido"?"Vencido":x.situacao==="a_expirar"?"Vence em "+x.dias_restantes+" dia"+(x.dias_restantes===1?"":"s"):x.notificacoes_pendentes?"Notificação a responder":"NF vencida";
@@ -2178,7 +2215,7 @@ function fecharCmd(){var d=$("cmd");if(d)d.remove()}
 function semAcento(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase()}
 function montarCmd(q){var t=semAcento(q.trim());
   var telas=TELAS.filter(function(x){return podeVer(x[0])&&(!t||semAcento(x[1]+" "+x[2]).indexOf(t)>-1)}).map(function(x){return{tipo:"Tela",tit:x[1],sub:x[2],v:x[0]}});
-  var acoes=[["Novo contrato","ctr",function(){show("ctr");formContrato(null)}],["Trocar entre claro e azul-escuro",null,function(){setTema(document.documentElement.getAttribute("data-tema")==="escuro"?"claro":"escuro")}],["Pesquisar nos diários oficiais","res",function(){show("res");mudarModo("diarios")}],["Sair",null,sair]]
+  var acoes=[["Novo contrato","ctr",function(){show("ctr");formContrato(null)}],["Trocar entre claro e azul-escuro",null,function(){setTema(document.documentElement.getAttribute("data-tema")==="escuro"?"claro":"escuro")}],["Recolher ou abrir o menu",null,function(){menuRecolhido(!document.documentElement.classList.contains("menu-recolhido"))}],["Sair",null,sair]]
     .filter(function(a){return(!a[1]||podeVer(a[1]))&&(!t||semAcento(a[0]).indexOf(t)>-1)}).map(function(a){return{tipo:"Ação",tit:a[0],fn:a[2]}});
   var bus=t.length>=3&&pode("licitacoes")?[{tipo:"Buscar",tit:"Buscar licitações com “"+q.trim()+"”",fn:function(){show("res");if(MODO==="diarios")mudarModo("abertas");$("q").value=q.trim();buscar(true)}}]:[];
   CMD.base={telas:telas,bus:bus,acoes:acoes};CMD.itens=telas.concat(bus,acoes);CMD.sel=0;pintarCmd();
@@ -2197,9 +2234,7 @@ document.addEventListener("keydown",function(e){if($("app").hidden)return;var ta
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("cmd")?fecharCmd():abrirCmd()}
   else if(e.key==="/"&&tag!=="input"&&tag!=="textarea"&&tag!=="select"&&!$("cmd")){e.preventDefault();abrirCmd()}});
 
-document.querySelector(".e-entrar").addEventListener("click",function(e){e.preventDefault();$("lform").scrollIntoView({behavior:"smooth",block:"center"});setTimeout(function(){$("lu").focus()},300)});
-document.querySelector(".e-logo").addEventListener("click",function(e){e.preventDefault()});
-document.querySelector(".top .logo").addEventListener("click",function(e){e.preventDefault();show(podeVer("res")?"res":primeiraView())});
+document.querySelector(".top .logo").addEventListener("click",function(e){e.preventDefault();show("ini")});
 /* ---------- janela (modal) ---------- */
 function abrirModal(t,html){$("modal-tit").textContent=t;$("modal-corpo").innerHTML=html;$("modal").hidden=false;document.body.style.overflow="hidden"}
 function fecharModal(){$("modal").hidden=true;document.body.style.overflow=""}
@@ -2361,7 +2396,7 @@ document.addEventListener("visibilitychange",function(){if(!document.hidden&&tok
     document.addEventListener("visibilitychange",ligar);
     return{ligar:function(){medir();ligar()}};
   }
-  var c1=Ceu($("ceu1"),{box:[.30,.10,.32,.62],dens:2400,densRede:15000,dist:115});
+  var c1=Ceu($("ceu1"),{box:[.42,.06,.56,.55],dens:2600,densRede:16000,dist:110});
   var c2=Ceu($("ceu2"),{box:[.58,.04,.4,.92],dens:3200,densRede:14000,dist:100});
   window.radarCeu=function(){c1.ligar();c2.ligar()};
 })();
