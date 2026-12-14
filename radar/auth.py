@@ -120,3 +120,56 @@ def autenticar(banco: Banco, usuario: str, senha: str) -> dict | None:
     if not r:
         conferir_senha(senha, "scrypt$" + "00" * 16 + "$00")
     return None
+
+
+# ---------------------------------------------------------------- verificação em duas etapas (TOTP, RFC 6238)
+import struct
+
+
+def novo_segredo_2fa() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def _codigo_totp(segredo: str, passo: int) -> str:
+    chave = base64.b32decode(segredo + "=" * (-len(segredo) % 8), casefold=True)
+    h = hmac.new(chave, struct.pack(">Q", passo), "sha1").digest()
+    o = h[-1] & 0x0F
+    return f"{(struct.unpack('>I', h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000:06d}"
+
+
+def conferir_2fa(segredo: str | None, codigo: str | None, agora: float | None = None) -> bool:
+    """Aceita o código atual e os de 30 s antes/depois (relógio do celular adiantado ou atrasado)."""
+    codigo = "".join(c for c in str(codigo or "") if c.isdigit())
+    if not segredo or len(codigo) != 6:
+        return False
+    passo = int((agora if agora is not None else time.time()) // 30)
+    return any(hmac.compare_digest(_codigo_totp(segredo, passo + d), codigo) for d in (-1, 0, 1))
+
+
+def uri_2fa(segredo: str, conta: str) -> str:
+    from urllib.parse import quote
+    return f"otpauth://totp/Spy:{quote(conta)}?secret={segredo}&issuer=Spy&digits=6&period=30"
+
+
+def qr_svg(texto: str) -> str | None:
+    try:
+        import segno
+    except ImportError:
+        return None
+    return segno.make(texto, error="m").svg_inline(scale=5, dark="#0d2740", light="#ffffff")
+
+
+def desligar_2fa(banco: Banco, email: str) -> bool:
+    """Socorro para quem perdeu o celular: python -m radar.auth desligar-2fa email@empresa.com"""
+    with banco.escrita() as con:
+        return con.execute("UPDATE usuarios SET totp_segredo=NULL, totp_ativo=0 WHERE lower(email)=lower(?) OR usuario=?",
+                           (email, email)).rowcount > 0
+
+
+if __name__ == "__main__":
+    import sys
+    from . import config as _cfg
+    if len(sys.argv) == 3 and sys.argv[1] == "desligar-2fa":
+        print("Verificação em duas etapas desligada." if desligar_2fa(Banco(_cfg.DB_PATH), sys.argv[2]) else "Usuário não encontrado.")
+    else:
+        print("Uso: python -m radar.auth desligar-2fa email@empresa.com")

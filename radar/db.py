@@ -341,6 +341,15 @@ CREATE TRIGGER IF NOT EXISTS res_ad AFTER DELETE ON resultados BEGIN
   INSERT INTO resultados_fts(resultados_fts, rowid, descricao) VALUES ('delete', old.rowid, old.descricao);
 END;
 
+CREATE TABLE IF NOT EXISTS checklists (              -- documentos de habilitação já separados, por licitação
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    licitacao_id  TEXT NOT NULL,
+    marcados      TEXT NOT NULL DEFAULT '[]',
+    total         INTEGER NOT NULL DEFAULT 0,
+    atualizado_em TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (usuario_id, licitacao_id)
+);
+
 CREATE TABLE IF NOT EXISTS perfis (                 -- perfil de interesse (sugestões de licitações)
     usuario_id    INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
     dados         TEXT NOT NULL,
@@ -446,6 +455,11 @@ class Banco:
                 c.execute(f"ALTER TABLE licitacoes ADD COLUMN {col} TEXT")
         if "pncp_atualizado" not in cols:
             c.execute("ALTER TABLE licitacoes ADD COLUMN pncp_atualizado TEXT")
+        ucols = {r[1] for r in c.execute("PRAGMA table_info(usuarios)")}
+        for col, tipo in (("totp_segredo", "TEXT"), ("totp_ativo", "INTEGER NOT NULL DEFAULT 0"),
+                          ("resumo_diario", "INTEGER NOT NULL DEFAULT 1")):
+            if col not in ucols:
+                c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
 
     @contextmanager
     def conexao(self):

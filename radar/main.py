@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, segmentos, sugestoes, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -130,6 +130,7 @@ class Login(BaseModel):
     usuario: str = Field(description="e-mail (ou o usuário antigo do administrador)")
     senha: str
     lembrar: bool = False  # mantém conectado por 30 dias
+    codigo: str | None = None  # código do aplicativo autenticador (verificação em duas etapas)
 
 
 class TrocaSenha(BaseModel):
@@ -149,6 +150,13 @@ def login(dados: Login):
         raise HTTPException(401, "E-mail ou senha incorretos")
     if not u.get("ativo", 1):
         raise HTTPException(403, "Seu acesso está bloqueado. Fale com o administrador.")
+    with banco().conexao() as con:
+        t = con.execute("SELECT totp_segredo, totp_ativo FROM usuarios WHERE id=?", (u["id"],)).fetchone()
+    if t and t["totp_ativo"]:
+        if not (dados.codigo or "").strip():
+            raise HTTPException(401, "codigo_2fa")
+        if not auth.conferir_2fa(t["totp_segredo"], dados.codigo):
+            raise HTTPException(401, "Código inválido. Confira o código de 6 dígitos no aplicativo autenticador.")
     with banco().escrita() as con:
         con.execute("UPDATE usuarios SET ultimo_acesso=datetime('now') WHERE id=?", (u["id"],))
     horas = 24 * 30 if dados.lembrar else config.TOKEN_HORAS
@@ -157,7 +165,7 @@ def login(dados: Login):
             "expira_em_horas": horas, "trocar_senha": bool(u.get("trocar_senha"))}
 
 
-CAMPOS_PESSOA = "id, usuario, nome, email, cpf, cnpj, admin, criado_em, modulos, ativo, ultimo_acesso, trocar_senha, cargo"
+CAMPOS_PESSOA = "id, usuario, nome, email, cpf, cnpj, admin, criado_em, modulos, ativo, ultimo_acesso, trocar_senha, cargo, totp_ativo"
 
 
 def _pessoa(r) -> dict:
@@ -170,6 +178,7 @@ def _pessoa(r) -> dict:
     d["todos_modulos"] = d.get("admin") or not dict(r).get("modulos")
     d["ativo"] = bool(d.get("ativo", 1))
     d["trocar_senha"] = bool(d.get("trocar_senha"))
+    d["dois_fatores"] = bool(d.pop("totp_ativo", 0))
     return d
 
 
@@ -473,8 +482,10 @@ class AtualizaSalvo(BaseModel):
 def _salvos(uid: int) -> list[dict]:
     with banco().conexao() as con:
         linhas = con.execute(
-            "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em "
+            "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em, "
+            "ck.total AS check_total, json_array_length(ck.marcados) AS check_feitos "
             "FROM salvos s JOIN licitacoes l ON l.id = s.licitacao_id "
+            "LEFT JOIN checklists ck ON ck.usuario_id = s.usuario_id AND ck.licitacao_id = s.licitacao_id "
             "WHERE s.usuario_id=? ORDER BY l.data_sessao IS NULL, l.data_sessao",
             (uid,),
         ).fetchall()
@@ -768,7 +779,10 @@ class Conta(BaseModel):
 def minha_conta(u: Usuario):
     with banco().conexao() as con:
         r = con.execute(f"SELECT {CAMPOS_PESSOA}, whatsapp FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
-    return {**_pessoa(r), "whatsapp_automatico": whatsapp.cloud_api_configurada(),
+    with banco().conexao() as con:
+        extra = con.execute("SELECT totp_ativo, COALESCE(resumo_diario,1) resumo_diario FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    return {**_pessoa(r), "dois_fatores": bool(extra["totp_ativo"]), "resumo_diario": bool(extra["resumo_diario"]),
+            "whatsapp_automatico": whatsapp.cloud_api_configurada(),
             "email_configurado": avisos.email_configurado(), "ia_configurada": ia.configurada()}
 
 
@@ -811,6 +825,110 @@ def atualizar_conta(dados: Conta, u: Usuario):
     if novo["cnpj"] and novo["cnpj"] != atual["cnpj"]:
         _preencher_empresa(u["uid"], novo["cnpj"])
     return {"ok": True, "email": email, "whatsapp": numero, **novo}
+
+
+class Preferencias(BaseModel):
+    resumo_diario: bool
+
+
+@app.put("/conta/preferencias", tags=["conta"])
+def preferencias(dados: Preferencias, u: Usuario):
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET resumo_diario=? WHERE id=?", (1 if dados.resumo_diario else 0, u["uid"]))
+    return {"ok": True, "resumo_diario": dados.resumo_diario}
+
+
+@app.get("/conta/resumo", tags=["conta"])
+def previa_do_resumo(u: Usuario):
+    """Como fica o resumo diário de hoje (sem enviar)."""
+    r = resumo.montar(banco(), u["uid"])
+    return r or {"titulo": "Resumo do Spy", "texto": "Hoje não há novidades para você. Configure seu perfil em “Para você” para receber sugestões.",
+                 "contagem": {}}
+
+
+@app.post("/conta/resumo/enviar", tags=["conta"])
+def enviar_resumo_agora(u: Usuario):
+    r = resumo.montar(banco(), u["uid"])
+    if not r:
+        raise HTTPException(404, "Hoje não há novidades para mandar")
+    return avisos.avisar(banco(), u["uid"], r["titulo"], r["texto"])
+
+
+class Codigo2FA(BaseModel):
+    codigo: str
+
+
+@app.post("/conta/2fa/iniciar", tags=["conta"])
+def iniciar_2fa(u: Usuario):
+    """Gera a chave para o aplicativo autenticador. Só passa a valer depois de confirmar um código."""
+    with banco().conexao() as con:
+        r = con.execute("SELECT email, usuario, totp_ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if r["totp_ativo"]:
+        raise HTTPException(409, "A verificação em duas etapas já está ligada")
+    segredo = auth.novo_segredo_2fa()
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET totp_segredo=? WHERE id=?", (segredo, u["uid"]))
+    uri = auth.uri_2fa(segredo, r["email"] or r["usuario"])
+    return {"segredo": segredo, "uri": uri, "qr_svg": auth.qr_svg(uri)}
+
+
+@app.post("/conta/2fa/ativar", tags=["conta"])
+def ativar_2fa(dados: Codigo2FA, u: Usuario):
+    with banco().conexao() as con:
+        r = con.execute("SELECT totp_segredo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if not auth.conferir_2fa(r["totp_segredo"], dados.codigo):
+        raise HTTPException(400, "Código inválido. Confira se a hora do celular está certa e tente o código novo.")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET totp_ativo=1 WHERE id=?", (u["uid"],))
+    return {"ok": True}
+
+
+@app.post("/conta/2fa/desativar", tags=["conta"])
+def desativar_2fa(dados: Codigo2FA, u: Usuario):
+    with banco().conexao() as con:
+        r = con.execute("SELECT totp_segredo, totp_ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if r["totp_ativo"] and not auth.conferir_2fa(r["totp_segredo"], dados.codigo):
+        raise HTTPException(400, "Código inválido")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET totp_ativo=0, totp_segredo=NULL WHERE id=?", (u["uid"],))
+    return {"ok": True}
+
+
+@app.post("/admin/usuarios/{uid}/desligar-2fa", tags=["administração"])
+def admin_desligar_2fa(uid: int, adm: Admin):
+    """Para quem perdeu o celular: o administrador desliga a verificação em duas etapas."""
+    with banco().escrita() as con:
+        n = con.execute("UPDATE usuarios SET totp_ativo=0, totp_segredo=NULL WHERE id=?", (uid,)).rowcount
+    if not n:
+        raise HTTPException(404, "Usuário não encontrado")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- checklist de habilitação
+
+
+class Checklist(BaseModel):
+    marcados: list[str] = []
+    total: int = 0
+
+
+@app.get("/licitacoes/{lic_id:path}/checklist", tags=["licitações"])
+def ver_checklist(lic_id: str, u: Usuario):
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        r = con.execute("SELECT marcados, total FROM checklists WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone()
+    return {"marcados": avisos.lista_json(r["marcados"], []) if r else [], "total": r["total"] if r else 0}
+
+
+@app.put("/licitacoes/{lic_id:path}/checklist", tags=["licitações"])
+def gravar_checklist(lic_id: str, dados: Checklist, u: Usuario):
+    _exige(u, "licitacoes")
+    marcados = [str(x)[:300] for x in dados.marcados][:200]
+    with banco().escrita() as con:
+        con.execute("INSERT INTO checklists (usuario_id, licitacao_id, marcados, total, atualizado_em) VALUES (?, ?, ?, ?, datetime('now')) "
+                    "ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET marcados=excluded.marcados, total=excluded.total, "
+                    "atualizado_em=excluded.atualizado_em", (u["uid"], lic_id, json.dumps(marcados, ensure_ascii=False), max(0, dados.total)))
+    return {"ok": True, "feitos": len(marcados), "total": dados.total}
 
 
 @app.post("/conta/testar-aviso", tags=["conta"])

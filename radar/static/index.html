@@ -934,6 +934,22 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .forn small{display:block;color:var(--muted);font-size:.76rem}.forn .v{text-align:right;font-size:.85rem}
 .muted{color:var(--muted)}.carregando{display:flex;align-items:center;gap:10px;padding:18px;color:var(--muted)}
 .it-tab a{color:var(--primary);font-weight:600;text-decoration:none}
+
+/* ---------- etapa C: checklist, resumo, duas etapas ---------- */
+.ck-prog{display:flex;align-items:center;gap:10px;margin:4px 0 10px;font-size:.85rem;font-weight:600}
+.ck-prog i,.ck-mini i{flex:1;height:8px;border-radius:99px;background:var(--bg);border:1px solid var(--line);overflow:hidden;display:block}
+.ck-prog em,.ck-mini em{display:block;height:100%;background:var(--teal,#22c3a6);transition:width .25s}
+.ck-grupo{margin:8px 0 4px;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.ck-l{display:flex;gap:9px;align-items:flex-start;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:.88rem;line-height:1.35}
+.ck-l:hover{background:var(--bg)}.ck-l input{margin-top:2px;flex:none;width:16px;height:16px}
+.ck-l.feito span{color:var(--muted);text-decoration:line-through}
+.ck-l .doc{display:block;font-size:.76rem;margin-top:2px;text-decoration:none!important}
+.ck-l .doc.ok{color:var(--teal,#22c3a6)}.ck-l .doc.urg{color:#d64545}.ck-l .doc.breve{color:#c98a12}
+.ck-mini{display:flex;align-items:center;gap:10px;font-size:.8rem;margin-top:8px;color:var(--muted)}.ck-mini span{white-space:nowrap}
+.qr2fa{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:10px 0}.qr2fa svg{border-radius:8px;border:1px solid var(--line);background:#fff}
+.qr2fa code{font-size:.85rem;word-break:break-all;background:var(--bg);padding:6px 8px;border-radius:6px;display:inline-block}
+#l2fa{margin-top:4px}#l2fa small{display:block;margin:4px 0 6px;font-size:.78rem}
+.resumo-txt{white-space:pre-wrap;font-size:.88rem;line-height:1.5;background:var(--bg);border-radius:10px;padding:12px 14px;max-height:60vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -964,6 +980,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
       <p class="s">Use o seu e-mail e a senha.</p>
       <label for="lu">E-mail</label><input id="lu" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@empresa.com.br" required>
       <label for="lp">Senha</label><input id="lp" type="password" autocomplete="current-password" required>
+      <div id="l2fa" hidden><label for="lcod">Código do aplicativo autenticador</label><input id="lcod" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"><small class="muted">Abra o Google Authenticator (ou similar) e digite os 6 números do Spy.</small></div>
       <label class="lembrar"><input type="checkbox" id="lrem" checked> Manter conectado neste aparelho por 30 dias</label>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn-primary" type="submit">Entrar</button>
@@ -1176,7 +1193,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 <div id="v-pre" class="single" hidden>
   <h2 class="section-h">Preços e concorrentes</h2>
   <p class="section-p">Veja quanto o governo já pagou por um item e quem mais vence. Os dados vêm dos resultados homologados no PNCP e crescem a cada dia.</p>
-  <form class="panel pre-form" id="pform">
+  <form class="panel pre-form" id="preform">
     <input class="ctl" id="pq" placeholder="Ex.: pneu 275/80, papel A4, merenda, notebook" aria-label="Item">
     <select class="ctl" id="puf" aria-label="Estado"><option value="">Brasil todo</option></select>
     <select class="ctl" id="pme" aria-label="Período"><option value="6">Últimos 6 meses</option><option value="12">Últimos 12 meses</option><option value="24" selected>Últimos 24 meses</option></select>
@@ -1296,6 +1313,17 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
       <p class="err" id="cerr2" role="alert"></p><p class="ok" id="cok" role="status"></p>
       <div class="row-end"><button class="btn" type="button" id="ctest">Mandar aviso de teste</button><button class="btn-primary" type="submit">Salvar</button></div>
     </form>
+    <div class="panel app-box" id="resumo-box">
+      <h3>Resumo diário</h3>
+      <p>Todo dia de manhã: licitações novas que combinam com o seu perfil, aberturas do funil e certidões para renovar. Chega no app, no WhatsApp e no e-mail.</p>
+      <label class="chk-l"><input type="checkbox" id="c-resumo"> Receber o resumo diário</label>
+      <div class="row-end" style="justify-content:flex-start"><button class="btn" type="button" id="c-resver">Ver o resumo de hoje</button><button class="btn" type="button" id="c-resenv">Mandar agora</button></div>
+    </div>
+    <div class="panel app-box" id="seg-box">
+      <h3>Verificação em duas etapas</h3>
+      <p>Além da senha, o Spy pede um código do celular para entrar. Protege a conta se alguém descobrir sua senha.</p>
+      <div id="seg-corpo"></div>
+    </div>
     <div class="panel app-box">
       <h3>Aparência</h3>
       <p>Escolha a cor do fundo. "Automático" segue o celular ou computador.</p>
@@ -1420,9 +1448,9 @@ function sair(){token=null;try{localStorage.removeItem(KT);sessionStorage.remove
 $("lform").addEventListener("submit",function(e){
   e.preventDefault();$("lerr").textContent="";
   var b=this.querySelector("button");b.disabled=true;
-  api("POST","/auth/login",{usuario:$("lu").value.trim(),senha:$("lp").value,lembrar:$("lrem").checked})
-  .then(function(r){token=r.token;try{if($("lrem").checked){localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("lu").value.trim())}else{sessionStorage.setItem(KT,token);localStorage.removeItem("radar_usuario")}}catch(x){}$("lp").value="";iniciar()})
-  .catch(function(x){$("lerr").textContent=x.message}).then(function(){b.disabled=false})});
+  api("POST","/auth/login",{usuario:$("lu").value.trim(),senha:$("lp").value,lembrar:$("lrem").checked,codigo:$("l2fa").hidden?null:$("lcod").value.trim()})
+  .then(function(r){$("l2fa").hidden=true;$("lcod").value="";token=r.token;try{if($("lrem").checked){localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("lu").value.trim())}else{sessionStorage.setItem(KT,token);localStorage.removeItem("radar_usuario")}}catch(x){}$("lp").value="";iniciar()})
+  .catch(function(x){if(x.message==="codigo_2fa"){$("l2fa").hidden=false;$("lcod").focus();$("lerr").textContent=""}else $("lerr").textContent=x.message}).then(function(){b.disabled=false})});
 $("sair").onclick=sair;
 
 function iniciar(){
@@ -1584,6 +1612,7 @@ function funilCard(x){
   "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+"<span>"+IC.cal+"Abertura: "+dtBr(x.data_sessao)+"</span></div>"+
   "<div class=\"tags\">"+t.join("")+"</div>"+
   (x.resultado?"<div class=\"c-res\">🏆 <b>Resultado:</b> "+esc(x.resultado.fornecedor||"vencedor não informado")+(x.resultado.valor?" — "+fmt.format(x.resultado.valor):"")+(x.resultado.outros?" <small>(+"+x.resultado.outros+" fornecedor"+(x.resultado.outros>1?"es":"")+")</small>":"")+"</div>":"")+
+  (x.check_total?"<div class=\"ck-mini\" title=\"Documentos de habilitação separados\"><span>📋 Habilitação: "+(x.check_feitos||0)+" de "+x.check_total+"</span><i><em style=\"width:"+Math.round(100*(x.check_feitos||0)/x.check_total)+"%\"></em></i></div>":"")+
   "<div class=\"fc-gestao\"><label>Etapa<select class=\"ctl\" data-etapa=\"1\">"+ETAPAS.map(function(e){return"<option value=\""+e[0]+"\""+((x.etapa||"analisando")===e[0]?" selected":"")+">"+e[1]+"</option>"}).join("")+"</select></label>"+
   "<label>Responsável<input class=\"ctl\" data-resp=\"1\" placeholder=\"Quem cuida\" value=\""+esc(x.responsavel||"")+"\"></label>"+
   "<label class=\"fc-nota\">Anotações<textarea class=\"ctl\" data-nota=\"1\" rows=\"1\" placeholder=\"Preço, dúvidas, documentos…\">"+esc(x.nota||"")+"</textarea></label></div>"+
@@ -1799,7 +1828,7 @@ function desenhaUsuarios(){
     var mods=u.admin?"<span class=\"chipm todos\">Acesso total</span>":u.todos_modulos?"<span class=\"chipm todos\">Todos os módulos</span>":(u.modulos.length?u.modulos.map(function(m){return"<span class=\"chipm\">"+esc(nome[m]||m)+"</span>"}).join(""):"<span class=\"chipm nenhum\">Nenhum módulo</span>");
     return"<div class=\"urow2"+(u.ativo?"":" off")+"\"><span class=\"avatar\">"+esc(n.charAt(0))+"</span><div class=\"ui\"><b>"+esc(n)+(eu?" <span class=\"tag\">Você</span>":"")+(u.admin?" <span class=\"tag srp\">Administrador</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+(u.trocar_senha&&u.ativo?" <span class=\"tag\">Senha provisória</span>":"")+"</b>"+
       "<small>"+esc(u.email||("login: "+u.usuario))+(u.cargo?" · "+esc(u.cargo):"")+(u.cnpj?" · CNPJ "+esc(u.cnpj_fmt):"")+"</small><div class=\"mods\">"+mods+"</div></div>"+
-      "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small><div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-ua=\"editar:"+u.id+"\">Editar</button><button type=\"button\" class=\"btn sm\" data-ua=\"senha:"+u.id+"\">Nova senha</button>"+
+      "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small><div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-ua=\"editar:"+u.id+"\">Editar</button><button type=\"button\" class=\"btn sm\" data-ua=\"senha:"+u.id+"\">Nova senha</button>"+(u.dois_fatores?"<button type=\"button\" class=\"btn sm\" data-ua=\"tira2fa:"+u.id+"\" title=\"Para quem perdeu o celular\">Desligar 2 etapas</button>":"")+
       (eu?"":"<button type=\"button\" class=\"btn sm\" data-ua=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-ua=\"remover:"+u.id+"\">Remover</button>")+"</div></div></div>"}).join("")
     :"<div class=\"empty\"><b>Nenhum usuário encontrado</b>Mude o filtro ou a busca.</div>"}
 function formUsuario(u){
@@ -1849,6 +1878,7 @@ document.addEventListener("click",function(e){
   var b=e.target.closest("button[data-ua]");if(!b)return;var p=b.dataset.ua.split(":"),u=usuariosAdm.filter(function(x){return x.id==p[1]})[0];if(!u)return;$("aerr").textContent="";
   if(p[0]==="editar")formUsuario(u);
   else if(p[0]==="senha")novaSenha(u);
+  else if(p[0]==="tira2fa"){b.disabled=true;api("POST","/admin/usuarios/"+u.id+"/desligar-2fa").then(function(){toast("Verificação em duas etapas desligada para "+(u.nome||u.email||u.usuario)+".",3500);carregarUsuarios()}).catch(function(x){$("aerr").textContent=x.message;b.disabled=false})}
   else if(p[0]==="bloquear"||p[0]==="liberar"){b.disabled=true;api("PUT","/admin/usuarios/"+u.id+"/situacao",{ativo:p[0]==="liberar"}).then(function(){toast(p[0]==="liberar"?"Acesso liberado.":"Acesso bloqueado. A pessoa sai do sistema na próxima ação.",3500);carregarUsuarios()}).catch(function(x){$("aerr").textContent=x.message;b.disabled=false})}
   else if(p[0]==="remover"){if(b.dataset.conf){api("DELETE","/admin/usuarios/"+u.id).then(function(){toast("Usuário removido.",3000);carregarUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}else{b.dataset.conf="1";b.textContent="Confirmar remoção";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Remover"}},4000)}}});
 $("unovo").onclick=function(){formUsuario(null)};
@@ -1983,7 +2013,8 @@ $("dform").addEventListener("submit",function(e){
 function carregarConta(){
   api("GET","/conta").then(function(c){CTR.conta=c;$("c-zap").value=c.whatsapp||"";$("c-mail").value=c.email||"";$("c-nome").value=c.nome||"";$("c-cpf").value=c.cpf_fmt||"";$("c-cnpj").value=c.cnpj_fmt||"";
     $("cta-status").innerHTML=(c.whatsapp_automatico?"WhatsApp: <b>envio automático ligado</b>.":"WhatsApp: os avisos aparecem no sino com o botão <b>Toque para enviar</b>, que abre o WhatsApp com a mensagem pronta.")+"<br>"+
-      (c.email_configurado?"E-mail: <b>ligado</b>.":"E-mail: o envio ainda não foi configurado no servidor.")}).catch(erro);
+      (c.email_configurado?"E-mail: <b>ligado</b>.":"E-mail: o envio ainda não foi configurado no servidor.");
+    $("c-resumo").checked=c.resumo_diario!==false;desenha2fa(c.dois_fatores)}).catch(erro);
   var inst=window.matchMedia&&matchMedia("(display-mode: standalone)").matches||navigator.standalone;$("inst-ok").hidden=!inst;
   var ios=/iphone|ipad|ipod/i.test(navigator.userAgent);$("inst-ios").hidden=!ios&&/android/i.test(navigator.userAgent);$("inst-android").hidden=ios}
 $("ctaform").addEventListener("submit",function(e){e.preventDefault();$("cerr2").textContent="";$("cok").textContent="";
@@ -2428,7 +2459,7 @@ var PRE_OK=false;
 function iniciarPrecos(){
   if(PRE_OK)return;PRE_OK=true;
   $("puf").innerHTML="<option value=\"\">Brasil todo</option>"+UFS.map(function(u){return"<option>"+u+"</option>"}).join("");
-  $("pform").addEventListener("submit",function(e){e.preventDefault();pesquisarPrecos()})}
+  $("preform").addEventListener("submit",function(e){e.preventDefault();pesquisarPrecos()})}
 function pesquisarPrecos(){
   var q=$("pq").value.trim(),uf=$("puf").value,me=$("pme").value;
   if(q.length<3){$("pres").innerHTML="<div class=\"panel empty\"><b>Escreva pelo menos 3 letras</b></div>";return}
@@ -2449,6 +2480,48 @@ function pesquisarPrecos(){
       p.itens.slice(0,40).map(function(x){return"<tr><td>"+(x.data?x.data.split("-").reverse().join("/"):"—")+"</td><td>"+esc(x.descricao)+"<small class=\"muted\" style=\"display:block\">"+qtd(x.quantidade)+" "+esc(x.unidade||"")+"</small></td><td>"+esc(x.orgao_nome||"")+(x.uf?" <small class=\"muted\">"+esc([x.municipio,x.uf].filter(Boolean).join("/"))+"</small>":"")+"</td><td>"+esc(x.fornecedor_nome||"—")+"</td><td class=\"n\">"+(x.link?"<a href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+moeda(x.valor_unitario)+"</a>":moeda(x.valor_unitario))+"</td></tr>"}).join("")+"</tbody></table></div>";
     $("pres").innerHTML=h}).catch(function(x){$("pres").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-prebusca]");if(!b)return;fecharModal();show("pre");$("pq").value=b.dataset.prebusca;pesquisarPrecos()});
+
+/* ---------- checklist de habilitação, resumo diário e duas etapas ---------- */
+var CK={};
+function chaveCk(t){return semAcentoF(t).replace(/\s+/g," ").trim().slice(0,200)}
+function docDoItem(t){
+  var r=REGRAS_DOC.filter(function(r){return r[0].test(t)})[0];if(!r)return null;
+  var d=docs.filter(function(x){return r[0].test(x.nome)})[0];
+  if(!d)return"<span class=\"doc urg\">Você ainda não cadastrou: "+esc(r[1])+"</span>";
+  if(d.dias_restantes<0)return"<span class=\"doc urg\">"+esc(d.nome)+" está vencida</span>";
+  return"<span class=\"doc "+(d.dias_restantes<=7?"breve":"ok")+"\">✓ "+esc(d.nome)+" — válida até "+dtBr(d.validade).split(" ")[0]+"</span>"}
+function checklistHab(hab,id){
+  var grupos=[["Jurídica",hab.juridica],["Fiscal e trabalhista",hab.fiscal_trabalhista],["Econômico-financeira",hab.economico_financeira],["Técnica",hab.tecnica]],total=0;
+  var h=grupos.map(function(g){var l=g[1]||[];if(!l.length)return"";total+=l.length;
+    return"<div class=\"ck-grupo\">"+g[0]+"</div>"+l.map(function(t){return"<label class=\"ck-l\"><input type=\"checkbox\" data-ck=\""+esc(chaveCk(t))+"\"><span>"+esc(t)+(docDoItem(t)||"")+"</span></label>"}).join("")}).join("");
+  if(!total)return"<p class=\"meta\">O edital não lista os documentos de habilitação (ou a IA não achou). Confira no edital.</p>";
+  setTimeout(function(){carregarChecklist(id,total)},0);
+  return"<div class=\"ck\" data-ckid=\""+esc(id)+"\" data-cktotal=\""+total+"\"><div class=\"ck-prog\"><span class=\"ck-n\">0 de "+total+" separados</span><i><em style=\"width:0\"></em></i></div>"+h+
+    "<p class=\"meta\" style=\"margin-top:6px\">Marque o que você já separou. Fica salvo e aparece no funil.</p></div>"}
+function progressoCk(box){var t=+box.dataset.cktotal,n=box.querySelectorAll("input[data-ck]:checked").length;
+  box.querySelector(".ck-n").textContent=n+" de "+t+" separados"+(n===t?" — tudo pronto! 🎉":"");box.querySelector(".ck-prog em").style.width=Math.round(100*n/t)+"%";
+  box.querySelectorAll("input[data-ck]").forEach(function(i){i.closest(".ck-l").classList.toggle("feito",i.checked)});return n}
+function carregarChecklist(id,total){
+  api("GET","/licitacoes/"+idPath(id)+"/checklist").then(function(r){var box=document.querySelector(".ck[data-ckid]");if(!box)return;
+    box.querySelectorAll("input[data-ck]").forEach(function(i){i.checked=r.marcados.indexOf(i.dataset.ck)>-1});progressoCk(box)}).catch(function(){})}
+document.addEventListener("change",function(e){var i=e.target.closest("input[data-ck]");if(!i)return;var box=i.closest(".ck");progressoCk(box);
+  var marc=[].map.call(box.querySelectorAll("input[data-ck]:checked"),function(x){return x.dataset.ck});
+  clearTimeout(box._t);box._t=setTimeout(function(){api("PUT","/licitacoes/"+idPath(box.dataset.ckid)+"/checklist",{marcados:marc,total:+box.dataset.cktotal}).then(function(){
+    var s=salvos.filter(function(x){return x.id===box.dataset.ckid})[0];if(s){s.check_total=+box.dataset.cktotal;s.check_feitos=marc.length}}).catch(erro)},400)});
+$("c-resumo").addEventListener("change",function(){var on=this.checked;api("PUT","/conta/preferencias",{resumo_diario:on}).then(function(){toast(on?"Resumo diário ligado.":"Resumo diário desligado.",2500)}).catch(erro)});
+$("c-resver").onclick=function(){abrirModal("Resumo de hoje","<div class=\"carregando\"><span class=\"spin\"></span> Montando…</div>");
+  api("GET","/conta/resumo").then(function(r){$("modal-corpo").innerHTML="<p class=\"meta\">"+esc(r.titulo)+"</p><div class=\"resumo-txt\">"+esc(r.texto)+"</div>"}).catch(function(x){$("modal-corpo").innerHTML="<p>"+esc(x.message)+"</p>"})};
+$("c-resenv").onclick=function(){var b=this;b.disabled=true;api("POST","/conta/resumo/enviar").then(function(){toast("Resumo enviado. Veja no sino, no WhatsApp e no e-mail.",3500)}).catch(function(x){toast(x.message,3500)}).then(function(){b.disabled=false})};
+function desenha2fa(ligado){
+  $("seg-corpo").innerHTML=ligado?"<p class=\"ok\" style=\"margin:0 0 10px\">✓ Ligada. O Spy pede o código do celular ao entrar.</p><label for=\"s2-off\">Para desligar, digite um código atual</label><div class=\"g2\"><input class=\"ctl\" id=\"s2-off\" inputmode=\"numeric\" maxlength=\"7\" placeholder=\"000000\"><button class=\"btn perigo\" type=\"button\" id=\"s2-desl\">Desligar</button></div><p class=\"err\" id=\"s2-err\"></p>"
+    :"<button class=\"btn-primary\" type=\"button\" id=\"s2-lig\">Ligar a verificação em duas etapas</button>";
+  if(ligado)$("s2-desl").onclick=function(){api("POST","/conta/2fa/desativar",{codigo:$("s2-off").value}).then(function(){toast("Verificação em duas etapas desligada.",3000);desenha2fa(false)}).catch(function(x){$("s2-err").textContent=x.message})};
+  else $("s2-lig").onclick=function(){api("POST","/conta/2fa/iniciar").then(function(r){
+    $("seg-corpo").innerHTML="<p><b>1.</b> Instale no celular o <b>Google Authenticator</b> ou o <b>Microsoft Authenticator</b> (grátis).</p>"+
+      "<p><b>2.</b> No aplicativo, toque em <b>+</b> e leia o QR code"+(r.qr_svg?"":"")+" — ou digite a chave:</p>"+
+      "<div class=\"qr2fa\">"+(r.qr_svg||"")+"<div><code>"+esc(r.segredo.replace(/(.{4})/g,"$1 ").trim())+"</code><p style=\"margin-top:8px\"><a class=\"link\" href=\""+esc(r.uri)+"\">Abrir no aplicativo (no celular)</a></p></div></div>"+
+      "<p><b>3.</b> Digite o código de 6 números que aparece:</p><div class=\"g2\"><input class=\"ctl\" id=\"s2-cod\" inputmode=\"numeric\" maxlength=\"7\" placeholder=\"000000\"><button class=\"btn-primary\" type=\"button\" id=\"s2-ok\">Confirmar e ligar</button></div><p class=\"err\" id=\"s2-err\"></p>";
+    $("s2-ok").onclick=function(){api("POST","/conta/2fa/ativar",{codigo:$("s2-cod").value}).then(function(){toast("Pronto! A verificação em duas etapas está ligada.",3500);desenha2fa(true)}).catch(function(x){$("s2-err").textContent=x.message})}}).catch(erro)}}
 
 /* ---------- janela (modal) ---------- */
 function abrirModal(t,html){$("modal-tit").textContent=t;$("modal-corpo").innerHTML=html;$("modal").hidden=false;document.body.style.overflow="hidden"}
@@ -2482,7 +2555,7 @@ function renderAnalise(r,id){
   "<div class=\"fatos\">"+fatos.map(function(f){return"<div><small>"+f[0]+"</small><b>"+esc(String(f[1]))+"</b></div>"}).join("")+"</div>"+
   ((a.pontos_de_atencao||[]).length?"<h4 class=\"atencao\">⚠ Pontos de atenção</h4>"+li(a.pontos_de_atencao):"")+
   ((a.prazos_importantes||[]).length?"<h4>Prazos importantes</h4>"+li(a.prazos_importantes):"")+
-  "<h4>Habilitação exigida</h4><div class=\"hab\"><div><small>Jurídica</small>"+li(hab.juridica)+"</div><div><small>Fiscal e trabalhista</small>"+li(hab.fiscal_trabalhista)+"</div><div><small>Econômico-financeira</small>"+li(hab.economico_financeira)+"</div><div><small>Técnica</small>"+li(hab.tecnica)+"</div></div>"+
+  "<h4>Checklist de habilitação</h4>"+checklistHab(hab,id)+
   (cruz.length?"<h4>Suas certidões</h4><ul class=\"cruz\">"+cruz.map(function(c){var d=c.doc,st=!d?["urg","não cadastrada"]:d.dias_restantes<0?["urg","vencida"]:d.dias_restantes<=7?["breve","vence em "+d.dias_restantes+" dias"]:["ok","válida até "+dtBr(d.validade).split(" ")[0]];
     return"<li><span class=\"prazo "+st[0]+"\">"+st[1]+"</span> "+esc(c.nome)+(d?" – "+esc(d.nome):"")+"</li>"}).join("")+"</ul>":"")+
   "<h4>Declarações exigidas</h4>"+li((a.declaracoes_exigidas||[]).map(function(k){return cat[k]||k}).concat(a.outras_declaracoes||[]))+
