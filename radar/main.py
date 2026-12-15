@@ -3534,6 +3534,14 @@ def painel(u: Usuario):
             }
             for e, n in con.execute("SELECT etapa, COUNT(*) FROM salvos WHERE usuario_id=? GROUP BY etapa", (_amb(u),)):
                 out["licitacoes"]["funil"][e or "analisando"] = n
+            # minhas licitações (carteira da empresa): as que abrem hoje e as desta semana (segunda a domingo)
+            seg = hoje - timedelta(days=hoje.weekday())
+            dom = seg + timedelta(days=6)
+            base = ("SELECT COUNT(*) FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? "
+                    "AND s.etapa NOT IN ('perdeu','desistiu') AND date(l.data_sessao) BETWEEN ? AND ?")
+            out["licitacoes"]["minhas_hoje"] = con.execute(base, (_amb(u), hoje.isoformat(), hoje.isoformat())).fetchone()[0]
+            out["licitacoes"]["minhas_semana"] = con.execute(base, (_amb(u), seg.isoformat(), dom.isoformat())).fetchone()[0]
+            out["licitacoes"]["semana"] = [seg.isoformat(), dom.isoformat()]
             out["licitacoes"]["sugestoes"] = None
             out["licitacoes"]["proximas"] = [busca.formatar(dict(x)) for x in con.execute(
                 "SELECT l.*, s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? "

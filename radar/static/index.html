@@ -3119,9 +3119,11 @@ function carregarPainel(){
   return api("GET","/painel").then(function(p){
     $("ini-ola").textContent=saudacao()+", "+((p.nome||"").split(" ")[0]||"bem-vindo");
     var k=[];
-    if(p.licitacoes){var L=p.licitacoes;k.push(["res",L.novas_24h.toLocaleString("pt-BR"),"Novas nas últimas 24h","de "+L.abertas.toLocaleString("pt-BR")+" abertas"]);k.push(["res",L.abrem_7_dias.toLocaleString("pt-BR"),"Abrem nos próximos 7 dias","em todo o Brasil"]);
+    if(p.licitacoes){var L=p.licitacoes;k.push(["res",L.novas_24h.toLocaleString("pt-BR"),"Novas nas últimas 24h","de "+L.abertas.toLocaleString("pt-BR")+" abertas"]);var dm=function(d){return d.slice(8,10)+"/"+d.slice(5,7)};
+      k.push(["sav",L.minhas_hoje||0,"Minhas licitações hoje",L.minhas_hoje?"abrem hoje":"nenhuma abre hoje",L.minhas_hoje?"urg":""]);
+      k.push(["sav",L.minhas_semana||0,"Minhas licitações na semana",L.semana?dm(L.semana[0])+" a "+dm(L.semana[1]):"nesta semana",L.minhas_semana?"breve":""]);
       var f=L.funil,ativos=(f.analisando||0)+(f.participar||0)+(f.proposta||0);k.push(["sav",ativos,"Na sua carteira",(f.ganhou||0)+" ganha"+((f.ganhou||0)===1?"":"s")])}
-    if(p.contratos){var C=p.contratos,c=C.contagem;k.push(["ctr",c.vigente+c.a_expirar,"Contratos vigentes",c.a_expirar?c.a_expirar+" a expirar":"nenhum a expirar",c.a_expirar||c.vencido?"breve":""]);k.push(["ctr",moedaCurta(Math.round(C.totais.a_receber)),"A receber",C.nfs_vencidas?C.nfs_vencidas+" NF vencida":"em dia",C.nfs_vencidas?"urg":""])}
+    if(p.contratos){var C=p.contratos,c=C.contagem;k.push(["ctr",c.vigente+c.a_expirar,"Contratos vigentes",c.a_expirar?c.a_expirar+" a expirar":"nenhum a expirar",c.a_expirar||c.vencido?"breve":""]);}
     if(p.certidoes){var D=p.certidoes;k.push(["doc",D.vencidas+D.a_vencer,"Certidões pedindo atenção",D.vencidas?D.vencidas+" vencida"+(D.vencidas>1?"s":""):"de "+D.total+" cadastradas",D.vencidas?"urg":D.a_vencer?"breve":""])}
     fecharSplash();$("ini-kpis").innerHTML=k.slice(0,6).map(function(x){return"<button type=\"button\" class=\"panel kpi k-ini "+(x[4]?"k-"+x[4]:"")+"\" data-v=\""+x[0]+"\"><small>"+x[2]+"</small><b>"+x[1]+"</b><em>"+esc(x[3])+"</em></button>"}).join("");
     var cards=[];
