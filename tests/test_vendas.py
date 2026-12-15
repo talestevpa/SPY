@@ -388,3 +388,22 @@ class TesteAparelhosPlanosChat(TesteVenda):
         self.assertEqual(m.apagar_mensagens(m.ApagarMensagens(ids=[a1, g1]), ana)["apagadas"], [a1])
         self.assertEqual(sorted(m.apagar_mensagens(m.ApagarMensagens(ids=[a2, g1]), u)["apagadas"]), [a2, g1])
         self.assertTrue(all(x["apagada"] for x in m.mensagens_do_chat(u)["mensagens"]))
+        # licitação que já aconteceu sai da lista do chat (fica só na Carteira) e não conta como não lida
+        lic = "08348971000139-1-000010/2026"
+        with self.b.escrita() as con:
+            con.execute("UPDATE licitacoes SET data_sessao='2020-01-01 10:00:00' WHERE id=?", (lic,))
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(u)["canais"]], ["geral"])
+        self.assertTrue(m.mensagens_do_chat(u, canal=lic)["aconteceu"])
+        with self.b.escrita() as con:
+            con.execute("UPDATE licitacoes SET data_sessao='2099-01-01 10:00:00' WHERE id=?", (lic,))
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(u)["canais"]], ["geral", lic])
+        # quem não é gestor só tira da própria lista; volta com mensagem nova
+        self.assertEqual(m.apagar_canais(m.ApagarCanais(canais=[lic, "geral"]), ana)["ocultos"], [lic])
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], ["geral"])
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(u)["canais"]], ["geral", lic])
+        m.enviar_mensagem(m.MensagemChat(canal=lic, texto="Novidade"), u)
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], ["geral", lic])
+        # gestor apaga a conversa para todos
+        self.assertEqual(m.apagar_canais(m.ApagarCanais(canais=[lic]), u)["apagados"], [lic])
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], ["geral"])
+        self.assertEqual(m.mensagens_do_chat(u, canal=lic)["mensagens"], [])

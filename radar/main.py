@@ -820,11 +820,13 @@ def _salvos(uid: int) -> list[dict]:
                     res[lid]["outros"] += 1
                 else:
                     res[lid] = {"fornecedor": nome, "valor": round(valor or 0, 2), "outros": 0}
+    conversa = chat.contagem(banco(), _chave_empresa(uid), [r["id"] for r in linhas])
     saida = []
     for r in linhas:
         x = busca.formatar(dict(r))
         if x["id"] in res:
             x["resultado"] = res[x["id"]]
+        x["n_chat"] = conversa.get(x["id"], 0)
         saida.append(x)
     return saida
 
@@ -1594,12 +1596,23 @@ def mensagens_do_chat(u: Usuario, canal: str = "geral", depois: int = 0, antes: 
     c, emp = _canal(canal), _chave_empresa(u["uid"])
     l = chat.mensagens(banco(), emp, c, u["uid"], depois=max(0, depois), antes=max(0, antes))
     chat.marcar_lido(banco(), emp, c, u["uid"])
-    titulo = "Geral da equipe"
+    titulo, aconteceu = "Geral da equipe", False
     if c != "geral":
         with banco().conexao() as con:
-            r = con.execute("SELECT objeto, orgao_nome FROM licitacoes WHERE id=?", (c,)).fetchone()
+            r = con.execute(f"SELECT objeto, orgao_nome, (data_sessao IS NOT NULL AND data_sessao < {AGORA_BR}) AS passou "
+                            "FROM licitacoes WHERE id=?", (c,)).fetchone()
         titulo = r["objeto"] if r else "Licitação " + c
-    return {"canal": c, "titulo": titulo, "mensagens": l, "limite": chat.LIMITE}
+        aconteceu = bool(r and r["passou"])
+    return {"canal": c, "titulo": titulo, "mensagens": l, "limite": chat.LIMITE, "aconteceu": aconteceu}
+
+
+class ApagarCanais(BaseModel):
+    canais: list[str]
+
+
+@app.post("/chat/canais/apagar", tags=["chat"])
+def apagar_canais(dados: ApagarCanais, u: Usuario):
+    return chat.apagar_canais(banco(), _chave_empresa(u["uid"]), dados.canais, u["uid"], bool(u.get("gestor") or u.get("adm")))
 
 
 class MensagemChat(BaseModel):

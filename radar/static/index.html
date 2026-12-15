@@ -698,6 +698,15 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 @media (max-width:900px){.kpis.k4{grid-template-columns:repeat(2,1fr)}.urow2{flex-wrap:wrap}.urow2 .ua{width:100%;align-items:flex-start}.urow2 .acts{justify-content:flex-start}}
 .chat{display:grid;grid-template-columns:300px 1fr;gap:14px;height:calc(100vh - 250px);min-height:440px}
 .chat-canais{padding:6px;overflow:auto}
+.chat-ch-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 10px}
+.chat-ch-cab .btn{padding:4px 10px;font-size:.76rem}
+.chat-ch-sel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 6px 8px;padding:8px 10px;border-radius:12px;background:var(--primary-soft);font-size:.8rem}
+.chat-ch-sel label{display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;flex:1}
+.chat-ch-sel .btn.perigo{background:var(--red-soft);color:var(--red);padding:5px 10px;font-size:.78rem}
+.chat-ch-sel .n{width:100%;color:var(--muted);font-size:.74rem}
+.chat-canal .ckc{width:17px;height:17px;flex-shrink:0;margin:0}
+.chat-canal.marcado{outline:2px solid var(--red);outline-offset:-2px}
+.chat-canal.fixo{opacity:.55}
 .chat-canal{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;color:inherit;padding:10px 12px;border-radius:12px;cursor:pointer}
 .chat-canal[aria-current="true"]{background:var(--primary-soft)}
 .chat-canal b{display:flex;gap:6px;align-items:center;font-size:.9rem;line-height:1.3}
@@ -2203,7 +2212,7 @@ function funilCard(x){
   "<div class=\"c-act\">"+(x.fonte==="pncp"?"<button type=\"button\" class=\"btn"+(x.acompanhar?" on":"")+"\" data-acomp=\"1\" aria-pressed=\""+!!x.acompanhar+"\" title=\"Avisar quando a licitação se mexer\">"+(x.acompanhar?"🔔 Acompanhando":"🔕 Acompanhar")+"</button><button type=\"button\" class=\"btn\" data-mov=\"\">📜 Movimentações"+(x.n_mov?" <span class=\"badge\">"+x.n_mov+"</span>":"")+"</button>":"")+"<button type=\"button\" class=\"btn pasta\" data-abrir=\"1\">📁 Abrir pasta"+(x.n_arquivos?" <span class=\"badge\">"+x.n_arquivos+"</span>":"")+"</button>"+(x.data_sessao&&!x.vencida?"<button type=\"button\" class=\"btn\" data-lemb=\"1\">"+IC.cal+"Lembrete</button>":"")+
   "<button type=\"button\" class=\"btn\" data-ed=\"1\">"+IC.down+"Edital</button>"+
   (x.fonte==="pncp"?"<button type=\"button\" class=\"btn\" data-itens=\"1\">"+IC.doc+(x.resultado?"Itens e resultado":"Itens")+"</button>":"")+
-  "<button type=\"button\" class=\"btn\" data-chatlic=\"1\" title=\"Conversar com a equipe sobre esta licitação\">💬 Chat</button>"+
+  "<button type=\"button\" class=\"btn\" data-chatlic=\"1\" title=\"Conversa da equipe sobre esta licitação\">💬 "+(x.n_chat?"Conversa ("+x.n_chat+")":"Chat")+"</button>"+
   "<button type=\"button\" class=\"btn ia\" data-ia=\"1\">"+IC.ia+"Analisar com IA</button><button type=\"button\" class=\"btn\" data-decl=\"1\">"+IC.doc+"Declarações</button>"+
   ((x.link_pncp||x.link_origem)?"<a class=\"btn\" href=\""+esc(x.link_pncp||x.link_origem)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+(x.link_pncp?"PNCP":"Abrir")+"</a>":"")+
   (x.etapa==="ganhou"?"<button type=\"button\" class=\"btn\" data-mkctr=\"1\" style=\"color:var(--teal)\">+ Criar contrato</button>":"")+
@@ -3766,25 +3775,44 @@ $("ven-nova").onclick=function(){
     .catch(function(x){$("vn-err").textContent=x.message;b.disabled=false})})};
 
 /* ---------- chat da equipe ---------- */
-var CHT={canal:"geral",ult:0,timer:null,canais:[],lim:140,msgs:[],sel:{},selecionando:false,recentes:false};
+var CHT={selCanais:null,canal:"geral",ult:0,timer:null,canais:[],lim:140,msgs:[],sel:{},selecionando:false,recentes:false};
 try{CHT.recentes=localStorage.getItem("spy_chat_ordem")==="recentes"}catch(e){}
 function atualizarChatBadge(){if(!token)return;api("GET","/chat/nao-lidas").then(function(r){var n=r.nao_lidas||0;$("ncht").textContent=n>99?"99+":n;$("ncht").hidden=!n}).catch(function(){})}
 function horaCurta(v){var d=new Date(String(v).replace(" ","T")+"Z");return("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)}
 function diaChat(v){var d=new Date(String(v).replace(" ","T")+"Z"),h=new Date(),o=new Date(h.getTime()-864e5);
   var igual=function(a,b){return a.toDateString()===b.toDateString()};return igual(d,h)?"Hoje":igual(d,o)?"Ontem":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long"})}
 function iniciarChat(){botaoOrdem();carregarCanais().then(function(){abrirCanal(CHT.canal,true)});clearInterval(CHT.timer);CHT.timer=setInterval(function(){if($("v-cht").hidden){pararChat();return}novasMensagens();},6000)}
-function pararChat(){clearInterval(CHT.timer);CHT.timer=null;sairSelecao()}
+function pararChat(){clearInterval(CHT.timer);CHT.timer=null;sairSelecao();CHT.selCanais=null}
 function carregarCanais(){return api("GET","/chat/canais").then(function(r){CHT.canais=r.canais;CHT.lim=r.limite||140;desenhaCanais()}).catch(function(x){$("cht-canais").innerHTML="<p class=\"meta\" style=\"padding:10px\">"+esc(x.message)+"</p>"})}
-function desenhaCanais(){var l=CHT.canais.slice();if(!l.some(function(c){return c.canal===CHT.canal}))l.splice(1,0,{canal:CHT.canal,titulo:CHT.titulo||"Licitação",nao_lidas:0,ultima:null});
-  $("cht-canais").innerHTML="<div class=\"vc-sec\" style=\"margin:6px 10px\">Canais</div>"+l.map(function(c){var u=c.ultima;
-    return"<button type=\"button\" class=\"chat-canal\" data-canal=\""+esc(c.canal)+"\" aria-current=\""+(c.canal===CHT.canal)+"\"><b><span aria-hidden=\"true\">"+(c.canal==="geral"?"#":"📄")+"</span><span class=\"t\">"+esc(c.titulo||c.canal)+"</span>"+(c.nao_lidas?"<span class=\"badge vermelho\">"+c.nao_lidas+"</span>":"")+"</b>"+
-      "<small>"+(u?esc((u.autor||"").split(" ")[0])+": "+(u.texto==null?"mensagem apagada":esc(u.texto)):(c.canal==="geral"?"Conversa de toda a equipe":"Sem mensagens ainda"))+"</small></button>"}).join("")+
-    "<p class=\"meta\" style=\"padding:6px 12px;font-size:.78rem\">Para conversar sobre uma licitação, toque em 💬 Chat no cartão dela.</p>"}
+function gestorChat(){return!!(me&&(me.gestor||me.admin))}
+function desenhaCanais(){var l=CHT.canais.slice(),sc=CHT.selCanais;if(!sc&&!l.some(function(c){return c.canal===CHT.canal}))l.splice(1,0,{canal:CHT.canal,titulo:CHT.titulo||"Licitação",nao_lidas:0,ultima:null,fora:true});
+  var lics=l.filter(function(c){return c.canal!=="geral"&&!c.fora}),n=sc?Object.keys(sc).length:0,g=gestorChat();
+  var cab="<div class=\"chat-ch-cab\"><span class=\"vc-sec\" style=\"margin:0\">Canais</span>"+(lics.length&&!sc?"<button type=\"button\" class=\"btn\" id=\"cht-chsel\">Selecionar</button>":"")+"</div>";
+  if(sc)cab+="<div class=\"chat-ch-sel\"><label><input type=\"checkbox\" id=\"cht-chtodas\""+(n&&n===lics.length?" checked":"")+"> Selecionar todas</label>"+
+    "<button type=\"button\" class=\"btn perigo\" id=\"cht-chapg\""+(n?"":" disabled")+">🗑 "+(g?"Apagar":"Tirar")+(n?" "+n:"")+"</button><button type=\"button\" class=\"link\" id=\"cht-chcancel\">Cancelar</button>"+
+    "<span class=\"n\">"+(g?"Apaga a conversa dessas licitações para toda a equipe. O canal geral fica.":"Tira da sua lista. Volta se alguém mandar mensagem nova.")+"</span></div>";
+  $("cht-canais").innerHTML=cab+l.map(function(c){var u=c.ultima,geral=c.canal==="geral",marc=sc&&sc[c.canal];
+    return"<button type=\"button\" class=\"chat-canal"+(marc?" marcado":"")+(sc&&(geral||c.fora)?" fixo":"")+"\" data-canal=\""+esc(c.canal)+"\" aria-current=\""+(!sc&&c.canal===CHT.canal)+"\"><b>"+
+      (sc&&!geral&&!c.fora?"<input type=\"checkbox\" class=\"ckc\" tabindex=\"-1\""+(marc?" checked":"")+" aria-label=\"Selecionar conversa\">":"<span aria-hidden=\"true\">"+(geral?"#":"📄")+"</span>")+
+      "<span class=\"t\">"+esc(c.titulo||c.canal)+"</span>"+(c.nao_lidas?"<span class=\"badge vermelho\">"+c.nao_lidas+"</span>":"")+"</b>"+
+      "<small>"+(u?esc((u.autor||"").split(" ")[0])+": "+(u.texto==null?"mensagem apagada":esc(u.texto)):(geral?"Conversa de toda a equipe":"Sem mensagens ainda"))+"</small></button>"}).join("")+
+    "<p class=\"meta\" style=\"padding:6px 12px;font-size:.78rem\">Para conversar sobre uma licitação, toque em 💬 Chat no cartão dela. Quando a licitação acontece, a conversa sai daqui e fica no cartão dela na Carteira.</p>"}
+function licitacoesSel(){return CHT.canais.filter(function(c){return c.canal!=="geral"})}
+document.addEventListener("click",function(e){var t=e.target;
+  if(t.id==="cht-chsel"){sairSelecao();CHT.selCanais={};desenhaCanais();return}
+  if(t.id==="cht-chcancel"){CHT.selCanais=null;desenhaCanais();return}
+  if(t.id==="cht-chapg"){var ids=Object.keys(CHT.selCanais||{});if(!ids.length)return;
+    if(!t.dataset.conf){t.dataset.conf="1";t.textContent=gestorChat()?"Confirmar: apagar "+ids.length+"?":"Confirmar: tirar "+ids.length+"?";setTimeout(function(){if(t.isConnected)desenhaCanais()},4000);return}
+    t.disabled=true;api("POST","/chat/canais/apagar",{canais:ids}).then(function(r){var n=(r.apagados||[]).length+(r.ocultos||[]).length;
+      if(ids.indexOf(CHT.canal)>-1)CHT.canal="geral";CHT.selCanais=null;
+      toast(n+(n===1?" conversa ":" conversas ")+((r.apagados||[]).length?"apagada"+(n===1?"":"s"):"tirada"+(n===1?"":"s")+" da sua lista"),3500);
+      carregarCanais().then(function(){abrirCanal(CHT.canal,true)})}).catch(function(x){toast(x.message,5000);desenhaCanais()});return}},true);
+document.addEventListener("change",function(e){if(e.target.id!=="cht-chtodas")return;var v=e.target.checked;CHT.selCanais={};if(v)licitacoesSel().forEach(function(c){CHT.selCanais[c.canal]=1});desenhaCanais()});
 function abrirCanal(canal,inicio){sairSelecao();CHT.canal=canal;CHT.ult=0;CHT.msgs=[];var cel=matchMedia("(max-width:900px)").matches;
   $("cht").classList.toggle("em-conv",!(inicio&&canal==="geral"&&cel));
   [].forEach.call(document.querySelectorAll("[data-canal]"),function(b){b.setAttribute("aria-current",b.dataset.canal===canal?"true":"false")});
   $("cht-msgs").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span></div>";
-  return api("GET","/chat/mensagens?canal="+encodeURIComponent(canal)).then(function(r){CHT.titulo=r.titulo;$("cht-tit").textContent=r.titulo;$("cht-sub").textContent=canal==="geral"?"Toda a equipe da empresa":"Licitação · só a sua empresa vê";
+  return api("GET","/chat/mensagens?canal="+encodeURIComponent(canal)).then(function(r){CHT.titulo=r.titulo;$("cht-tit").textContent=r.titulo;$("cht-sub").textContent=canal==="geral"?"Toda a equipe da empresa":r.aconteceu?"Licitação já aconteceu · a conversa fica guardada no cartão dela na Carteira":"Licitação · só a sua empresa vê";
     juntarMsgs(r.mensagens);desenhaMsgs(true);
     var c=CHT.canais.filter(function(x){return x.canal===canal})[0];if(c&&c.nao_lidas){c.nao_lidas=0;desenhaCanais()}atualizarChatBadge();
     if(!cel||$("cht").classList.contains("em-conv"))$("cht-txt").focus()})
@@ -3838,7 +3866,7 @@ $("cht-form").addEventListener("submit",function(e){e.preventDefault();var t=$("
   .catch(function(x){toast(x.message,5000);b.disabled=false})});
 $("cht-voltar").onclick=function(){sairSelecao();$("cht").classList.remove("em-conv");carregarCanais()};
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&CHT.selecionando)sairSelecao()});
-document.addEventListener("click",function(e){var c=e.target.closest("[data-canal]");if(c){abrirCanal(c.dataset.canal);return}
+document.addEventListener("click",function(e){var c=e.target.closest("[data-canal]");if(c){if(CHT.selCanais){e.preventDefault();var k=c.dataset.canal;if(k!=="geral"&&CHT.canais.some(function(x){return x.canal===k})){if(CHT.selCanais[k])delete CHT.selCanais[k];else CHT.selCanais[k]=1;desenhaCanais()}return}abrirCanal(c.dataset.canal);return}
   var a=e.target.closest("[data-apg]");if(a){if(!a.dataset.conf){a.dataset.conf="1";a.textContent="confirmar?";setTimeout(function(){if(a.isConnected){delete a.dataset.conf;a.textContent="apagar"}},3000);return}
     api("DELETE","/chat/mensagens/"+a.dataset.apg).then(function(){var id=+a.dataset.apg;CHT.msgs.forEach(function(m){if(m.id===id){m.apagada=true;m.texto=null}});desenhaMsgs(false);carregarCanais()}).catch(function(x){toast(x.message,4000)});return}
   var l=e.target.closest("[data-chatlic]");if(l){var card=l.closest("[data-id]");if(!card)return;var obj=card.querySelector(".c-tit");CHT.canal=card.dataset.id;CHT.titulo=obj?obj.textContent:"Licitação";show("cht")}});

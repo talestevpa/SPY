@@ -22,7 +22,19 @@ CREATE TABLE IF NOT EXISTS chat_lidas (
     ultima_id   INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (usuario_id, empresa, canal)
 );
+CREATE TABLE IF NOT EXISTS chat_ocultos (          -- canais que a pessoa tirou da lista dela (voltam se chegar mensagem nova)
+    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    empresa     TEXT NOT NULL,
+    canal       TEXT NOT NULL,
+    ate_id      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (usuario_id, empresa, canal)
+);
 """
+
+# licitação cuja sessão já aconteceu (horário de Brasília): a conversa sai do chat e fica só na Carteira
+JA_ACONTECEU = ("EXISTS (SELECT 1 FROM licitacoes lx WHERE lx.id={c} AND lx.data_sessao IS NOT NULL "
+                "AND lx.data_sessao < datetime('now','-3 hours'))")
+OCULTO = "EXISTS (SELECT 1 FROM chat_ocultos o WHERE o.usuario_id=? AND o.empresa=m.empresa AND o.canal=m.canal AND o.ate_id >= {ult})"
 
 
 class Invalida(ValueError):
@@ -118,10 +130,13 @@ def canais(banco: Banco, empresa: str, uid: int) -> list[dict]:
     """Canal geral + licitações que já têm conversa, com a última mensagem e quantas não foram lidas."""
     with banco.conexao() as con:
         rs = con.execute(
-            "SELECT m.canal, max(m.id) AS ultima, count(*) AS total, "
+            "SELECT * FROM (SELECT m.canal, max(m.id) AS ultima, count(*) AS total, "
             "sum(CASE WHEN m.id > coalesce(l.ultima_id,0) AND coalesce(m.usuario_id,0)<>? AND m.apagada=0 THEN 1 ELSE 0 END) AS nao_lidas "
             "FROM chat_mensagens m LEFT JOIN chat_lidas l ON l.usuario_id=? AND l.empresa=m.empresa AND l.canal=m.canal "
-            "WHERE m.empresa=? GROUP BY m.canal ORDER BY ultima DESC", (uid, uid, empresa)).fetchall()
+            "WHERE m.empresa=? AND (m.canal='geral' OR NOT " + JA_ACONTECEU.format(c="m.canal") + ") GROUP BY m.canal) g "
+            "WHERE g.canal='geral' OR NOT EXISTS (SELECT 1 FROM chat_ocultos o WHERE o.usuario_id=? AND o.empresa=? "
+            "AND o.canal=g.canal AND o.ate_id >= g.ultima) ORDER BY g.ultima DESC",
+            (uid, uid, empresa, uid, empresa)).fetchall()
         saida = []
         for r in rs:
             u = con.execute("SELECT autor, texto, apagada, criada_em FROM chat_mensagens WHERE id=?", (r["ultima"],)).fetchone()
@@ -147,5 +162,37 @@ def nao_lidas(banco: Banco, empresa: str, uid: int) -> int:
     with banco.conexao() as con:
         return con.execute(
             "SELECT count(*) FROM chat_mensagens m LEFT JOIN chat_lidas l ON l.usuario_id=? AND l.empresa=m.empresa AND l.canal=m.canal "
-            "WHERE m.empresa=? AND m.id > coalesce(l.ultima_id,0) AND coalesce(m.usuario_id,0)<>? AND m.apagada=0",
-            (uid, empresa, uid)).fetchone()[0]
+            "WHERE m.empresa=? AND m.id > coalesce(l.ultima_id,0) AND coalesce(m.usuario_id,0)<>? AND m.apagada=0 "
+            "AND (m.canal='geral' OR NOT " + JA_ACONTECEU.format(c="m.canal") + ") AND NOT " + OCULTO.format(ult="m.id"),
+            (uid, empresa, uid, uid)).fetchone()[0]
+
+
+def apagar_canais(banco: Banco, empresa: str, lista: list[str], uid: int, pode_tudo: bool) -> dict:
+    """Tira conversas de licitação da lista. Gestor apaga a conversa para toda a empresa;
+    os demais só tiram da própria lista (ela volta se alguém mandar mensagem nova). O canal geral nunca sai."""
+    lista = [c for c in dict.fromkeys(str(c) for c in lista) if c and c != "geral"][:200]
+    if not lista:
+        return {"apagados": [], "ocultos": []}
+    marcas = ",".join("?" * len(lista))
+    with banco.escrita() as con:
+        if pode_tudo:
+            con.execute(f"DELETE FROM chat_mensagens WHERE empresa=? AND canal IN ({marcas})", (empresa, *lista))
+            con.execute(f"DELETE FROM chat_lidas WHERE empresa=? AND canal IN ({marcas})", (empresa, *lista))
+            con.execute(f"DELETE FROM chat_ocultos WHERE empresa=? AND canal IN ({marcas})", (empresa, *lista))
+            return {"apagados": lista, "ocultos": []}
+        for c in lista:
+            ult = con.execute("SELECT coalesce(max(id),0) FROM chat_mensagens WHERE empresa=? AND canal=?", (empresa, c)).fetchone()[0]
+            con.execute("INSERT INTO chat_ocultos (usuario_id, empresa, canal, ate_id) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(usuario_id, empresa, canal) DO UPDATE SET ate_id=excluded.ate_id", (uid, empresa, c, ult))
+    return {"apagados": [], "ocultos": lista}
+
+
+def contagem(banco: Banco, empresa: str, lista: list[str]) -> dict:
+    """Quantas mensagens (não apagadas) cada licitação tem na conversa da empresa — para o botão 💬 na Carteira."""
+    lista = [c for c in lista if c][:1000]
+    if not lista:
+        return {}
+    with banco.conexao() as con:
+        return {c: n for c, n in con.execute(
+            f"SELECT canal, count(*) FROM chat_mensagens WHERE empresa=? AND apagada=0 AND canal IN ({','.join('?' * len(lista))}) GROUP BY canal",
+            (empresa, *lista))}
