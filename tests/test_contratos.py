@@ -289,11 +289,11 @@ class TesteRotasContratos(unittest.TestCase):
         tok = auth.criar_token(uid, False, "s", 1)
         cred = type("C", (), {"credentials": tok})()
         with self.assertRaises(m.HTTPException):
-            m.usuario_atual(cred)                   # token antigo deixa de valer
+            m.usuario_atual(None, cred)                   # token antigo deixa de valer
         with self.assertRaises(m.HTTPException):
             m.bloquear_usuario(1, m.Situacao(ativo=False), self.adm)
         m.bloquear_usuario(uid, m.Situacao(ativo=True), self.adm)
-        self.assertEqual(m.usuario_atual(cred)["uid"], uid)
+        self.assertEqual(m.usuario_atual(None, cred)["uid"], uid)
         # quem não tem o módulo não recebe aviso de contrato
         m.editar_usuario(uid, m.DadosPessoa(nome="Ana Lima", email="ana@empresa.com", cpf=CPF, cnpj=CNPJ, modulos=["agenda"]), self.adm)
         with self.b.conexao() as con:

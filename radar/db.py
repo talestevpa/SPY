@@ -441,6 +441,8 @@ class Banco:
         with self.conexao() as c:
             c.executescript(ESQUEMA)
             self._migrar(c)
+            from .assinaturas import preparar   # venda do Spy: empresas assinantes e cobranças
+            preparar(c)
 
     @staticmethod
     def _migrar(c):

@@ -4,6 +4,7 @@ class HTTPException(Exception):
         super().__init__(detail); self.status_code=status_code; self.detail=detail
 def Depends(x=None): return None
 def Query(default=None, **kw): return default
+def Header(default=None, **kw): return default
 class Request:
     def __init__(self, params=None): self._p=params or []
     @property

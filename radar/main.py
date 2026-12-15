@@ -6,6 +6,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Annotated
@@ -15,7 +16,7 @@ import io
 import json
 import re
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -25,7 +26,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import acompanhamento, agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, assinaturas, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -87,16 +88,28 @@ def banco() -> Banco:
 bearer = HTTPBearer(auto_error=False)
 
 
-def usuario_atual(cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict:
+# com a assinatura vencida, a empresa ainda entra para ver a assinatura e pagar
+LIVRES_SEM_ASSINATURA = ("/auth/", "/assinatura", "/modulos")
+
+
+def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict:
     dados = auth.ler_token(cred.credentials, estado["segredo"]) if cred else None
     if not dados:
         raise HTTPException(401, "Faça login para continuar")
     with banco().conexao() as con:
-        r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE id=?", (dados["uid"],)).fetchone()
+        r = con.execute("SELECT id, admin, modulos, ativo, cnpj, gestor FROM usuarios WHERE id=?", (dados["uid"],)).fetchone()
+        a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (r["cnpj"],)).fetchone() if r and r["cnpj"] and not r["admin"] else None
     if not r or not r["ativo"]:
         raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
     dados["adm"] = bool(r["admin"])  # vale o que está no banco, não o que estava no token
     dados["_mods"] = auth.modulos_de(r)
+    dados["gestor"] = bool(r["gestor"])
+    dados["cnpj"] = r["cnpj"]
+    if a:
+        s = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
+        caminho = getattr(getattr(request, "url", None), "path", "") or ""
+        if not s["libera"] and not caminho.startswith(LIVRES_SEM_ASSINATURA):
+            raise HTTPException(402, s["mensagem"] or "Assinatura do Spy vencida")
     return dados
 
 
@@ -176,7 +189,7 @@ def login(dados: Login):
             "expira_em_horas": horas, "trocar_senha": bool(u.get("trocar_senha"))}
 
 
-CAMPOS_PESSOA = "id, usuario, nome, email, cpf, cnpj, admin, criado_em, modulos, ativo, ultimo_acesso, trocar_senha, cargo, totp_ativo"
+CAMPOS_PESSOA = "id, usuario, nome, email, cpf, cnpj, admin, criado_em, modulos, ativo, ultimo_acesso, trocar_senha, cargo, totp_ativo, gestor"
 
 
 def _pessoa(r) -> dict:
@@ -190,6 +203,7 @@ def _pessoa(r) -> dict:
     d["ativo"] = bool(d.get("ativo", 1))
     d["trocar_senha"] = bool(d.get("trocar_senha"))
     d["dois_fatores"] = bool(d.pop("totp_ativo", 0))
+    d["gestor"] = bool(d.get("gestor"))
     return d
 
 
@@ -216,6 +230,12 @@ def eu(u: Usuario):
         raise HTTPException(401, "Usuário não existe mais")
     d = _pessoa(r)
     d["usuario"] = d.get("nome") or d.get("email") or d["usuario"]
+    d["assinatura"] = None
+    if d.get("cnpj") and not d["admin"]:
+        with banco().conexao() as con:
+            a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (d["cnpj"],)).fetchone()
+        if a:
+            d["assinatura"] = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
     return d
 
 
@@ -1073,6 +1093,9 @@ def criar_usuario(dados: NovoUsuario, adm: Admin):
             (v["email"], auth.hash_senha(dados.senha), int(dados.admin), v["nome"], v["email"], v["cpf"], v["cnpj"],
              (dados.cargo or "").strip()[:80] or None, auth.limpar_modulos(dados.modulos), int(dados.ativo)),
         ).lastrowid
+        if not dados.admin:   # empresa nova criada pelo administrador entra como cortesia (sem cobrança)
+            con.execute("INSERT OR IGNORE INTO assinantes (cnpj, status, origem, responsavel, email) VALUES (?, 'cortesia', 'admin', ?, ?)",
+                        (v["cnpj"], v["nome"], v["email"]))
     _preencher_empresa(uid, v["cnpj"])
     return {"id": uid, "usuario": v["email"], **v, "admin": dados.admin}
 
@@ -1132,6 +1155,446 @@ def remover_usuario(uid: int, adm: Admin):
     if not n:
         raise HTTPException(404, "Usuário não encontrado")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- venda do Spy: cadastro, assinatura, equipe e cobranças
+
+_CADASTROS: dict = {}   # ip -> horários dos últimos cadastros (freio contra robôs)
+
+
+def _freio_cadastro(ip: str):
+    agora = time.time()
+    lista = [t for t in _CADASTROS.get(ip, []) if agora - t < 3600]
+    if len(lista) >= 5:
+        raise HTTPException(429, "Muitos cadastros feitos daqui. Tente de novo mais tarde.")
+    lista.append(agora)
+    _CADASTROS[ip] = lista
+
+
+class CadastroEmpresa(BaseModel):
+    nome: str = Field(min_length=3, max_length=120)
+    email: str
+    cpf: str
+    cnpj: str
+    telefone: str = ""
+    senha: str = Field(min_length=8)
+    aceite: bool = False
+
+
+def _completar_assinante(cnpj: str, uid: int | None):
+    """Busca a razão social na Receita em segundo plano."""
+    def tarefa():
+        try:
+            achado = cadastro.consultar_cnpj(cnpj)
+        except Exception as e:
+            log.info("CNPJ %s não consultado: %s", cnpj, e)
+            return
+        if achado.get("razao_social"):
+            with banco().escrita() as con:
+                con.execute("UPDATE assinantes SET razao_social=coalesce(razao_social, ?) WHERE cnpj=?", (achado["razao_social"], cnpj))
+    threading.Thread(target=tarefa, daemon=True).start()
+    if uid:
+        _preencher_empresa(uid, cnpj)
+
+
+def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str = "teste",
+                   dias_teste: int | None = None, trocar_senha: bool = False) -> int:
+    aj = assinaturas.ajustes(banco())
+    with banco().conexao() as con:
+        if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (v["cnpj"],)).fetchone():
+            raise HTTPException(409, "Essa empresa já tem conta no Spy. Peça acesso a quem cuida da conta dela.")
+    teste = assinaturas.teste_ate(_hoje(), aj["dias_teste"] if dias_teste is None else dias_teste)
+    with banco().escrita() as con:
+        uid = con.execute(
+            "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, whatsapp, gestor, ativo, trocar_senha) "
+            "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, ?)",
+            (v["email"], auth.hash_senha(senha), v["nome"], v["email"], v["cpf"], v["cnpj"], telefone or None, int(trocar_senha))).lastrowid
+        con.execute("INSERT INTO assinantes (cnpj, email, telefone, responsavel, status, teste_ate, origem) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (v["cnpj"], v["email"], telefone or None, v["nome"], status, teste if status == "teste" else None, origem))
+        assinaturas.evento(con, v["cnpj"], "cadastro", ("Cadastro pelo site" if origem == "site" else "Cadastrada pelo administrador")
+                           + (f"; teste grátis até {teste[8:10]}/{teste[5:7]}/{teste[:4]}" if status == "teste" else f"; situação {status}"))
+    _completar_assinante(v["cnpj"], uid)
+    return uid
+
+
+def _telefone(t: str) -> str:
+    d = re.sub(r"\D", "", t or "")
+    if d and not 10 <= len(d) <= 13:
+        raise HTTPException(422, "Telefone inválido. Use DDD + número.")
+    return d
+
+
+@app.get("/publico/plano", tags=["venda"])
+def plano_publico():
+    """Preço e dias de teste (para a página de entrada)."""
+    aj = assinaturas.ajustes(banco())
+    return {"valor": aj["valor"], "dias_teste": aj["dias_teste"], "max_usuarios": aj["max_usuarios"],
+            "cadastro_aberto": True}
+
+
+@app.post("/cadastro/empresa", tags=["venda"], status_code=201)
+def cadastrar_empresa(dados: CadastroEmpresa, request: Request):
+    """Cadastro pelo site: cria a empresa com teste grátis e já entra."""
+    if not dados.aceite:
+        raise HTTPException(422, "Para criar a conta, aceite os termos de uso e a política de privacidade.")
+    cliente = getattr(request, "client", None)
+    _freio_cadastro(getattr(cliente, "host", "") or "?")
+    v = _validar_pessoa(dados)
+    tel = _telefone(dados.telefone)
+    uid = _criar_empresa(v, dados.senha, tel, "site")
+    token = auth.criar_token(uid, False, estado["segredo"], 24 * 30)
+    return {"token": token, "usuario": v["nome"], "admin": False, "expira_em_horas": 24 * 30}
+
+
+def _gestor(u: dict) -> str:
+    """CNPJ da empresa de quem cuida da conta (o administrador do Spy também pode)."""
+    if not u.get("cnpj"):
+        raise HTTPException(400, "Seu cadastro não tem CNPJ de empresa")
+    if not (u.get("gestor") or u.get("adm")):
+        raise HTTPException(403, "Só quem cuida da conta da empresa pode fazer isso")
+    return u["cnpj"]
+
+
+@app.get("/assinatura", tags=["venda"])
+def minha_assinatura(u: Usuario):
+    if not u.get("cnpj"):
+        return {"situacao": assinaturas.situacao(None, _hoje()), "empresa": None, "pagamentos": [], "gestor": bool(u.get("gestor"))}
+    r = assinaturas.resumo(banco(), u["cnpj"], _hoje())
+    r["gestor"] = bool(u.get("gestor") or u.get("adm"))
+    if r["empresa"]:
+        r["empresa"] = {k: r["empresa"].get(k) for k in ("cnpj", "razao_social", "email", "telefone", "status", "teste_ate", "pago_ate")}
+    return r
+
+
+@app.post("/assinatura/assinar", tags=["venda"])
+def assinar(u: Usuario):
+    """Liga a cobrança mensal (Pix, boleto ou cartão) e devolve o link para pagar."""
+    cnpj = _gestor(u)
+    try:
+        return assinaturas.assinar(banco(), cnpj, _hoje())
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/assinatura/cancelar", tags=["venda"])
+def cancelar_assinatura(u: Usuario):
+    cnpj = _gestor(u)
+    try:
+        assinaturas.cancelar(banco(), cnpj)
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+    return assinaturas.resumo(banco(), cnpj, _hoje())
+
+
+@app.post("/assinatura/atualizar", tags=["venda"])
+def atualizar_pagamentos(u: Usuario):
+    """Confere no Asaas se o pagamento já caiu (sem esperar o aviso automático)."""
+    cnpj = _gestor(u)
+    try:
+        assinaturas.sincronizar(banco(), cnpj, _hoje())
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+    return assinaturas.resumo(banco(), cnpj, _hoje())
+
+
+# equipe: quem cuida da conta cria os acessos da própria empresa
+
+class NovoMembro(BaseModel):
+    nome: str = Field(min_length=3, max_length=120)
+    email: str
+    cpf: str
+    senha: str = Field(min_length=8)
+    cargo: str | None = None
+
+
+@app.get("/equipe", tags=["venda"])
+def minha_equipe(u: Usuario):
+    cnpj = _gestor(u)
+    aj = assinaturas.ajustes(banco())
+    with banco().conexao() as con:
+        gente = [dict(r) for r in con.execute(
+            "SELECT id, nome, email, cargo, gestor, ativo, ultimo_acesso FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id",
+            (cnpj,))]
+    return {"usuarios": gente, "max_usuarios": int(aj["max_usuarios"])}
+
+
+@app.post("/equipe", tags=["venda"], status_code=201)
+def novo_membro(dados: NovoMembro, u: Usuario):
+    cnpj = _gestor(u)
+    aj = assinaturas.ajustes(banco())
+    with banco().conexao() as con:
+        n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0", (cnpj,)).fetchone()[0]
+    if aj["max_usuarios"] and n >= int(aj["max_usuarios"]):
+        raise HTTPException(422, f"O plano permite até {int(aj['max_usuarios'])} usuários por empresa.")
+    v = _validar_pessoa(DadosPessoa(nome=dados.nome, email=dados.email, cpf=dados.cpf, cnpj=cnpj))
+    with banco().escrita() as con:
+        uid = con.execute(
+            "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, cargo, ativo, trocar_senha, gestor) "
+            "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, 0)",
+            (v["email"], auth.hash_senha(dados.senha), v["nome"], v["email"], v["cpf"], cnpj,
+             (dados.cargo or "").strip()[:80] or None)).lastrowid
+        assinaturas.evento(con, cnpj, "equipe", f"Acesso criado para {v['nome']}")
+    return {"id": uid}
+
+
+def _membro(uid: int, cnpj: str, eu_id: int):
+    if uid == eu_id:
+        raise HTTPException(400, "Você não pode mudar o seu próprio acesso por aqui")
+    with banco().conexao() as con:
+        r = con.execute("SELECT id, nome FROM usuarios WHERE id=? AND cnpj=? AND admin=0", (uid, cnpj)).fetchone()
+    if not r:
+        raise HTTPException(404, "Pessoa não encontrada na sua empresa")
+    return r
+
+
+@app.put("/equipe/{uid}/situacao", tags=["venda"])
+def situacao_membro(uid: int, dados: Situacao, u: Usuario):
+    cnpj = _gestor(u)
+    _membro(uid, cnpj, u["uid"])
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET ativo=? WHERE id=?", (int(dados.ativo), uid))
+    return {"ok": True}
+
+
+@app.put("/equipe/{uid}/senha", tags=["venda"])
+def senha_membro(uid: int, dados: NovaSenha, u: Usuario):
+    cnpj = _gestor(u)
+    _membro(uid, cnpj, u["uid"])
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET senha_hash=?, trocar_senha=1 WHERE id=?", (auth.hash_senha(dados.nova_senha), uid))
+    return {"ok": True}
+
+
+@app.delete("/equipe/{uid}", tags=["venda"])
+def remover_membro(uid: int, u: Usuario):
+    cnpj = _gestor(u)
+    r = _membro(uid, cnpj, u["uid"])
+    with banco().escrita() as con:
+        con.execute("DELETE FROM usuarios WHERE id=?", (uid,))
+        assinaturas.evento(con, cnpj, "equipe", f"Acesso removido: {r['nome']}")
+    return {"ok": True}
+
+
+# aviso automático do Asaas (Asaas › Integrações › Webhooks, com o token de autenticação mostrado no Spy)
+
+@app.post("/asaas/webhook", tags=["venda"], include_in_schema=False)
+def aviso_asaas(dados: dict, asaas_access_token: Annotated[str | None, Header()] = None):
+    certo = assinaturas.ajustes(banco()).get("webhook_token") or ""
+    if not certo or not secrets.compare_digest(str(asaas_access_token or ""), certo):
+        raise HTTPException(401, "Token do aviso inválido")
+    try:
+        return assinaturas.webhook(banco(), dados, _hoje())
+    except Exception:
+        log.exception("Aviso do Asaas falhou")
+        raise HTTPException(500, "Falha ao processar o aviso")
+
+
+# painel de vendas do dono do Spy
+
+@app.get("/admin/vendas", tags=["venda"])
+def painel_vendas(adm: Admin):
+    p = assinaturas.painel(banco(), _hoje())
+    aj = assinaturas.ajustes(banco())
+    p["ajustes"] = {k: aj[k] for k in assinaturas.PADRAO}
+    p["webhook_url"] = (config.SITE_URL or "https://spylicita.com.br") + "/asaas/webhook"
+    p["webhook_token"] = aj.get("webhook_token")
+    p["asaas_ligado"] = assinaturas.configurado()
+    p["nota_pronta"] = assinaturas.nota_configurada(aj)
+    return p
+
+
+@app.put("/admin/vendas/ajustes", tags=["venda"])
+def ajustes_vendas(dados: dict, adm: Admin):
+    try:
+        return assinaturas.salvar_ajustes(banco(), dados)
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/admin/vendas/testar", tags=["venda"])
+def testar_asaas(adm: Admin):
+    """Confere se a chave do Asaas funciona (lê o saldo da conta)."""
+    try:
+        r = assinaturas.chamar(assinaturas.ajustes(banco()), "GET", "/finance/balance")
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True, "saldo": r.get("balance")}
+
+
+class NovaEmpresa(BaseModel):
+    nome: str = Field(min_length=3, max_length=120, description="responsável")
+    email: str
+    cpf: str
+    cnpj: str
+    telefone: str = ""
+    senha: str = Field(min_length=8, description="senha provisória (a pessoa troca no 1º acesso)")
+    status: str = "teste"          # teste, cortesia
+    dias_teste: int | None = None
+
+
+@app.post("/admin/vendas/empresas", tags=["venda"], status_code=201)
+def cadastrar_empresa_admin(dados: NovaEmpresa, adm: Admin):
+    if dados.status not in ("teste", "cortesia"):
+        raise HTTPException(422, "Situação inicial deve ser teste ou cortesia")
+    v = _validar_pessoa(dados)
+    uid = _criar_empresa(v, dados.senha, _telefone(dados.telefone), "admin", dados.status, dados.dias_teste, trocar_senha=True)
+    return {"id": uid, "cnpj": v["cnpj"]}
+
+
+def _cnpj_cliente(cnpj: str) -> str:
+    c = re.sub(r"\D", "", cnpj or "")
+    with banco().conexao() as con:
+        if not con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (c,)).fetchone():
+            raise HTTPException(404, "Empresa não encontrada")
+    return c
+
+
+@app.get("/admin/vendas/empresas/{cnpj}", tags=["venda"])
+def detalhe_cliente(cnpj: str, adm: Admin):
+    return assinaturas.detalhe(banco(), _cnpj_cliente(cnpj), _hoje())
+
+
+class EdicaoCliente(BaseModel):
+    razao_social: str | None = None
+    email: str | None = None
+    telefone: str | None = None
+    status: str | None = None          # teste, ativa, cortesia, bloqueada, cancelada
+    teste_ate: str | None = None
+    pago_ate: str | None = None
+    valor: float | None = None         # 0 = preço do plano
+    observacoes: str | None = None
+
+
+@app.put("/admin/vendas/empresas/{cnpj}", tags=["venda"])
+def editar_cliente(cnpj: str, dados: EdicaoCliente, adm: Admin):
+    c = _cnpj_cliente(cnpj)
+    campos, valores, log_txt = [], [], []
+    if dados.status is not None:
+        if dados.status not in ("teste", "ativa", "cortesia", "bloqueada", "cancelada"):
+            raise HTTPException(422, "Situação inválida")
+        campos.append("status=?"); valores.append(dados.status); log_txt.append(f"situação: {dados.status}")
+    for k in ("teste_ate", "pago_ate"):
+        v = getattr(dados, k)
+        if v is not None:
+            if v and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                raise HTTPException(422, "Use datas no formato AAAA-MM-DD")
+            campos.append(f"{k}=?"); valores.append(v or None); log_txt.append(f"{k.replace('_', ' ')}: {v or 'vazio'}")
+    if dados.valor is not None:
+        if dados.valor < 0:
+            raise HTTPException(422, "Valor inválido")
+        campos.append("valor=?"); valores.append(dados.valor or None); log_txt.append(f"preço próprio: {dados.valor or 'do plano'}")
+    if dados.email is not None:
+        e = cadastro.email(dados.email) if dados.email.strip() else None
+        campos.append("email=?"); valores.append(e)
+    for k in ("razao_social", "observacoes"):
+        v = getattr(dados, k)
+        if v is not None:
+            campos.append(f"{k}=?"); valores.append(v.strip()[:2000] or None)
+    if dados.telefone is not None:
+        campos.append("telefone=?"); valores.append(_telefone(dados.telefone) or None)
+    if campos:
+        with banco().escrita() as con:
+            con.execute(f"UPDATE assinantes SET {', '.join(campos)}, atualizado_em=datetime('now') WHERE cnpj=?", [*valores, c])
+            if log_txt:
+                assinaturas.evento(con, c, "ajuste", "Alterado pelo administrador: " + "; ".join(log_txt))
+    return assinaturas.detalhe(banco(), c, _hoje())
+
+
+class Avulsa(BaseModel):
+    valor: float
+    vencimento: str
+    descricao: str = ""
+
+
+@app.post("/admin/vendas/empresas/{cnpj}/cobranca", tags=["venda"])
+def cobranca_avulsa(cnpj: str, dados: Avulsa, adm: Admin):
+    c = _cnpj_cliente(cnpj)
+    try:
+        venc = date.fromisoformat(dados.vencimento)
+    except ValueError:
+        raise HTTPException(422, "Vencimento inválido")
+    try:
+        return assinaturas.cobranca_avulsa(banco(), c, dados.valor, venc, dados.descricao)
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/admin/vendas/empresas/{cnpj}/assinar", tags=["venda"])
+def assinar_pelo_admin(cnpj: str, adm: Admin):
+    """Liga a cobrança mensal da empresa e devolve o link para mandar ao cliente."""
+    try:
+        return assinaturas.assinar(banco(), _cnpj_cliente(cnpj), _hoje())
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/admin/vendas/empresas/{cnpj}/cancelar", tags=["venda"])
+def cancelar_pelo_admin(cnpj: str, adm: Admin):
+    c = _cnpj_cliente(cnpj)
+    try:
+        assinaturas.cancelar(banco(), c)
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+    return assinaturas.detalhe(banco(), c, _hoje())
+
+
+@app.post("/admin/vendas/empresas/{cnpj}/sincronizar", tags=["venda"])
+def sincronizar_cliente(cnpj: str, adm: Admin):
+    c = _cnpj_cliente(cnpj)
+    try:
+        assinaturas.sincronizar(banco(), c, _hoje())
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(502, str(e))
+    return assinaturas.detalhe(banco(), c, _hoje())
+
+
+class PagamentoManual(BaseModel):
+    valor: float
+    meses: int = 1
+    descricao: str = ""
+
+
+@app.post("/admin/vendas/empresas/{cnpj}/pagamento-manual", tags=["venda"])
+def pagamento_manual(cnpj: str, dados: PagamentoManual, adm: Admin):
+    """Pagamento recebido por fora do Asaas (Pix direto, dinheiro): libera os meses pagos."""
+    c = _cnpj_cliente(cnpj)
+    if dados.valor < 0 or not 1 <= dados.meses <= 24:
+        raise HTTPException(422, "Valor ou quantidade de meses inválidos")
+    hoje = _hoje()
+    with banco().escrita() as con:
+        for _ in range(dados.meses):
+            ate = assinaturas.aplicar_pagamento(con, c, None, hoje)
+        con.execute("INSERT INTO pagamentos (id, cnpj, valor, vencimento, pago_em, status, forma, descricao) "
+                    "VALUES (?, ?, ?, ?, ?, 'RECEIVED_IN_CASH', 'MANUAL', ?)",
+                    (f"manual-{secrets.token_hex(6)}", c, dados.valor, hoje.isoformat(), hoje.isoformat(),
+                     dados.descricao or f"{dados.meses} mês(es) pago(s) por fora"))
+        assinaturas.evento(con, c, "pago", f"Pagamento de R$ {dados.valor:.2f} registrado à mão; acesso até {ate.strftime('%d/%m/%Y')}")
+    return assinaturas.detalhe(banco(), c, hoje)
+
+
+@app.post("/admin/vendas/pagamentos/{pid}/nota", tags=["venda"])
+def emitir_nota(pid: str, adm: Admin):
+    try:
+        return assinaturas.emitir_nota(banco(), pid)
+    except assinaturas.ErroCobranca as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/admin/vendas/exportar", tags=["venda"])
+def exportar_clientes(adm: Admin):
+    p = assinaturas.painel(banco(), _hoje())
+    linhas = [{"cnpj": cadastro.fmt_cnpj(e["cnpj"]), "empresa": e.get("razao_social") or "", "responsavel": e.get("dono_nome") or e.get("responsavel") or "",
+               "email": e.get("email") or "", "telefone": e.get("telefone") or "", "situacao": e["situacao"]["rotulo"],
+               "teste_ate": e.get("teste_ate") or "", "pago_ate": e.get("pago_ate") or "", "valor": e["valor_efetivo"],
+               "usuarios": e["usuarios"], "cadastro": (e.get("criado_em") or "")[:10]} for e in p["empresas"]]
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["CNPJ", "Empresa", "Responsável", "E-mail", "Telefone", "Situação", "Teste até", "Pago até", "Valor mensal",
+                "Usuários", "Cadastro"])
+    for x in linhas:
+        w.writerow([*list(x.values())[:8], f"{x['valor']:.2f}".replace(".", ","), x["usuarios"], x["cadastro"]])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="clientes-spy.csv"'})
 
 
 # ---------------------------------------------------------------- minha conta
@@ -2632,6 +3095,16 @@ def site():
 
 
 ESTATICOS = os.path.join(os.path.dirname(__file__), "static")
+
+
+@app.get("/termos", include_in_schema=False)
+def termos_de_uso():
+    return FileResponse(os.path.join(ESTATICOS, "termos.html"), media_type="text/html")
+
+
+@app.get("/privacidade", include_in_schema=False)
+def politica_de_privacidade():
+    return FileResponse(os.path.join(ESTATICOS, "privacidade.html"), media_type="text/html")
 
 
 @app.get("/manifest.webmanifest", include_in_schema=False)

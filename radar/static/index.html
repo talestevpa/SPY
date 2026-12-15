@@ -423,6 +423,7 @@ textarea.ctl{width:100%;font:inherit;resize:vertical}
 .badge.vermelho{background:var(--red);color:#fff}
 .aviso-topo{background:var(--amber-soft);color:var(--ink);padding:10px 20px;text-align:center;font-size:.9rem;border-bottom:1px solid var(--line)}
 .aviso-topo a{color:var(--primary);font-weight:700;margin-left:6px}
+.aviso-topo.forte{background:var(--red-soft)}
 .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}
 .kpi{padding:12px 14px;text-align:left;font:inherit;color:inherit;display:flex;flex-direction:column;gap:2px;min-width:0}
 button.kpi{cursor:pointer}
@@ -695,6 +696,52 @@ html[data-tema="escuro"] .tag{background:rgba(255,255,255,.08)}
 .modi small{display:block;color:var(--muted);font-size:.8rem}
 pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-wrap;font:500 .9rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;margin:12px 0}
 @media (max-width:900px){.kpis.k4{grid-template-columns:repeat(2,1fr)}.urow2{flex-wrap:wrap}.urow2 .ua{width:100%;align-items:flex-start}.urow2 .acts{justify-content:flex-start}}
+.ass-card{padding:22px;margin-bottom:16px}
+.ass-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.ass-top small{display:block;color:var(--muted);font-size:.8rem;text-transform:uppercase;letter-spacing:.06em}
+.ass-top b{font-size:1.6rem;letter-spacing:-.02em}
+.ass-msg{margin:12px 0 0;font-size:.96rem}
+.ass-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.ass-acts a.btn-primary,.ass-acts button.btn-primary{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;white-space:normal;text-align:center;max-width:100%}
+.pag-r .tag{white-space:nowrap}
+.pag-l{padding:0;margin-bottom:16px}
+.pag-l h3,.eq h3{margin:0;padding:14px 18px;font-size:1rem;border-bottom:1px solid var(--line)}
+.pag-r{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.pag-r:last-child{border-bottom:0}
+.pag-r>div{flex:1;min-width:150px}
+.pag-r b{display:block}.pag-r small{color:var(--muted);font-size:.82rem}
+.pag-r .acts{display:flex;gap:6px;flex-wrap:wrap}
+.eq{padding:0;margin-bottom:16px}
+.eq-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:16px 18px;border-top:1px solid var(--line)}
+.eq-form .full{grid-column:1/-1}
+.eq-form label{display:block;font-size:.82rem;font-weight:600;margin-bottom:4px}
+@media (max-width:640px){.eq-form{grid-template-columns:1fr}}
+.ven-row{cursor:pointer}
+.ven-row .v{text-align:right}
+.ven-row .v b{display:block}
+.vc-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0 14px}
+.vc-grade div{background:var(--bg);border-radius:10px;padding:10px 12px}
+.vc-grade small{display:block;color:var(--muted);font-size:.76rem}
+.vc-grade b{font-size:.95rem}
+.vc-acts{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}
+.vc-sec{margin:16px 0 6px;font-size:.92rem}
+.vc-ev{font-size:.84rem;color:var(--muted);padding:6px 0;border-bottom:1px solid var(--line)}
+.vc-ev b{color:var(--ink);font-weight:600}
+.vc-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:var(--bg);border-radius:12px;padding:14px;margin:6px 0 14px}
+.vc-form label{display:block;font-size:.8rem;font-weight:600;margin-bottom:3px}
+.vc-form .full{grid-column:1/-1}
+.vc-form .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:640px){.vc-form{grid-template-columns:1fr}}
+.cfg-l{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cfg-l label{display:block;font-size:.82rem;font-weight:600;margin-bottom:3px}
+.cfg-l .full{grid-column:1/-1}
+@media (max-width:640px){.cfg-l{grid-template-columns:1fr}}
+.passo{font-size:.86rem;line-height:1.5;margin:8px 0;padding-left:18px}
+.copiar{display:flex;gap:6px}.copiar input{font-family:ui-monospace,monospace;font-size:.8rem!important}
+.ven-aviso{padding:14px 18px;margin-bottom:12px;border-left:4px solid var(--amber)}
+#tbloq>.panel{width:min(520px,100%);padding:26px;max-height:92vh;overflow:auto}
+#tbloq .ass-card{padding:4px 0 0;box-shadow:none;border:0;background:transparent;margin-bottom:12px}
+#tbloq .pag-l{border:1px solid var(--line);box-shadow:none}
 .senha-tela{position:fixed;inset:0;z-index:120;background:var(--bg);display:grid;place-items:center;padding:20px}
 .senha-tela form{width:min(400px,100%);padding:28px}
 .senha-tela h2{font-family:var(--serif);font-weight:500;font-size:1.7rem;margin:0 0 6px;letter-spacing:-.02em}
@@ -1095,6 +1142,17 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .e-cartao .btn-primary{width:100%;margin-top:18px;padding:13px;font-size:1rem;border-radius:12px}
 .e-cartao .err{margin:10px 0 0}
 .e-cartao .l-app{margin-top:20px;box-shadow:none;border:1px solid var(--line);background:var(--surface2)}
+.e-preco{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 24px;padding:14px 16px;border-radius:16px;background:rgba(95,212,189,.08);border:1px solid rgba(95,212,189,.25);max-width:620px}
+.e-preco b{color:#fff;font-size:1.35rem;letter-spacing:-.02em}
+.e-preco span{color:#b4c5d6;font-size:.9rem;flex:1;min-width:160px}
+.e-teste{border:0;border-radius:999px;padding:10px 18px;font:inherit;font-weight:700;background:#5fd4bd;color:#06211c;cursor:pointer}
+.l-troca{margin:14px 0 0;text-align:center;font-size:.9rem;color:var(--muted)}
+.l-troca .link{font-weight:700;color:var(--primary)}
+.c-2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.c-aceite{align-items:flex-start!important;line-height:1.4}
+.c-aceite input{margin-top:3px!important}
+.c-aceite a,.e-rodape a{color:inherit;text-decoration:underline}
+@media (max-width:520px){.c-2{grid-template-columns:1fr}}
 .e-rodape{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px clamp(18px,4vw,56px) 22px;color:#7f97ae;font-size:.8rem;border-top:1px solid rgba(255,255,255,.06)}
 @media (max-width:900px){
   .e-meio{grid-template-columns:1fr;padding-top:0}
@@ -1168,6 +1226,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
       <div class="kicker">Inteligência em licitações públicas</div>
       <h2>Cada licitação do Brasil,<br><span>conectada a você.</span></h2>
       <p>O Spy encontra as oportunidades, organiza os contratos e cuida das certidões da sua empresa, num lugar só.</p>
+      <div class="e-preco" id="e-preco" hidden><b id="e-preco-v"></b><span id="e-preco-t"></span><button type="button" class="e-teste" data-cadastro="1">Testar grátis</button></div>
       <div class="e-recursos">
         <div><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><b>Busca nacional</b><small>PNCP, Compras.gov.br, diários oficiais e Petrobras</small></div>
         <div><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></svg><b>Gestão de contratos</b><small>Vigência, aditivos, planilha e financeiro</small></div>
@@ -1185,6 +1244,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
       <label class="lembrar"><input type="checkbox" id="lrem" checked> Lembrar meu login neste aparelho</label>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn-primary" type="submit">Entrar</button>
+      <p class="l-troca">Ainda não tem conta? <button type="button" class="link" data-cadastro="1" id="l-criar">Testar grátis por 7 dias</button></p>
       <div class="l-app" id="lapp" hidden>
         <div class="l-app-h"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2M12 7v6M9.5 10.5 12 13l2.5-2.5"/></svg>
           <div><b>Spy no seu celular</b><small>Ícone na tela inicial, abre em tela cheia. Android e iPhone.</small></div></div>
@@ -1196,9 +1256,23 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
         </div>
       </div>
     </form>
+      <form id="cadform" novalidate hidden>
+        <h1>Teste o Spy de graça</h1>
+        <p class="s" id="cad-c-sub">Sem cartão. Depois do teste, assine com Pix, boleto ou cartão.</p>
+        <label for="cad-c-nome">Seu nome completo</label><input id="cad-c-nome" autocomplete="name" required>
+        <label for="cad-c-email">E-mail (vai ser o seu login)</label><input id="cad-c-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" required>
+        <label for="cad-c-tel">WhatsApp</label><input id="cad-c-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="(88) 99999-0000">
+        <div class="c-2"><div><label for="cad-c-cpf">Seu CPF</label><input id="cad-c-cpf" inputmode="numeric" placeholder="000.000.000-00" required></div>
+          <div><label for="cad-c-cnpj">CNPJ da empresa</label><input id="cad-c-cnpj" inputmode="numeric" placeholder="00.000.000/0000-00" required></div></div>
+        <label for="cad-c-senha">Crie uma senha (mínimo 8 caracteres)</label><input id="cad-c-senha" type="password" autocomplete="new-password" minlength="8" required>
+        <label class="lembrar c-aceite"><input type="checkbox" id="cad-c-aceite"> <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</span></label>
+        <p class="err" id="cad-cerr" role="alert"></p>
+        <button class="btn-primary" type="submit">Começar meu teste grátis</button>
+        <p class="l-troca">Já tem conta? <button type="button" class="link" id="cad-c-entrar">Entrar</button></p>
+      </form>
     </section>
   </main>
-  <footer class="e-rodape"><span>© 2026 Spy · spylicita.com.br</span><span>Dados oficiais de contratações públicas · atualizados a cada 3 horas</span></footer>
+  <footer class="e-rodape"><span>© 2026 Spy · spylicita.com.br · <a href="/termos" target="_blank" rel="noopener">Termos de uso</a> · <a href="/privacidade" target="_blank" rel="noopener">Privacidade</a></span><span>Dados oficiais de contratações públicas · atualizados a cada 3 horas</span></footer>
 </div>
 
 <!-- ================= APP ================= -->
@@ -1227,6 +1301,8 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
           <button type="button" id="t-con" data-v="con"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M17 11h5M19.5 8.5v5"/></svg>Contatos <span class="badge" id="ncon" hidden>0</span></button>
           <button type="button" id="t-doc" data-v="doc"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13l2 2 4-4"/></svg>Documentação <span class="badge" id="ndoc" hidden>0</span></button>
           <button type="button" id="t-cta" data-v="cta"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Minha conta e app</button>
+          <button type="button" id="t-ass" data-v="ass" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>Assinatura e equipe</button>
+          <button type="button" id="t-ven" data-v="ven" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>Vendas</button>
           <button type="button" id="t-adm" data-v="adm" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Administração</button>
         </div>
       </div>
@@ -1242,6 +1318,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
     </div>
   </div>
 </header>
+<div class="aviso-topo" id="aass" hidden><span id="aass-t"></span> <a href="#" data-v="ass">Ver assinatura</a></div>
 <div class="aviso-topo" id="acad" hidden>Complete seu cadastro: <b>nome, e-mail, CPF e CNPJ da empresa</b>. O e-mail passa a ser o seu login. <a href="#" data-v="cta">Completar agora</a></div>
 
 <!-- ---------- INÍCIO ---------- -->
@@ -1662,6 +1739,30 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <div class="cards" id="clog" style="margin-bottom:24px"></div>
 </div>
 
+<!-- ---------- ASSINATURA E EQUIPE (cliente) ---------- -->
+<div id="v-ass" class="single" hidden>
+  <h2 class="section-h">Assinatura e equipe</h2>
+  <p class="section-p">O plano do Spy da sua empresa, os pagamentos, as notas fiscais e quem da equipe tem acesso.</p>
+  <div id="ass-corpo"><div class="carregando"><span class="spin"></span> Carregando…</div></div>
+  <div id="eq-corpo"></div>
+</div>
+
+<!-- ---------- VENDAS (dono do Spy) ---------- -->
+<div id="v-ven" class="single largo" hidden>
+  <div class="vh"><div><h2 class="section-h">Vendas</h2>
+  <p class="section-p">Empresas clientes, assinaturas, cobranças e notas fiscais do Spy.</p></div>
+  <div class="acts"><button class="btn" type="button" id="ven-csv">Excel</button><button class="btn-primary" type="button" id="ven-nova">+ Nova empresa</button></div></div>
+  <div class="kpis" id="ven-kpis"></div>
+  <div id="ven-aviso"></div>
+  <div class="panel ctr-filtro">
+    <div class="pills" id="ven-fil" role="group" aria-label="Filtrar empresas"></div>
+    <input class="ctl" id="ven-q" type="search" placeholder="Buscar por empresa, CNPJ ou e-mail" aria-label="Buscar empresas">
+  </div>
+  <div class="panel ulista" id="ven-list"></div>
+  <h3 class="section-h" style="font-size:1.05rem;margin-top:26px">Configuração da venda</h3>
+  <div class="adm-grid" id="ven-cfg"></div>
+</div>
+
 <div class="toast" id="wamsg" role="status"></div>
 </div>
 
@@ -1703,6 +1804,7 @@ function api(method,path,body){
   if(body!==undefined){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
   return fetch(path,o).then(function(r){
     if(r.status===401&&path!=="/auth/login"){sair();throw new Error("Sua sessão expirou. Entre de novo.")}
+    if(r.status===402)return r.json().catch(function(){return{}}).then(function(j){var m=(j&&j.detail)||"A assinatura do Spy da sua empresa está vencida.";mostrarBloqueio(m);throw new Error(m)});
     return r.json().catch(function(){return{}}).then(function(j){
       if(!r.ok){var d=j&&j.detail;throw new Error(typeof d==="string"?d:(Array.isArray(d)&&d[0]&&d[0].msg)||"Erro "+r.status)}
       return j})})}
@@ -1711,7 +1813,7 @@ function erro(e){$("gerr").textContent=e.message||String(e)}
 
 /* ---------- login ---------- */
 function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus();entrarComSenhaGuardada()}
-function sair(){token=null;try{localStorage.removeItem(KT);sessionStorage.removeItem(KT);sessionStorage.setItem("spy_saiu","1")}catch(e){}if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess().catch(function(){});mostrarLogin()}
+function sair(){token=null;var tb=$("tbloq");if(tb)tb.remove();try{localStorage.removeItem(KT);sessionStorage.removeItem(KT);sessionStorage.setItem("spy_saiu","1")}catch(e){}if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess().catch(function(){});mostrarLogin()}
 /* Chrome/Android: preenche e entra sozinho com a senha guardada (não depois de tocar em Sair) */
 function entrarComSenhaGuardada(){
   try{if(sessionStorage.getItem("spy_saiu")||!window.PasswordCredential||!navigator.credentials)return}catch(e){return}
@@ -1730,12 +1832,37 @@ $("lform").addEventListener("submit",function(e){
   .catch(function(x){if(x.message==="codigo_2fa"){$("l2fa").hidden=false;$("lcod").focus();$("lerr").textContent=""}else $("lerr").textContent=x.message}).then(function(){b.disabled=false})});
 $("sair").onclick=sair;
 
+/* ---------- cadastro de empresa (teste grátis) ---------- */
+var PLANO=null;
+function brl(v){return(+v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"})}
+function carregarPlano(){api("GET","/publico/plano").then(function(p){PLANO=p;var d=p.dias_teste||0;
+  $("l-criar").textContent=d?"Testar grátis por "+d+" dias":"Criar conta";
+  $("cad-c-sub").textContent=(d?d+" dias grátis, sem cartão. ":"")+(p.valor?"Depois, "+brl(p.valor)+" por mês no Pix, boleto ou cartão. ":"")+"Cancele quando quiser.";
+  if(p.valor){$("e-preco").hidden=false;$("e-preco-v").textContent=brl(p.valor)+"/mês";$("e-preco-t").textContent=(d?d+" dias grátis · ":"")+"até "+p.max_usuarios+" usuários · cancele quando quiser"}}).catch(function(){})}
+function telaCadastro(on){$("lform").hidden=on;$("cadform").hidden=!on;if(on){$("cad-c-nome").focus();var c=document.querySelector(".e-cartao");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"})}else $("lu").focus()}
+document.addEventListener("click",function(e){if(e.target.closest("[data-cadastro]")){e.preventDefault();telaCadastro(true)}});
+$("cad-c-entrar").onclick=function(){telaCadastro(false)};
+$("cadform").addEventListener("submit",function(e){e.preventDefault();$("cad-cerr").textContent="";
+  if(!$("cad-c-aceite").checked){$("cad-cerr").textContent="Marque que aceita os termos de uso e a política de privacidade.";return}
+  if($("cad-c-senha").value.length<8){$("cad-cerr").textContent="A senha precisa ter pelo menos 8 caracteres.";return}
+  var b=this.querySelector("button[type=submit]");b.disabled=true;b.textContent="Criando sua conta…";
+  api("POST","/cadastro/empresa",{nome:$("cad-c-nome").value.trim(),email:$("cad-c-email").value.trim(),telefone:$("cad-c-tel").value.trim(),cpf:$("cad-c-cpf").value.trim(),
+    cnpj:$("cad-c-cnpj").value.trim(),senha:$("cad-c-senha").value,aceite:true})
+  .then(function(r){token=r.token;try{localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("cad-c-email").value.trim())}catch(x){}
+    try{sessionStorage.removeItem("spy_saiu")}catch(x){}$("cad-c-senha").value="";telaCadastro(false);iniciar();
+    setTimeout(function(){toast("Conta criada! Seu teste grátis começou. Bom proveito do Spy.",6000)},800)})
+  .catch(function(x){$("cad-cerr").textContent=x.message}).then(function(){b.disabled=false;b.textContent="Começar meu teste grátis"})});
+if(/(^|[#&])(cadastro|teste)/.test(location.hash||""))setTimeout(function(){if(!token)telaCadastro(true)},300);
+carregarPlano();
+
 function renovarSessao(){var fixo=false;try{fixo=localStorage.getItem(KT)===token}catch(e){}if(!fixo)return;
   api("POST","/auth/renovar").then(function(r){if(r&&r.token){token=r.token;try{localStorage.setItem(KT,token)}catch(e){}}}).catch(function(){})}
 function iniciar(){
   api("GET","/auth/eu").then(function(u){renovarSessao();
     me=u;aplicarModulos();avisoCadastro();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("bcoleta").hidden=!u.admin;$("t-adm").hidden=!u.admin;
+    $("t-ven").hidden=!u.admin;$("t-ass").hidden=!podeVer("ass");avisoAssinatura();
     $("login").hidden=true;$("app").hidden=false;if(window.radarCeu)radarCeu();
+    if(u.assinatura&&!u.assinatura.libera){mostrarBloqueio(u.assinatura.mensagem);return}
     carregarNotificacoes();
     if(pode("contatos"))carregarContatos();
     if(pode("licitacoes")){carregarOpcoes();carregarSalvos();buscar(true);migrarBuscasLocais().then(carregarBuscas)}
@@ -2013,7 +2140,7 @@ function migrarBuscasLocais(){var l=[];try{l=JSON.parse(localStorage.getItem(KF)
   return Promise.all(l.map(function(b){var f={_ui:b.v||{}};if(b.v&&b.v.q)f.q=b.v.q;return api("POST","/buscas",{nome:b.nome||"Busca",filtros:f,alerta:false})})).then(function(){try{localStorage.removeItem(KF)}catch(e){}})}
 
 /* ---------- interface ---------- */
-var VIEWS=["ini","res","sav","pre","pas","ctr","age","ale","con","doc","cta","adm"],MENU={pre:1,pas:1,ale:1,con:1,doc:1,cta:1,adm:1},HASH={inicio:"ini",busca:"res",carteira:"sav",funil:"sav",precos:"pre",passadas:"pas",contratos:"ctr",agenda:"age",alertas:"ale",contatos:"con",documentacao:"doc",certidoes:"doc",empresa:"doc",conta:"cta",admin:"adm"};
+var VIEWS=["ini","res","sav","pre","pas","ctr","age","ale","con","doc","cta","adm","ass","ven"],MENU={pre:1,pas:1,ale:1,con:1,doc:1,cta:1,adm:1,ass:1,ven:1},HASH={assinatura:"ass",vendas:"ven",inicio:"ini",busca:"res",carteira:"sav",funil:"sav",precos:"pre",passadas:"pas",contratos:"ctr",agenda:"age",alertas:"ale",contatos:"con",documentacao:"doc",certidoes:"doc",empresa:"doc",conta:"cta",admin:"adm"};
 function show(v){
   if(v==="emp"){DOCABA="emp";v="doc"}
   if(VIEWS.indexOf(v)<0)v="res";if(!podeVer(v))v=primeiraView();
@@ -2021,7 +2148,7 @@ function show(v){
   VIEWS.forEach(function(k){$("v-"+k).hidden=(k!==v);var t=$("t-"+k);if(t)t.setAttribute("aria-selected",k===v?"true":"false")});
   $("t-mais").setAttribute("aria-selected",MENU[v]?"true":"false");
   if(v==="ini")carregarPainel();if(v==="sav"){if(!ABRINDO)fecharPasta();carregarSalvos()}if(v==="age")carregarAgenda();if(v==="ale")carregarBuscas();if(v==="pre")iniciarPrecos();if(v==="pas")iniciarPassadas();if(v==="doc"){abaDoc(DOCABA||ABADOC);DOCABA=null}if(v==="ctr"){if(CTR.atual)voltarContratos();else carregarContratos()}if(v==="cta")carregarConta();if(v==="con")carregarContatos();
-  if(v==="adm"){carregarUsuarios();carregarColetas();carregarChaves()}
+  if(v==="adm"){carregarUsuarios();carregarColetas();carregarChaves()}if(v==="ass")carregarAssinatura();if(v==="ven")carregarVendas();
   var h=Object.keys(HASH).filter(function(k){return HASH[k]===v})[0];try{history.replaceState(null,"","#"+h)}catch(e){}
   window.scrollTo(0,0);if(v==="res"&&window.radarCeu)radarCeu()}
 function fechaMenu(){$("menu-mais").hidden=true;$("t-mais").setAttribute("aria-expanded","false")}
@@ -2103,9 +2230,9 @@ function carregarColetas(){
 var usuariosAdm=[],MODS=null,ufil="todos";
 function garantirModulos(){return MODS?Promise.resolve(MODS):api("GET","/modulos").then(function(l){MODS=l;return l})}
 function carregarChaves(){api("GET","/admin/chaves").then(function(k){$("k-ia-at").textContent=k.ANTHROPIC_API_KEY?"Ligada: "+k.ANTHROPIC_API_KEY:"Não configurada";$("k-cert-at").textContent=k.CERTIDOES_TOKEN?"Ligado: "+k.CERTIDOES_TOKEN:"Não configurado"}).catch(function(){})}
-document.addEventListener("click",function(e){var b=e.target.closest("button[data-kset],button[data-kdel]");if(!b)return;$("kerr").textContent="";
-  var nome,valor,inp;if(b.dataset.kset){var p=b.dataset.kset.split(":");nome=p[0];inp=$(p[1]);valor=inp.value.trim();if(!valor){$("kerr").textContent="Cole a chave antes de salvar.";return}}else{nome=b.dataset.kdel;valor=""}
-  api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves()}).catch(function(x){$("kerr").textContent=x.message})});
+document.addEventListener("click",function(e){var b=e.target.closest("button[data-kset],button[data-kdel]");if(!b)return;var pn=b.closest(".panel"),ke=(pn&&pn.querySelector(".err"))||$("kerr");ke.textContent="";
+  var nome,valor,inp;if(b.dataset.kset){var p=b.dataset.kset.split(":");nome=p[0];inp=$(p[1]);valor=inp.value.trim();if(!valor){ke.textContent="Cole a chave antes de salvar.";return}}else{nome=b.dataset.kdel;valor=""}
+  api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves();if(nome==="ASAAS_API_KEY")carregarVendas()}).catch(function(x){ke.textContent=x.message})});
 function quandoRel(v){if(!v)return"nunca entrou";var d=new Date(v.replace(" ","T")+"Z"),s=(Date.now()-d)/1000;if(s<120)return"agora há pouco";if(s<3600)return"há "+Math.round(s/60)+" min";if(s<86400)return"há "+Math.round(s/3600)+" h";if(s<86400*30)return"há "+Math.round(s/86400)+" dia"+(s>=172800?"s":"");return d.toLocaleDateString("pt-BR")}
 function carregarUsuarios(){
   return Promise.all([api("GET","/admin/usuarios"),garantirModulos()]).then(function(r){usuariosAdm=r[0];desenhaUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}
@@ -2532,11 +2659,13 @@ function mCpf(v){var d=soNum(v);return d.length===11?d.slice(0,3)+"."+d.slice(3,
 function mCnpj(v){var d=soNum(v);return d.length===14?d.slice(0,2)+"."+d.slice(2,5)+"."+d.slice(5,8)+"/"+d.slice(8,12)+"-"+d.slice(12):v}
 document.addEventListener("blur",function(e){var el=e.target;if(!el.classList)return;if(el.classList.contains("m-cpf"))el.value=mCpf(el.value);if(el.classList.contains("m-cnpj"))el.value=mCnpj(el.value)},true);
 function avisoCadastro(){$("acad").hidden=!me||!!me.cadastro_completo}
+function avisoAssinatura(){var a=me&&me.assinatura,on=!!(a&&a.libera&&["teste","atrasada","cancelada"].indexOf(a.status)>-1);
+  $("aass").hidden=!on;if(on)$("aass-t").textContent=a.mensagem;$("aass").classList.toggle("forte",!!(a&&(a.status==="atrasada"||(a.status==="teste"&&a.dias<=2))))}
 /* ---------- módulos liberados e troca de senha obrigatória ---------- */
 var VMOD={res:"licitacoes",sav:"licitacoes",pre:"licitacoes",pas:"licitacoes",ale:"licitacoes",ctr:"contratos",age:"agenda",con:"contatos"};
 var TODOS_MODS=["licitacoes","ia","contratos","agenda","certidoes","declaracoes","contatos"];
 function pode(m){return!me||!!me.admin||(me.modulos||[]).indexOf(m)>-1}
-function podeVer(v){return v==="adm"?!!(me&&me.admin):v==="doc"?pode("certidoes")||pode("declaracoes"):!VMOD[v]||pode(VMOD[v])}
+function podeVer(v){return v==="adm"||v==="ven"?!!(me&&me.admin):v==="ass"?!!(me&&!me.admin&&me.cnpj):v==="doc"?pode("certidoes")||pode("declaracoes"):!VMOD[v]||pode(VMOD[v])}
 function primeiraView(){return"ini"}
 function aplicarModulos(){TODOS_MODS.forEach(function(m){document.body.classList.toggle("sem-"+m,!pode(m))})}
 function iniciarPerfil(){return api("GET","/auth/eu").then(function(u){me=u;aplicarModulos();avisoCadastro();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("t-adm").hidden=!u.admin;$("bcoleta").hidden=!u.admin;return u})}
@@ -2678,7 +2807,7 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-irli
 
 /* ---------- busca rápida (Ctrl+K) ---------- */
 var CMD={itens:[],sel:0,n:0,t:null};
-var TELAS=[["ini","Início","Resumo do dia"],["res","Buscar licitações","Pesquisa em todo o Brasil"],["sav","Carteira","Licitações salvas, vencidas e documentos"],["pas","Licitações passadas","Encerradas, resultados e histórico"],["ctr","Contratos","Vigência, aditivos e financeiro"],["age","Agenda","Eventos e lembretes"],["ale","Alertas de licitações","Buscas salvas com aviso diário"],["con","Contatos","WhatsApp"],["doc","Documentação da empresa","Habilitação, certidões, CNPJs e declarações"],["cta","Minha conta e app","Seus dados, tema e senha"],["adm","Administração","Usuários e módulos"]];
+var TELAS=[["ini","Início","Resumo do dia"],["res","Buscar licitações","Pesquisa em todo o Brasil"],["sav","Carteira","Licitações salvas, vencidas e documentos"],["pas","Licitações passadas","Encerradas, resultados e histórico"],["ctr","Contratos","Vigência, aditivos e financeiro"],["age","Agenda","Eventos e lembretes"],["ale","Alertas de licitações","Buscas salvas com aviso diário"],["con","Contatos","WhatsApp"],["doc","Documentação da empresa","Habilitação, certidões, CNPJs e declarações"],["cta","Minha conta e app","Seus dados, tema e senha"],["adm","Administração","Usuários e módulos"],["ass","Assinatura e equipe","Plano, pagamentos, notas e usuários"],["ven","Vendas","Clientes, cobranças e notas fiscais"]];
 function abrirCmd(){if($("cmd"))return;var d=document.createElement("div");d.className="cmd-fundo";d.id="cmd";
   d.innerHTML="<div class=\"cmd panel\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Busca rápida\"><div class=\"cmd-in\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg><input id=\"cmd-q\" placeholder=\"Busque licitações, contratos ou vá para uma tela…\" autocomplete=\"off\" spellcheck=\"false\"><kbd>Esc</kbd></div><div class=\"cmd-l\" id=\"cmd-l\" role=\"listbox\"></div><div class=\"cmd-pe\"><span><kbd>↑</kbd><kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span></div></div>";
   document.body.appendChild(d);d.addEventListener("click",function(e){if(e.target===d)fecharCmd()});var q=$("cmd-q");q.focus();q.addEventListener("input",function(){montarCmd(q.value)});
@@ -3220,6 +3349,196 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-mov]
   if(b.dataset.mov!==undefined){abrirMovimentos(id);return}
   var on=b.getAttribute("aria-pressed")!=="true";b.disabled=true;
   atualizaSalvo(id,{acompanhar:on},true).then(function(){toast(on?"Acompanhamento ligado: o Spy avisa quando a licitação se mexer.":"Acompanhamento desligado.",3500)})});
+
+/* ---------- assinatura e equipe (cliente) ---------- */
+var ASS=null,EQ=null;
+var SIT_TAG={teste:"srp",ativa:"fin",atrasada:"est",cancelada:"est",cortesia:"",sem_conta:""};
+function tagSit(s){var c=SIT_TAG[s.status];return"<span class=\"tag "+(c==null?"alerta":c)+"\">"+esc(s.rotulo)+"</span>"}
+function linhaPag(p,admin){
+  var acts=[];
+  if(!p.pago&&p.link&&(p.status==="PENDING"||p.status==="OVERDUE"))acts.push("<a class=\"btn sm\" href=\""+esc(p.link)+"\" target=\"_blank\" rel=\"noopener\">"+(admin?"Link de pagamento":"Pagar")+"</a>");
+  if(p.nota_pdf)acts.push("<a class=\"btn sm\" href=\""+esc(p.nota_pdf)+"\" target=\"_blank\" rel=\"noopener\">Nota fiscal (PDF)</a>");
+  else if(p.nota_status&&p.nota_status!=="ERROR")acts.push("<span class=\"tag\">Nota em emissão</span>");
+  if(admin&&VEN&&VEN.nota_pronta&&p.pago&&!p.nota_pdf&&(!p.nota_id||p.nota_status==="ERROR")&&p.id.indexOf("manual-")!==0)acts.push("<button type=\"button\" class=\"btn sm\" data-vnota=\""+esc(p.id)+"\">Emitir nota</button>");
+  return"<div class=\"pag-r\"><div><b>"+brl(p.valor)+" <span class=\"tag "+(p.pago?"fin":p.status==="OVERDUE"?"alerta":"")+"\">"+esc(p.status_nome)+"</span></b><small>"+
+    (p.vencimento?"Vence "+dBr(p.vencimento):"")+(p.pago_em?" · pago em "+dBr(p.pago_em):"")+(p.forma_nome?" · "+esc(p.forma_nome):"")+(p.descricao&&admin?" · "+esc(p.descricao):"")+
+    (p.nota_erro?" · <span style=\"color:var(--red)\">Nota: "+esc(p.nota_erro)+"</span>":p.nota_numero?" · NFS-e nº "+esc(p.nota_numero):"")+"</small></div><div class=\"acts\">"+acts.join("")+"</div></div>"}
+function htmlAssinatura(r){
+  var s=r.situacao,e=r.empresa||{},acts=[];
+  if(r.gestor&&s.status!=="cortesia"&&s.status!=="bloqueada"){
+    if(r.pendente&&r.pendente.link){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · Pix, boleto ou cartão</a>");
+      acts.push("<button type=\"button\" class=\"btn\" data-ass=\"conferir\">Já paguei, conferir</button>")}
+    else if(!r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">"+(s.status==="teste"?"Assinar agora (cobra só no fim do teste)":"Assinar agora")+"</button>");
+    if(r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn perigo\" data-ass=\"cancelar\">Cancelar assinatura</button>")}
+  var info=r.gestor?"":"<p class=\"meta\">Quem cuida da conta da sua empresa no Spy é quem assina e paga.</p>";
+  if(r.gestor&&!r.cobranca_ligada&&!s.libera)info="<p class=\"meta\">O pagamento online está sendo ligado. Fale com o Spy para liberar o seu acesso.</p>";
+  var h="<div class=\"panel ass-card\"><div class=\"ass-top\"><div><small>Plano Spy</small><b>"+(r.valor?brl(r.valor)+"<span class=\"muted\" style=\"font-size:.95rem;font-weight:500\">/mês</span>":"—")+"</b></div>"+tagSit(s)+"</div>"+
+    "<p class=\"ass-msg\">"+esc(s.mensagem||"")+"</p>"+(e.razao_social||e.cnpj?"<p class=\"meta\">"+esc(e.razao_social||"")+(e.cnpj?" · CNPJ "+cnpjFmt(e.cnpj):"")+(r.max_usuarios?" · "+r.usuarios+" de "+r.max_usuarios+" usuários":"")+"</p>":"")+
+    info+(acts.length?"<div class=\"ass-acts\">"+acts.join("")+"</div>":"")+"<p class=\"err\" id=\"ass-err\" role=\"alert\"></p></div>";
+  var pags=(r.pagamentos||[]);
+  if(pags.length)h+="<div class=\"panel pag-l\"><h3>Pagamentos e notas fiscais</h3>"+pags.map(function(p){return linhaPag(p,false)}).join("")+"</div>";
+  return h}
+function carregarAssinatura(){return api("GET","/assinatura").then(function(r){ASS=r;$("ass-corpo").innerHTML=htmlAssinatura(r);var tb=$("tbloq-ass");if(tb)tb.innerHTML=htmlAssinatura(r);
+    if(r.gestor&&$("v-ass")&&!$("v-ass").hidden)carregarEquipe();else $("eq-corpo").innerHTML="";return r})
+  .catch(function(x){$("ass-corpo").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+function abrirPagamento(link){var w=null;try{w=window.open(link,"_blank","noopener")}catch(e){}if(!w)location.href=link}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-ass]");if(!b||b.disabled)return;var a=b.dataset.ass,err=document.querySelectorAll("#ass-err");
+  var falha=function(x){b.disabled=false;[].forEach.call(err,function(el){el.textContent=x.message})};
+  if(a==="assinar"){b.disabled=true;b.textContent="Preparando o pagamento…";
+    api("POST","/assinatura/assinar").then(function(r){carregarAssinatura();if(r.link){toast("Abrindo a página de pagamento do Asaas…",4000);abrirPagamento(r.link)}else toast("Assinatura criada. A cobrança aparece aqui na data do vencimento.",6000)}).catch(falha)}
+  else if(a==="conferir"){b.disabled=true;b.textContent="Conferindo…";
+    api("POST","/assinatura/atualizar").then(function(r){ASS=r;if(r.situacao.libera&&$("tbloq")){$("tbloq").remove();toast("Pagamento confirmado. Acesso liberado!",5000);iniciar();return}
+      carregarAssinatura();toast(r.situacao.status==="ativa"?"Pagamento confirmado. Obrigado!":"O pagamento ainda não caiu. Pix leva alguns minutos; boleto, até 3 dias úteis.",6000)}).catch(falha)}
+  else if(a==="cancelar"){if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar cancelamento";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Cancelar assinatura"}},4000);return}
+    b.disabled=true;api("POST","/assinatura/cancelar").then(function(){toast("Assinatura cancelada. O acesso continua até o fim do período pago.",6000);carregarAssinatura();iniciarPerfil().then(avisoAssinatura)}).catch(falha)}});
+function mostrarBloqueio(msg){if(me&&me.admin)return;var d=$("tbloq");
+  if(!d){d=document.createElement("div");d.className="senha-tela";d.id="tbloq";
+    d.innerHTML="<div class=\"panel\"><h2>Assinatura do Spy</h2><div id=\"tbloq-ass\"><div class=\"carregando\"><span class=\"spin\"></span> Carregando…</div></div>"+
+      "<div class=\"ass-acts\" style=\"justify-content:space-between\"><a class=\"link\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Preciso de ajuda com a assinatura do Spy.")+"\" target=\"_blank\" rel=\"noopener\">Precisa de ajuda?</a><button type=\"button\" class=\"btn\" id=\"tbloq-sair\">Sair</button></div></div>";
+    document.body.appendChild(d);$("tbloq-sair").onclick=sair;carregarAssinatura()}
+  var m=d.querySelector(".ass-msg");if(m&&msg)m.textContent=msg}
+function carregarEquipe(){return api("GET","/equipe").then(function(r){EQ=r;desenhaEquipe()}).catch(function(x){$("eq-corpo").innerHTML=""})}
+function desenhaEquipe(){var r=EQ,n=r.usuarios.length,lim=r.max_usuarios,cheio=lim&&n>=lim;
+  $("eq-corpo").innerHTML="<div class=\"panel eq\"><h3>Equipe <span class=\"muted\" style=\"font-weight:500;font-size:.85rem\">· "+n+(lim?" de "+lim:"")+" usuários</span></h3>"+
+    r.usuarios.map(function(u){var euMesmo=me&&u.id===me.id;return"<div class=\"urow2"+(u.ativo?"":" off")+"\"><span class=\"avatar\">"+esc((u.nome||"?").charAt(0))+"</span><div class=\"ui\"><b>"+esc(u.nome||u.email)+
+      (u.gestor?" <span class=\"tag srp\">Cuida da conta</span>":"")+(euMesmo?" <span class=\"tag\">Você</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+"</b><small>"+esc(u.email||"")+(u.cargo?" · "+esc(u.cargo):"")+"</small></div>"+
+      "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small>"+(euMesmo||u.gestor?"":"<div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-eq=\"senha:"+u.id+"\">Nova senha</button><button type=\"button\" class=\"btn sm\" data-eq=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-eq=\"remover:"+u.id+"\">Remover</button></div>")+"</div></div>"}).join("")+
+    (cheio?"<p class=\"meta\" style=\"padding:12px 18px;margin:0\">O plano chegou ao limite de "+lim+" usuários.</p>":
+    "<form class=\"eq-form\" id=\"eq-form\" novalidate><div class=\"full\"><b>Dar acesso a mais alguém da empresa</b></div>"+
+      "<div><label for=\"eq-nome\">Nome completo</label><input class=\"ctl\" id=\"eq-nome\" autocomplete=\"off\"></div><div><label for=\"eq-email\">E-mail (login)</label><input class=\"ctl\" id=\"eq-email\" type=\"email\" autocomplete=\"off\"></div>"+
+      "<div><label for=\"eq-cpf\">CPF</label><input class=\"ctl\" id=\"eq-cpf\" inputmode=\"numeric\" autocomplete=\"off\"></div><div><label for=\"eq-cargo\">Cargo (opcional)</label><input class=\"ctl\" id=\"eq-cargo\" autocomplete=\"off\"></div>"+
+      "<div class=\"full\"><label for=\"eq-senha\">Senha provisória (a pessoa troca no 1º acesso)</label><input class=\"ctl\" id=\"eq-senha\" autocomplete=\"new-password\" value=\""+senhaProvisoria()+"\"></div>"+
+      "<p class=\"err full\" id=\"eq-err\" role=\"alert\"></p><div class=\"full\"><button class=\"btn-primary\" type=\"submit\">Criar acesso</button></div></form>")+"</div>";
+  var f=$("eq-form");if(f)f.addEventListener("submit",function(e){e.preventDefault();var b=f.querySelector("button");b.disabled=true;$("eq-err").textContent="";
+    var senha=$("eq-senha").value,email=$("eq-email").value.trim();
+    api("POST","/equipe",{nome:$("eq-nome").value.trim(),email:email,cpf:$("eq-cpf").value.trim(),cargo:$("eq-cargo").value.trim()||null,senha:senha})
+    .then(function(){toast("Acesso criado. Mande para a pessoa: login "+email+" e senha provisória "+senha,12000);carregarEquipe()})
+    .catch(function(x){$("eq-err").textContent=x.message;b.disabled=false})})}
+function senhaProvisoria(){var c="abcdefghjkmnpqrstuvwxyz23456789",s="";for(var i=0;i<10;i++)s+=c.charAt(Math.floor(Math.random()*c.length));return s}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-eq]");if(!b||b.disabled)return;var p=b.dataset.eq.split(":"),a=p[0],id=p[1];
+  if(a==="senha"){var s=senhaProvisoria();api("PUT","/equipe/"+id+"/senha",{nova_senha:s}).then(function(){toast("Nova senha provisória: "+s+" (a pessoa troca no próximo acesso)",15000)}).catch(function(x){toast(x.message,5000)})}
+  else if(a==="bloquear"||a==="liberar")api("PUT","/equipe/"+id+"/situacao",{ativo:a==="liberar"}).then(carregarEquipe).catch(function(x){toast(x.message,5000)});
+  else if(a==="remover"){if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Remover"}},3500);return}
+    api("DELETE","/equipe/"+id).then(carregarEquipe).catch(function(x){toast(x.message,5000)})}});
+
+/* ---------- vendas (dono do Spy) ---------- */
+var VEN=null,VENFIL="todos",VENC=null;
+var VEN_FILTROS=[["todos","Todas"],["teste","Em teste"],["ativa","Ativas"],["atrasada","Atrasadas"],["bloq","Sem acesso"],["cortesia","Cortesia"],["cancelada","Canceladas"]];
+function carregarVendas(){return api("GET","/admin/vendas").then(function(r){VEN=r;desenhaVendas();desenhaCfgVendas()}).catch(function(x){$("ven-list").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+function desenhaVendas(){var r=VEN,c=r.contagem;
+  $("ven-kpis").innerHTML=[["Empresas",c.total],["Em teste",c.teste],["Ativas",c.ativa],["Atrasadas",c.atrasada],["Receita mensal",brl(r.receita_mensal)],["Recebido no mês",brl(r.recebido_mes)]]
+    .map(function(k){return"<div class=\"panel kpi\"><small>"+k[0]+"</small><b>"+k[1]+"</b></div>"}).join("");
+  var av=[];if(!r.ajustes.valor)av.push("Defina o <b>preço mensal</b> do Spy em Configuração da venda.");
+  if(!r.asaas_ligado)av.push("Para cobrar online, crie a conta no <b>Asaas</b> e cole a chave em Configuração da venda.");
+  $("ven-aviso").innerHTML=av.length?"<div class=\"panel ven-aviso\">"+av.join("<br>")+"</div>":"";
+  $("ven-fil").innerHTML=VEN_FILTROS.map(function(f){return"<button type=\"button\" class=\"pill\" data-venfil=\""+f[0]+"\" aria-pressed=\""+(VENFIL===f[0])+"\">"+f[1]+"</button>"}).join("");
+  var q=semAcento(($("ven-q").value||"").trim()),qn=soNum(q);
+  var l=r.empresas.filter(function(e){var s=e.situacao.status;
+    if(VENFIL==="bloq"&&e.situacao.libera)return false;if(VENFIL==="cancelada"&&s!=="cancelada"&&s!=="encerrada")return false;
+    if(["teste","ativa","atrasada","cortesia"].indexOf(VENFIL)>-1&&s!==VENFIL)return false;
+    if(!q)return true;return semAcento([e.razao_social,e.responsavel,e.dono_nome,e.email,e.dono_email].join(" ")).indexOf(q)>-1||(qn&&e.cnpj.indexOf(qn)>-1)});
+  $("ven-list").innerHTML=l.length?l.map(function(e){var n=e.razao_social||e.dono_nome||e.responsavel||cnpjFmt(e.cnpj),s=e.situacao;
+    return"<div class=\"urow2 ven-row\" data-vcli=\""+e.cnpj+"\" role=\"button\" tabindex=\"0\"><span class=\"avatar\">"+esc(n.charAt(0))+"</span><div class=\"ui\"><b>"+esc(n)+" "+tagSit(s)+"</b><small>CNPJ "+cnpjFmt(e.cnpj)+
+      (e.dono_email||e.email?" · "+esc(e.dono_email||e.email):"")+" · "+e.usuarios+" usuário"+(e.usuarios===1?"":"s")+" · desde "+dBr(e.criado_em)+"</small><small>"+esc(s.mensagem||"")+"</small></div>"+
+      "<div class=\"ua v\"><b>"+(s.status==="cortesia"?"—":brl(e.valor_efetivo)+"/mês")+"</b><small>"+quandoRel(e.ultimo_acesso)+"</small></div></div>"}).join("")
+    :"<div class=\"panel empty\"><b>"+(r.empresas.length?"Nenhuma empresa nesse filtro":"Nenhuma empresa ainda")+"</b>"+(r.empresas.length?"":"As empresas que se cadastrarem pelo site aparecem aqui. Você também pode cadastrar em “+ Nova empresa”.")+"</div>"}
+function desenhaCfgVendas(){var a=VEN.ajustes;
+  $("ven-cfg").innerHTML=
+    "<div class=\"panel\" style=\"padding:20px\"><h3>Preço e teste grátis</h3><div class=\"cfg-l\">"+
+      "<div><label for=\"vc-valor\">Preço mensal (R$)</label><input class=\"ctl\" id=\"vc-valor\" inputmode=\"decimal\" value=\""+(a.valor?String(a.valor).replace(".",","):"")+"\" placeholder=\"Ex.: 149,90\"></div>"+
+      "<div><label for=\"vc-dias\">Dias de teste grátis</label><input class=\"ctl\" id=\"vc-dias\" inputmode=\"numeric\" value=\""+a.dias_teste+"\"></div>"+
+      "<div><label for=\"vc-tol\">Dias de tolerância após vencer</label><input class=\"ctl\" id=\"vc-tol\" inputmode=\"numeric\" value=\""+a.tolerancia+"\"></div>"+
+      "<div><label for=\"vc-max\">Usuários por empresa</label><input class=\"ctl\" id=\"vc-max\" inputmode=\"numeric\" value=\""+a.max_usuarios+"\"></div>"+
+      "<div class=\"full\"><label for=\"vc-desc\">Descrição na cobrança</label><input class=\"ctl\" id=\"vc-desc\" value=\""+esc(a.descricao)+"\"></div>"+
+      "<div class=\"full\"><button class=\"btn-primary\" type=\"button\" id=\"vc-salvar\">Salvar preço e teste</button></div></div>"+
+      "<p class=\"meta\">Mudar o preço vale para novas assinaturas. Para um cliente pagar diferente, use “Preço próprio” na ficha dele.</p></div>"+
+    "<div class=\"panel\" style=\"padding:20px\"><h3>Cobrança pelo Asaas "+(VEN.asaas_ligado?"<span class=\"tag fin\">Ligada</span>":"<span class=\"tag alerta\">Desligada</span>")+"</h3>"+
+      "<ol class=\"passo\"><li>Crie a conta em <a href=\"https://www.asaas.com\" target=\"_blank\" rel=\"noopener\">asaas.com</a> (pode ser com CPF; depois troca para o CNPJ).</li>"+
+      "<li>No Asaas: <b>Integrações › Chave de API</b>. Gere a chave e cole abaixo.</li>"+
+      "<li>No Asaas: <b>Integrações › Webhooks</b>. Crie um webhook com o endereço e o token abaixo, marque os eventos de <b>Cobranças</b> e de <b>Notas fiscais</b>.</li></ol>"+
+      "<div class=\"chave\"><label for=\"k-asaas\">Chave de API do Asaas</label><small id=\"k-asaas-at\"></small><div class=\"reset\"><input class=\"ctl\" id=\"k-asaas\" type=\"password\" autocomplete=\"off\" placeholder=\"$aact_...\"><button class=\"btn\" type=\"button\" data-kset=\"ASAAS_API_KEY:k-asaas\">Salvar</button><button class=\"btn\" type=\"button\" data-kdel=\"ASAAS_API_KEY\">Remover</button></div></div>"+
+      "<div class=\"chave\"><label for=\"vc-amb\">Ambiente</label><select class=\"ctl\" id=\"vc-amb\"><option value=\"producao\""+(a.ambiente==="producao"?" selected":"")+">Produção (cobranças de verdade)</option><option value=\"sandbox\""+(a.ambiente==="sandbox"?" selected":"")+">Sandbox (testes, sem dinheiro)</option></select></div>"+
+      "<div class=\"chave\"><label>Endereço do webhook</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(VEN.webhook_url)+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(VEN.webhook_url)+"\">Copiar</button></div></div>"+
+      "<div class=\"chave\"><label>Token de autenticação do webhook</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(VEN.webhook_token||"")+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(VEN.webhook_token||"")+"\">Copiar</button></div></div>"+
+      "<div class=\"ass-acts\"><button class=\"btn\" type=\"button\" id=\"vc-testar\">Testar conexão</button></div><p class=\"err\" id=\"kerr2\" role=\"alert\"></p></div>"+
+    "<div class=\"panel\" style=\"padding:20px\"><h3>Nota fiscal de serviço (NFS-e) "+(VEN.nota_pronta?"<span class=\"tag fin\">Automática</span>":"<span class=\"tag\">Desligada</span>")+"</h3>"+
+      "<p class=\"meta\">Precisa de <b>CNPJ com inscrição municipal</b> e da emissão de notas configurada no Asaas (Notas fiscais › Configurações). Ligada, a nota sai sozinha a cada pagamento recebido.</p><div class=\"cfg-l\">"+
+      "<label class=\"chk-l full\"><input type=\"checkbox\" id=\"vc-nf\""+(a.nfse_ligada?" checked":"")+"> Emitir nota fiscal automaticamente</label>"+
+      "<div><label for=\"vc-nfcod\">Código do serviço municipal</label><input class=\"ctl\" id=\"vc-nfcod\" value=\""+esc(a.nfse_servico_codigo)+"\" placeholder=\"Ex.: 01.07\"></div>"+
+      "<div><label for=\"vc-nfiss\">Alíquota de ISS (%)</label><input class=\"ctl\" id=\"vc-nfiss\" inputmode=\"decimal\" value=\""+(a.nfse_iss?String(a.nfse_iss).replace(".",","):"")+"\" placeholder=\"Ex.: 2\"></div>"+
+      "<div class=\"full\"><label for=\"vc-nfnome\">Nome do serviço</label><input class=\"ctl\" id=\"vc-nfnome\" value=\""+esc(a.nfse_servico_nome)+"\" placeholder=\"Ex.: Licenciamento ou cessão de direito de uso de programas de computação\"></div>"+
+      "<div class=\"full\"><label for=\"vc-nftxt\">Texto da nota</label><input class=\"ctl\" id=\"vc-nftxt\" value=\""+esc(a.nfse_texto)+"\" placeholder=\""+esc(a.descricao)+"\"></div>"+
+      "<div class=\"full\"><button class=\"btn-primary\" type=\"button\" id=\"vc-nfsalvar\">Salvar nota fiscal</button></div></div><p class=\"meta\">O código do serviço e o ISS dependem da sua prefeitura: confirme com o contador.</p></div>";
+  api("GET","/admin/chaves").then(function(k){var el=$("k-asaas-at");if(el)el.textContent=k.ASAAS_API_KEY?"Guardada: "+k.ASAAS_API_KEY:"Nenhuma chave guardada"}).catch(function(){});
+  $("vc-salvar").onclick=function(){salvarAjustesVenda({valor:$("vc-valor").value,dias_teste:$("vc-dias").value,tolerancia:$("vc-tol").value,max_usuarios:$("vc-max").value,descricao:$("vc-desc").value},this)};
+  $("vc-nfsalvar").onclick=function(){salvarAjustesVenda({nfse_ligada:$("vc-nf").checked,nfse_servico_codigo:$("vc-nfcod").value,nfse_iss:$("vc-nfiss").value||0,nfse_servico_nome:$("vc-nfnome").value,nfse_texto:$("vc-nftxt").value},this)};
+  $("vc-amb").onchange=function(){salvarAjustesVenda({ambiente:this.value},null)};
+  $("vc-testar").onclick=function(){var b=this;b.disabled=true;b.textContent="Testando…";api("POST","/admin/vendas/testar").then(function(r){toast("Asaas conectado. Saldo da conta: "+brl(r.saldo),6000)}).catch(function(x){$("kerr2").textContent=x.message}).then(function(){b.disabled=false;b.textContent="Testar conexão"})}}
+function salvarAjustesVenda(d,b){if(b)b.disabled=true;api("PUT","/admin/vendas/ajustes",d).then(function(){toast("Configuração salva.",3000);carregarVendas()}).catch(function(x){toast(x.message,6000)}).then(function(){if(b)b.disabled=false})}
+function htmlCliente(d){var e=d.empresa,s=d.situacao,n=e.razao_social||e.responsavel||cnpjFmt(e.cnpj),corte=s.status==="cortesia",bloq=e.status==="bloqueada";
+  var g=[["Situação",tagSit(s)],["Teste grátis até",dBr(e.teste_ate)],["Pago até",dBr(e.pago_ate)],["Mensalidade",corte?"Cortesia":brl(d.valor)+(e.valor?" (preço próprio)":"")],["Usuários",d.usuarios+" de "+d.max_usuarios],["Cadastro",dBr(e.criado_em)+" · "+({site:"pelo site",admin:"por você",migracao:"cliente antigo"}[e.origem]||e.origem)]];
+  return"<p class=\"meta\" style=\"margin-top:0\">CNPJ "+cnpjFmt(e.cnpj)+(e.email?" · "+esc(e.email):"")+(e.telefone?" · "+fone("55"+e.telefone.replace(/^55/,"")):"")+"</p><p>"+esc(s.mensagem||"")+"</p>"+
+    "<div class=\"vc-grade\">"+g.map(function(x){return"<div><small>"+x[0]+"</small><b>"+x[1]+"</b></div>"}).join("")+"</div>"+
+    "<div class=\"vc-acts\">"+
+      (corte?"":"<button class=\"btn sm\" type=\"button\" data-vc=\"link\">💳 Link de assinatura</button><button class=\"btn sm\" type=\"button\" data-vc=\"avulsa\">Cobrança avulsa</button>")+
+      "<button class=\"btn sm\" type=\"button\" data-vc=\"manual\">Recebi por fora</button><button class=\"btn sm\" type=\"button\" data-vc=\"prorrogar\">+7 dias de teste</button>"+
+      "<button class=\"btn sm\" type=\"button\" data-vc=\"editar\">Editar</button>"+(e.asaas_cliente?"<button class=\"btn sm\" type=\"button\" data-vc=\"sincronizar\">Conferir no Asaas</button>":"")+
+      "<button class=\"btn sm\" type=\"button\" data-vc=\""+(corte?"tirarcortesia":"cortesia")+"\">"+(corte?"Tirar cortesia":"Dar cortesia")+"</button>"+
+      "<button class=\"btn sm perigo\" type=\"button\" data-vc=\""+(bloq?"desbloquear":"bloquear")+"\">"+(bloq?"Desbloquear":"Bloquear")+"</button>"+
+      (e.asaas_assinatura&&e.status!=="cancelada"?"<button class=\"btn sm perigo\" type=\"button\" data-vc=\"cancelar\">Cancelar assinatura</button>":"")+"</div>"+
+    "<div id=\"vc-extra\"></div>"+
+    (e.observacoes?"<p class=\"meta\">📝 "+esc(e.observacoes)+"</p>":"")+
+    "<h4 class=\"vc-sec\">Pagamentos</h4>"+(d.pagamentos.length?"<div class=\"panel pag-l\">"+d.pagamentos.map(function(p){return linhaPag(p,true)}).join("")+"</div>":"<p class=\"meta\">Nenhum pagamento ainda.</p>")+
+    "<h4 class=\"vc-sec\">Usuários</h4>"+d.usuarios_lista.map(function(u){return"<div class=\"vc-ev\"><b>"+esc(u.nome||u.email)+"</b> · "+esc(u.email||"")+(u.gestor?" · cuida da conta":"")+(u.ativo?"":" · bloqueado")+" · "+quandoRel(u.ultimo_acesso)+"</div>"}).join("")+
+    "<h4 class=\"vc-sec\">Histórico</h4>"+(d.eventos.length?d.eventos.map(function(v){return"<div class=\"vc-ev\">"+dtBr(v.quando).replace(" às"," ")+" · <b>"+esc(v.texto||v.tipo)+"</b></div>"}).join(""):"<p class=\"meta\">Sem registros.</p>")}
+function abrirCliente(cnpj,d){VENC=cnpj;var desenha=function(d){abrirModal(d.empresa.razao_social||d.empresa.responsavel||cnpjFmt(cnpj),htmlCliente(d))};
+  if(d){desenha(d);return}api("GET","/admin/vendas/empresas/"+cnpj).then(desenha).catch(function(x){toast(x.message,5000)})}
+function vcForm(html,enviar){var x=$("vc-extra");x.innerHTML="<form class=\"vc-form\" id=\"vc-f\" novalidate>"+html+"<p class=\"err full\" id=\"vc-err\" role=\"alert\"></p><div class=\"acts\"><button class=\"btn-primary\" type=\"submit\">Confirmar</button><button class=\"btn\" type=\"button\" id=\"vc-fx\">Fechar</button></div></form>";
+  $("vc-fx").onclick=function(){x.innerHTML=""};var f=$("vc-f");var p=f.querySelector("input");if(p)p.focus();
+  f.addEventListener("submit",function(e){e.preventDefault();var b=f.querySelector("button[type=submit]");b.disabled=true;$("vc-err").textContent="";
+    enviar().then(function(r){if(r&&r.empresa){abrirCliente(VENC,r);carregarVendas()}}).catch(function(er){$("vc-err").textContent=er.message;b.disabled=false})})}
+function vcEditar(campos){return api("PUT","/admin/vendas/empresas/"+VENC,campos)}
+function mostrarLink(link){$("vc-extra").innerHTML="<div class=\"vc-form\"><div class=\"full\"><label>Link para o cliente pagar (Pix, boleto ou cartão)</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(link)+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(link)+"\">Copiar</button></div></div>"+
+  "<div class=\"acts\"><a class=\"btn\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Segue o link para pagar a assinatura do Spy (Pix, boleto ou cartão): "+link)+"\" target=\"_blank\" rel=\"noopener\">Enviar pelo WhatsApp</a><a class=\"btn\" href=\""+esc(link)+"\" target=\"_blank\" rel=\"noopener\">Abrir</a></div></div>"}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-vc]");if(!b||b.disabled)return;var a=b.dataset.vc,c=VENC,hoje=iso(0);
+  var refaz=function(r){abrirCliente(c,r&&r.empresa?r:null);carregarVendas()},falha=function(x){b.disabled=false;toast(x.message,7000)};
+  if(a==="link"){b.disabled=true;api("POST","/admin/vendas/empresas/"+c+"/assinar").then(function(r){b.disabled=false;if(r.link)mostrarLink(r.link);else toast("Assinatura criada no Asaas. A cobrança aparece na data do vencimento.",6000)}).catch(falha)}
+  else if(a==="avulsa")vcForm("<div><label for=\"vf-v\">Valor (R$)</label><input class=\"ctl\" id=\"vf-v\" inputmode=\"decimal\"></div><div><label for=\"vf-d\">Vencimento</label><input class=\"ctl\" id=\"vf-d\" type=\"date\" value=\""+iso(3)+"\"></div><div class=\"full\"><label for=\"vf-t\">Descrição</label><input class=\"ctl\" id=\"vf-t\" placeholder=\"Ex.: Implantação e treinamento\"></div>",
+    function(){return api("POST","/admin/vendas/empresas/"+c+"/cobranca",{valor:num($("vf-v").value)||0,vencimento:$("vf-d").value,descricao:$("vf-t").value.trim()}).then(function(r){if(r.link)mostrarLink(r.link);carregarVendas();return null})});
+  else if(a==="manual")vcForm("<div><label for=\"vf-v\">Valor recebido (R$)</label><input class=\"ctl\" id=\"vf-v\" inputmode=\"decimal\" value=\""+(VEN&&VEN.ajustes.valor?String(VEN.ajustes.valor).replace(".",","):"")+"\"></div><div><label for=\"vf-m\">Meses pagos</label><input class=\"ctl\" id=\"vf-m\" inputmode=\"numeric\" value=\"1\"></div><div class=\"full\"><label for=\"vf-t\">Observação</label><input class=\"ctl\" id=\"vf-t\" placeholder=\"Ex.: Pix direto na minha conta\"></div>",
+    function(){return api("POST","/admin/vendas/empresas/"+c+"/pagamento-manual",{valor:num($("vf-v").value)||0,meses:parseInt($("vf-m").value,10)||1,descricao:$("vf-t").value.trim()})});
+  else if(a==="prorrogar"){var d=VEN&&VEN.empresas.filter(function(x){return x.cnpj===c})[0],base=d&&d.teste_ate&&d.teste_ate>hoje?d.teste_ate:hoje,t=new Date(base+"T12:00:00");t.setDate(t.getDate()+7);
+    b.disabled=true;vcEditar({teste_ate:t.toISOString().slice(0,10),status:d&&d.status==="cancelada"?"teste":undefined}).then(function(r){toast("Teste grátis até "+dBr(r.empresa.teste_ate)+".",4000);refaz(r)}).catch(falha)}
+  else if(a==="editar"){var x=(VEN.empresas.filter(function(z){return z.cnpj===c})[0])||{};
+    vcForm("<div class=\"full\"><label for=\"vf-rs\">Razão social</label><input class=\"ctl\" id=\"vf-rs\" value=\""+esc(x.razao_social||"")+"\"></div><div><label for=\"vf-em\">E-mail da cobrança</label><input class=\"ctl\" id=\"vf-em\" type=\"email\" value=\""+esc(x.email||"")+"\"></div><div><label for=\"vf-tel\">Telefone</label><input class=\"ctl\" id=\"vf-tel\" value=\""+esc(x.telefone||"")+"\"></div>"+
+      "<div><label for=\"vf-val\">Preço próprio (R$, vazio = do plano)</label><input class=\"ctl\" id=\"vf-val\" inputmode=\"decimal\" value=\""+(x.valor?String(x.valor).replace(".",","):"")+"\"></div><div><label for=\"vf-te\">Teste até</label><input class=\"ctl\" id=\"vf-te\" type=\"date\" value=\""+esc(x.teste_ate||"")+"\"></div>"+
+      "<div><label for=\"vf-pa\">Pago até</label><input class=\"ctl\" id=\"vf-pa\" type=\"date\" value=\""+esc(x.pago_ate||"")+"\"></div><div class=\"full\"><label for=\"vf-ob\">Observações</label><textarea class=\"ctl\" id=\"vf-ob\" rows=\"2\">"+esc(x.observacoes||"")+"</textarea></div>",
+      function(){return vcEditar({razao_social:$("vf-rs").value,email:$("vf-em").value,telefone:$("vf-tel").value,valor:num($("vf-val").value)||0,teste_ate:$("vf-te").value,pago_ate:$("vf-pa").value,observacoes:$("vf-ob").value})})}
+  else if(a==="sincronizar"){b.disabled=true;b.textContent="Conferindo…";api("POST","/admin/vendas/empresas/"+c+"/sincronizar").then(function(r){toast("Pagamentos conferidos no Asaas.",3000);refaz(r)}).catch(falha)}
+  else if(["cortesia","tirarcortesia","bloquear","desbloquear","cancelar"].indexOf(a)>-1){
+    if(!b.dataset.conf){b.dataset.conf="1";var t0=b.textContent;b.textContent="Confirmar: "+t0.toLowerCase();setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent=t0}},4000);return}
+    b.disabled=true;var x2=(VEN.empresas.filter(function(z){return z.cnpj===c})[0])||{},volta=x2.pago_ate&&x2.pago_ate>=hoje?"ativa":"teste";
+    (a==="cancelar"?api("POST","/admin/vendas/empresas/"+c+"/cancelar"):vcEditar({status:a==="cortesia"?"cortesia":a==="bloquear"?"bloqueada":volta})).then(refaz).catch(falha)}});
+document.addEventListener("click",function(e){var b=e.target.closest("[data-vnota]");if(!b||b.disabled)return;b.disabled=true;b.textContent="Emitindo…";
+  api("POST","/admin/vendas/pagamentos/"+encodeURIComponent(b.dataset.vnota)+"/nota").then(function(){toast("Nota fiscal pedida ao Asaas. O PDF aparece aqui quando a prefeitura autorizar.",6000);abrirCliente(VENC)}).catch(function(x){b.disabled=false;b.textContent="Emitir nota";toast(x.message,7000)})});
+document.addEventListener("click",function(e){var b=e.target.closest("[data-copiar]");if(!b)return;var t=b.dataset.copiar;
+  (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast("Copiado.",2000)}).catch(function(){var i=b.parentNode.querySelector("input");if(i){i.select();try{document.execCommand("copy");toast("Copiado.",2000)}catch(x){}}})});
+document.addEventListener("click",function(e){var r=e.target.closest("[data-vcli]");if(r)abrirCliente(r.dataset.vcli);var f=e.target.closest("[data-venfil]");if(f){VENFIL=f.dataset.venfil;desenhaVendas()}});
+document.addEventListener("keydown",function(e){if(e.key==="Enter"){var r=e.target.closest&&e.target.closest("[data-vcli]");if(r)abrirCliente(r.dataset.vcli)}});
+$("ven-q").addEventListener("input",function(){if(VEN)desenhaVendas()});
+$("ven-csv").onclick=function(){var b=this;b.disabled=true;fetch("/admin/vendas/exportar",{headers:{Authorization:"Bearer "+token}}).then(function(r){if(!r.ok)throw new Error("Erro "+r.status);return r.blob()}).then(function(bl){var a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download="clientes-spy.csv";document.body.appendChild(a);a.click();a.remove()}).catch(function(x){toast(x.message,4000)}).then(function(){b.disabled=false})};
+$("ven-nova").onclick=function(){
+  abrirModal("Nova empresa cliente","<form class=\"vc-form\" id=\"vn-f\" novalidate style=\"margin:0\"><div class=\"full\"><p class=\"meta\" style=\"margin:0\">Cria a empresa e o acesso de quem cuida da conta. A pessoa entra com o e-mail e a senha provisória e troca a senha no 1º acesso.</p></div>"+
+    "<div><label for=\"vn-cnpj\">CNPJ da empresa</label><input class=\"ctl\" id=\"vn-cnpj\" inputmode=\"numeric\"></div><div><label for=\"vn-nome\">Responsável (nome completo)</label><input class=\"ctl\" id=\"vn-nome\"></div>"+
+    "<div><label for=\"vn-email\">E-mail (login)</label><input class=\"ctl\" id=\"vn-email\" type=\"email\"></div><div><label for=\"vn-cpf\">CPF do responsável</label><input class=\"ctl\" id=\"vn-cpf\" inputmode=\"numeric\"></div>"+
+    "<div><label for=\"vn-tel\">WhatsApp</label><input class=\"ctl\" id=\"vn-tel\" type=\"tel\"></div><div><label for=\"vn-st\">Começa como</label><select class=\"ctl\" id=\"vn-st\"><option value=\"teste\">Teste grátis</option><option value=\"cortesia\">Cortesia (sem cobrança)</option></select></div>"+
+    "<div><label for=\"vn-dias\">Dias de teste</label><input class=\"ctl\" id=\"vn-dias\" inputmode=\"numeric\" value=\""+(VEN?VEN.ajustes.dias_teste:7)+"\"></div><div><label for=\"vn-senha\">Senha provisória</label><input class=\"ctl\" id=\"vn-senha\" value=\""+senhaProvisoria()+"\"></div>"+
+    "<p class=\"err full\" id=\"vn-err\" role=\"alert\"></p><div class=\"acts\"><button class=\"btn-primary\" type=\"submit\">Cadastrar empresa</button></div></form>");
+  $("vn-f").addEventListener("submit",function(e){e.preventDefault();var b=this.querySelector("button");b.disabled=true;$("vn-err").textContent="";
+    var email=$("vn-email").value.trim(),senha=$("vn-senha").value;
+    api("POST","/admin/vendas/empresas",{cnpj:$("vn-cnpj").value,nome:$("vn-nome").value.trim(),email:email,cpf:$("vn-cpf").value,telefone:$("vn-tel").value,status:$("vn-st").value,dias_teste:parseInt($("vn-dias").value,10)||0,senha:senha})
+    .then(function(r){carregarVendas();abrirCliente(r.cnpj);toast("Empresa cadastrada. Acesso: "+email+" · senha provisória "+senha,15000)})
+    .catch(function(x){$("vn-err").textContent=x.message;b.disabled=false})})};
 
 /* ---------- licitações passadas ---------- */
 var PAS={q:"",pagina:1,itens:[],sel:{}},PAS_OK=false,PAS_ANO=new Date().getFullYear(),PAS_MOD={pregao:"Pregão",concorrencia:"Concorrência",dispensa:"Dispensa",inexigibilidade:"Inexigibilidade",credenciamento:"Credenciamento",leilao:"Leilão",concurso:"Concurso",dialogo:"Diálogo competitivo"};

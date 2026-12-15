@@ -1,5 +1,5 @@
 /* Spy – service worker: deixa o app instalável e abre mesmo sem internet. */
-const CACHE = "spy-v2";
+const CACHE = "spy-v3";
 const BASICO = ["/", "/manifest.webmanifest", "/icones/icone-192.png", "/icones/icone-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -18,8 +18,9 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   // páginas: tenta a rede primeiro (sempre a versão nova); sem internet, usa a cópia
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).then((r) => { const c = r.clone(); caches.open(CACHE).then((k) => k.put("/", c)); return r; })
-      .catch(() => caches.match("/")));
+    const app = url.pathname === "/";   // termos e privacidade não substituem a cópia do app
+    e.respondWith(fetch(req).then((r) => { if (app && r.ok) { const c = r.clone(); caches.open(CACHE).then((k) => k.put("/", c)); } return r; })
+      .catch(() => caches.match(app ? "/" : req).then((r) => r || caches.match("/"))));
     return;
   }
   // ícones e manifesto: cópia primeiro

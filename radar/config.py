@@ -63,4 +63,7 @@ CERTIDOES_TOKEN = os.getenv("CERTIDOES_TOKEN", "")
 CERTIDOES_RENOVAR_DIAS = int(os.getenv("CERTIDOES_RENOVAR_DIAS", "5"))  # renova quando faltar isso para vencer
 
 # Chaves que o administrador pode colar pelo site (ficam guardadas no banco)
-CHAVES_PELO_SITE = ("ANTHROPIC_API_KEY", "CERTIDOES_TOKEN")
+# Cobrança do Spy pelo Asaas (asaas.com › Integrações › Chave de API)
+ASAAS_API_KEY = os.getenv("ASAAS_API_KEY", "")
+
+CHAVES_PELO_SITE = ("ANTHROPIC_API_KEY", "CERTIDOES_TOKEN", "ASAAS_API_KEY")
