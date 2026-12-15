@@ -156,6 +156,18 @@ html[data-tema="escuro"] .tag.est{background:#3a2c12;color:var(--amber)}
 .prazo.breve{background:var(--amber-soft);color:#a86800}
 .prazo.ok{background:var(--green-soft);color:var(--teal)}
 html[data-tema="escuro"] .prazo.breve{color:var(--amber)}
+.pas-ck{display:flex;align-items:flex-start;padding:2px 0 0;cursor:pointer;flex:none}
+.pas-ck input{width:20px;height:20px;margin:0;accent-color:var(--primary);cursor:pointer}
+.pas-cx{flex:1;min-width:0}
+.c-top .pas-ck+.pas-cx{margin-left:-6px}
+.card.pas-on{border-color:var(--primary)}
+.pas-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;position:sticky;top:8px;z-index:5;margin-bottom:12px}
+.pas-selbar .pas-ck{padding:0}
+.pas-selinfo{flex:1;min-width:120px;font-size:.9rem}
+.pas-selinfo small{color:var(--muted)}
+.pas-selbts{display:flex;flex-wrap:wrap;gap:8px}
+.pas-selbts .btn.danger:not(:disabled){color:var(--red);border-color:var(--red)}
+.pas-selbts .btn:disabled{opacity:.45;cursor:default}
 .c-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .c-act .send{display:inline-flex;gap:6px;margin-left:auto}
 .c-act select{width:auto;max-width:160px;padding:6px 8px;font-size:.85rem}
@@ -395,6 +407,7 @@ textarea.ctl{width:100%;font:inherit;resize:vertical}
   .hero p{display:none}
   .search .btn-primary{padding:10px 14px}
   .c-top{flex-direction:column;gap:8px}
+  .card:has(.c-top>.pas-ck){position:relative}.c-top>.pas-ck{position:absolute;top:16px;right:16px}.c-top>.pas-ck+.pas-cx{margin-left:0;padding-right:34px}
   .c-val{text-align:left}
   .c-act .send{margin-left:0;width:100%}
   .c-act .send select{flex:1;max-width:none}
@@ -3209,7 +3222,7 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-mov]
   atualizaSalvo(id,{acompanhar:on},true).then(function(){toast(on?"Acompanhamento ligado: o Spy avisa quando a licitação se mexer.":"Acompanhamento desligado.",3500)})});
 
 /* ---------- licitações passadas ---------- */
-var PAS={q:"",pagina:1,itens:[]},PAS_OK=false,PAS_ANO=new Date().getFullYear(),PAS_MOD={pregao:"Pregão",concorrencia:"Concorrência",dispensa:"Dispensa",inexigibilidade:"Inexigibilidade",credenciamento:"Credenciamento",leilao:"Leilão",concurso:"Concurso",dialogo:"Diálogo competitivo"};
+var PAS={q:"",pagina:1,itens:[],sel:{}},PAS_OK=false,PAS_ANO=new Date().getFullYear(),PAS_MOD={pregao:"Pregão",concorrencia:"Concorrência",dispensa:"Dispensa",inexigibilidade:"Inexigibilidade",credenciamento:"Credenciamento",leilao:"Leilão",concurso:"Concurso",dialogo:"Diálogo competitivo"};
 function pasAnos(){var a=[];for(var y=PAS_ANO;y>=2021;y--)a.push(y);return a}
 function pasPeriodo(){var v=$("pas-per").value;
   if(!v)return null;if(v==="int"){var d=+$("pas-de").value,t=+$("pas-ate").value;return d>t?[t,d]:[d,t]}
@@ -3220,8 +3233,8 @@ function modoPas(m){PAS_MODO=m;document.querySelectorAll("[data-pasmodo]").forEa
   $("pas-q").placeholder=m==="ganhador"?"Nome ou CNPJ da empresa que venceu":m==="contrato"?"O que foi contratado. Ex.: coleta de lixo, merenda":"Ex.: manutenção predial, pneus, merenda";
   $("pas-mod").hidden=ctr;$("pasform").classList.toggle("ganh",ctr);
   $("paslist").innerHTML=m==="contrato"?"<div class=\"panel empty\"><b>Digite o que foi contratado</b>O Spy mostra contratos já assinados no Brasil todo, com quem ganhou, valor e vigência. Dá para importar qualquer um para o módulo Contratos.</div>":m==="ganhador"?"<div class=\"panel empty\"><b>Digite o nome ou o CNPJ do ganhador</b>O Spy mostra os contratos que a empresa assinou com órgãos do Brasil todo, com valor, data e quem contratou.</div>":"<div class=\"panel empty\"><b>Digite o que procura</b>Ex.: \"pavimentação\", \"material de limpeza\", \"locação de veículos\".</div>";
-  PAS.itens=[];PAS.pagina=1;pasGuardar();pasAtivos()}
-function limparPas(){$("pas-q").value="";["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();PAS.itens=[];PAS.pagina=1;modoPas(PAS_MODO);$("pas-q").focus()}
+  PAS.itens=[];PAS.sel={};PAS.pagina=1;pasGuardar();pasAtivos()}
+function limparPas(){$("pas-q").value="";["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();PAS.itens=[];PAS.sel={};PAS.pagina=1;modoPas(PAS_MODO);$("pas-q").focus()}
 function pasGuardar(){try{localStorage.setItem("spy_pas",JSON.stringify({modo:PAS_MODO,uf:$("pas-uf").value,esf:$("pas-esf").value,per:$("pas-per").value,mod:$("pas-mod").value,de:$("pas-de").value,ate:$("pas-ate").value}))}catch(e){}}
 function pasAtivos(){var c=[],p=pasPeriodo(),b=$("pas-ativos");
   if($("pas-uf").value)c.push($("pas-uf").value);if($("pas-esf").value)c.push($("pas-esf").selectedOptions[0].textContent);
@@ -3229,7 +3242,7 @@ function pasAtivos(){var c=[],p=pasPeriodo(),b=$("pas-ativos");
   b.hidden=!c.length;b.innerHTML=c.map(function(t){return"<span class=\"tag\">"+esc(t)+"</span>"}).join("")+(c.length?"<button type=\"button\" class=\"link\" id=\"pas-limpar\">Limpar filtros</button>":"");
   var l=$("pas-limpar");if(l)l.onclick=function(){["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();pasMudou()}}
 function pasIntervalo(){var on=$("pas-per").value==="int";$("pas-de").hidden=!on;$("pas-ate").hidden=!on}
-function pasMudou(){pasIntervalo();pasGuardar();pasAtivos();if($("pas-q").value.trim().length>=3){PAS.pagina=1;PAS.itens=[];pesquisarPassadas()}}
+function pasMudou(){pasIntervalo();pasGuardar();pasAtivos();if($("pas-q").value.trim().length>=3){PAS.pagina=1;PAS.itens=[];PAS.sel={};pesquisarPassadas()}}
 function iniciarPassadas(){if(PAS_OK)return;PAS_OK=true;
   $("pas-uf").innerHTML="<option value=\"\">Brasil todo</option>"+UFS.map(function(u){return"<option>"+u+"</option>"}).join("");
   var anos=pasAnos();
@@ -3244,7 +3257,7 @@ function iniciarPassadas(){if(PAS_OK)return;PAS_OK=true;
   $("pas-limpar-tudo").addEventListener("click",limparPas);
   document.querySelectorAll("[data-pasmodo]").forEach(function(b){b.addEventListener("click",function(){if(PAS_MODO===b.dataset.pasmodo)return;modoPas(b.dataset.pasmodo);if($("pas-q").value.trim().length>=3)pesquisarPassadas();else $("pas-q").focus()})});
   ["pas-uf","pas-esf","pas-per","pas-mod","pas-de","pas-ate"].forEach(function(i){$(i).addEventListener("change",pasMudou)});
-  $("pasform").addEventListener("submit",function(e){e.preventDefault();PAS.pagina=1;PAS.itens=[];pesquisarPassadas()})}
+  $("pasform").addEventListener("submit",function(e){e.preventDefault();PAS.pagina=1;PAS.itens=[];PAS.sel={};pesquisarPassadas()})}
 function desenhaGanhador(r,q,per){var modo=PAS_MODO;
   PAS.itens=PAS.itens.concat(r.itens);
   var mais=r.tem_mais?"<div class=\"row-end\" style=\"justify-content:center\"><button type=\"button\" class=\"btn\" id=\"pas-mais\">Mais resultados</button></div>":"";
@@ -3256,10 +3269,10 @@ function desenhaGanhador(r,q,per){var modo=PAS_MODO;
     if(modo==="contrato")ganh=ganh.slice(0,8);
     $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(modo==="contrato"?(r.total||PAS.itens.length).toLocaleString("pt-BR")+" contratos encontrados no PNCP":PAS.itens.length+" contrato(s) carregado(s)")+(per?(per[0]===per[1]?" de "+per[0]:" de "+per[0]+" a "+per[1]):"")+". "+(modo==="contrato"?"Quem mais ganhou entre os carregados:":"Toque na empresa para ver o raio-X completo (licitações vencidas e atas).")+"</p>"+
       "<div class=\"panel pas-ganh\">"+ganh.map(function(f){return(f.cnpj&&f.cnpj.length===14?"<button type=\"button\" class=\"forn forn-bt\" data-forn=\""+esc(f.cnpj)+"\">":"<div class=\"forn\">")+"<span class=\"pos\">›</span><div><b>"+esc(f.nome||"Sem nome")+"</b><small>"+(f.cnpj?esc(f.cnpj.length===14?cnpjFmt(f.cnpj):f.cnpj):"")+"</small></div><div class=\"v\"><b>"+(f.v?fmt.format(f.v):"—")+"</b><small>"+f.n+" contrato"+(f.n>1?"s":"")+"</small></div>"+(f.cnpj&&f.cnpj.length===14?"</button>":"</div>")}).join("")+"</div>"+
-      PAS.itens.map(cardContratoGanho).join("")+mais}
+      pasBarraSel()+PAS.itens.map(cardContratoGanho).join("")+mais;pasSelAtualiza()}
   var m=$("pas-mais");if(m)m.onclick=function(){if(PAS_MODO!==modo)return;PAS.pagina++;m.disabled=true;m.textContent="Carregando…";pesquisarPassadas()}}
 function cardContratoGanho(x){var local=[x.municipio,x.uf].filter(Boolean).join(" / ");
-  return"<article class=\"panel card\"><div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
+  return"<article class=\"panel card"+(PAS.sel[x.id]?" pas-on":"")+"\" data-pcid=\""+esc(x.id)+"\"><div class=\"c-top\">"+(pode("contratos")?"<label class=\"pas-ck\" title=\"Selecionar\"><input type=\"checkbox\" data-passel=\""+esc(x.id)+"\""+(PAS.sel[x.id]?" checked":"")+" aria-label=\"Selecionar este contrato\"></label>":"")+"<div class=\"pas-cx\"><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
     "<div class=\"c-val\">"+(x.valor?"<b>"+fmt.format(x.valor)+"</b><small>contratado</small>":"<small>valor não<br>informado</small>")+"</div></div>"+
     "<div class=\"c-meta\"><span>🏆 "+(x.fornecedor_cnpj&&x.fornecedor_cnpj.length===14?"<button type=\"button\" class=\"link\" data-forn=\""+esc(x.fornecedor_cnpj)+"\">"+esc(x.fornecedor||"")+"</button>":esc(x.fornecedor||""))+"</span>"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+(x.data_assinatura?"<span>"+IC.cal+"Assinado em "+dBr(x.data_assinatura)+"</span>":"")+"</div>"+
     "<div class=\"tags\">"+(x.titulo?"<span class=\"tag\">"+esc(x.titulo)+"</span>":"")+(x.vigencia_fim?"<span class=\"tag\">Vigência até "+dBr(x.vigencia_fim)+"</span>":"")+"</div>"+
@@ -3270,12 +3283,52 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-pasc
   var abrir=function(id){show("ctr");abrirContrato(id)};
   if(b.dataset.feito&&b.dataset.cid){abrir(+b.dataset.cid);return}
   var jaFeito=!!b.dataset.feito;b.disabled=true;b.textContent=jaFeito?"Abrindo…":"Importando…";
-  api("POST","/passadas/importar-contrato",x).then(function(r){if(jaFeito){b.disabled=false;b.dataset.cid=r.id;b.textContent="✓ Em Contratos · abrir";abrir(r.id);return}x.importado=true;b.disabled=false;b.dataset.feito="1";b.dataset.cid=r.id;b.classList.add("on");b.textContent="✓ Em Contratos · abrir";
+  api("POST","/passadas/importar-contrato",x).then(function(r){if(jaFeito){b.disabled=false;b.dataset.cid=r.id;b.textContent="✓ Em Contratos · abrir";abrir(r.id);return}x.importado=true;pasSelAtualiza();b.disabled=false;b.dataset.feito="1";b.dataset.cid=r.id;b.classList.add("on");b.textContent="✓ Em Contratos · abrir";
     toast(r.ja_existia?"Esse contrato já estava no módulo Contratos.":"Contrato importado. Toque em “abrir” para completar gestor, fiscal e planilha.",5000)})
   .catch(function(er){b.disabled=false;b.textContent="📥 Importar para Contratos";toast(er.message,5000)})});
+function pasSelIds(){return PAS.itens.filter(function(i){return PAS.sel[i.id]}).map(function(i){return i.id})}
+function pasObj(){return PAS_MODO==="objeto"}
+function pasFeito(x){return pasObj()?x.salvo:x.importado}
+function pasBarraSel(){if(!pode(pasObj()?"licitacoes":"contratos"))return"";
+  return"<div class=\"panel pas-selbar\" id=\"pas-selbar\"><label class=\"pas-ck\"><input type=\"checkbox\" id=\"pas-seltodos\" aria-label=\"Selecionar todos\"></label><span id=\"pas-selinfo\" class=\"pas-selinfo\"></span>"+
+    "<div class=\"pas-selbts\"><button type=\"button\" class=\"btn\" id=\"pas-selimp\">📥 Importar</button><button type=\"button\" class=\"btn danger\" id=\"pas-seldel\">🗑 Apagar dos Contratos</button></div></div>"}
+function pasSelAtualiza(){var bar=$("pas-selbar");if(!bar)return;
+  var ids=pasSelIds(),n=ids.length,tot=PAS.itens.length,imp=ids.filter(function(id){var x=PAS.itens.filter(function(i){return i.id===id})[0];return x&&pasFeito(x)}).length,ob=pasObj();
+  var t=$("pas-seltodos");t.checked=n>0&&n===tot;t.indeterminate=n>0&&n<tot;
+  $("pas-selinfo").innerHTML=n?"<b>"+n+"</b> selecionado"+(n>1?"s":""):"Selecionar todos <small>("+tot+" carregado"+(tot>1?"s":"")+")</small>";
+  var bi=$("pas-selimp"),bd=$("pas-seldel");
+  if(!bi.dataset.ocupado){bi.disabled=!n||imp===n;bi.textContent=ob?(n?"🔔 Acompanhar "+(n-imp):"🔔 Acompanhar"):(n?"📥 Importar "+(n-imp)+(n-imp===1?" contrato":" contratos"):"📥 Importar")}
+  if(!bd.dataset.ocupado&&!bd.dataset.conf){bd.disabled=!imp;bd.textContent=ob?(imp?"🗑 Tirar "+imp+" da Carteira":"🗑 Tirar da Carteira"):(imp?"🗑 Apagar "+imp+" dos Contratos":"🗑 Apagar dos Contratos")}
+  document.querySelectorAll("[data-passel]").forEach(function(c){c.checked=!!PAS.sel[c.dataset.passel];var a=c.closest("article");if(a)a.classList.toggle("pas-on",c.checked)})}
+function pasMarcaLic(x){var a=document.querySelector("[data-pid=\""+(window.CSS&&CSS.escape?CSS.escape(x.id):x.id)+"\"]");if(!a)return;var b=a.querySelector("[data-pasacomp]");if(!b)return;
+  b.classList.toggle("on",!!x.salvo);b.disabled=!!x.salvo;b.textContent=x.salvo?"✓ Na carteira":"🔔 Acompanhar"}
+function pasMarcaCard(x){var b=document.querySelector("[data-pasctr=\""+(window.CSS&&CSS.escape?CSS.escape(x.id):x.id)+"\"]");if(!b)return;
+  if(x.importado){b.classList.add("on");b.dataset.feito="1";if(x.cid)b.dataset.cid=x.cid;b.textContent="✓ Em Contratos · abrir"}
+  else{b.classList.remove("on");delete b.dataset.feito;delete b.dataset.cid;b.textContent="📥 Importar para Contratos"}}
+document.addEventListener("change",function(e){var c=e.target;
+  if(c.dataset&&c.dataset.passel){if(c.checked)PAS.sel[c.dataset.passel]=1;else delete PAS.sel[c.dataset.passel];pasSelAtualiza()}
+  else if(c.id==="pas-seltodos"){PAS.sel={};if(c.checked)PAS.itens.forEach(function(i){PAS.sel[i.id]=1});pasSelAtualiza()}});
+document.addEventListener("click",function(e){var b=e.target.closest("#pas-selimp,#pas-seldel");if(!b||b.disabled)return;
+  var ids=pasSelIds(),itens=PAS.itens.filter(function(i){return PAS.sel[i.id]});
+  var ob=pasObj();
+  if(b.id==="pas-selimp"){var fila=itens.filter(function(i){return!pasFeito(i)}),feitos=0,erros=0,total=fila.length;if(!total)return;
+    b.dataset.ocupado="1";b.disabled=true;$("pas-seldel").disabled=true;
+    (function prox(){if(!fila.length){delete b.dataset.ocupado;PAS.sel={};pasSelAtualiza();
+        if(ob&&feitos)carregarSalvos();toast((ob?feitos+(feitos===1?" licitação foi":" licitações foram")+" para a Carteira, com acompanhamento ligado":feitos+(feitos===1?" contrato importado":" contratos importados")+" para o módulo Contratos")+(erros?". "+erros+" não deu certo (tente de novo).":"."),5000);return}
+      var x=fila.shift();b.textContent=(ob?"Trazendo ":"Importando ")+(total-fila.length)+" de "+total+"…";
+      (ob?api("POST","/passadas/acompanhar",{id:x.id}).then(function(){x.salvo=true;feitos++;pasMarcaLic(x)})
+        :api("POST","/passadas/importar-contrato",x).then(function(r){x.importado=true;x.cid=r.id;feitos++;pasMarcaCard(x)})).catch(function(){erros++}).then(prox)})()}
+  else{var imp=itens.filter(pasFeito);if(!imp.length)return;
+    if(!b.dataset.conf){b.dataset.conf="1";b.textContent=ob?"Confirmar: tirar "+imp.length+" (com arquivos e checklist)":"Confirmar: apagar "+imp.length+" (com aditivos e anexos)";setTimeout(function(){if(b.isConnected&&b.dataset.conf){delete b.dataset.conf;pasSelAtualiza()}},4000);return}
+    delete b.dataset.conf;b.dataset.ocupado="1";b.disabled=true;b.textContent="Apagando…";
+    if(ob){api("POST","/salvos/remover",{ids:imp.map(function(i){return i.id})}).then(function(r){imp.forEach(function(x){x.salvo=false;pasMarcaLic(x)});PAS.sel={};carregarSalvos();
+      toast((r.removidas||0)+(r.removidas===1?" licitação saiu":" licitações saíram")+" da Carteira.",4000)}).catch(function(er){toast(er.message,5000)}).then(function(){delete b.dataset.ocupado;pasSelAtualiza()});return}
+    api("POST","/passadas/apagar-contratos",{ids:imp.map(function(i){return i.id})}).then(function(r){imp.forEach(function(x){x.importado=false;delete x.cid;pasMarcaCard(x)});PAS.sel={};
+      toast((r.apagados||0)+(r.apagados===1?" contrato apagado":" contratos apagados")+" do módulo Contratos.",4000)})
+    .catch(function(er){toast(er.message,5000)}).then(function(){delete b.dataset.ocupado;pasSelAtualiza()})}});
 function cardPassada(x){
   var local=[x.municipio,x.uf].filter(Boolean).join(" / ");
-  return"<article class=\"panel card pas-card\" data-pid=\""+esc(x.id)+"\"><div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
+  return"<article class=\"panel card pas-card"+(PAS.sel[x.id]?" pas-on":"")+"\" data-pid=\""+esc(x.id)+"\"><div class=\"c-top\">"+(pode("licitacoes")?"<label class=\"pas-ck\" title=\"Selecionar\"><input type=\"checkbox\" data-passel=\""+esc(x.id)+"\""+(PAS.sel[x.id]?" checked":"")+" aria-label=\"Selecionar esta licitação\"></label>":"")+"<div class=\"pas-cx\"><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
     "<div class=\"c-val\">"+(x.valor_homologado?"<b>"+fmt.format(x.valor_homologado)+"</b><small>homologado</small>":x.valor_estimado?"<b>"+fmt.format(x.valor_estimado)+"</b><small>estimado</small>":"<small>valor não<br>informado</small>")+"</div></div>"+
     "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+(x.data_publicacao?"<span>"+IC.cal+"Publicada em "+dtBr(x.data_publicacao.replace("T"," ")).split(" às")[0]+"</span>":"")+"</div>"+
     "<div class=\"tags\">"+(x.titulo?"<span class=\"tag\">"+esc(x.titulo)+"</span>":"")+(x.ano&&!x.titulo?"<span class=\"tag\">Ano "+x.ano+"</span>":"")+(x.modalidade?"<span class=\"tag\">"+esc(x.modalidade)+"</span>":"")+(x.srp?"<span class=\"tag srp\">Registro de preços</span>":"")+
@@ -3294,9 +3347,9 @@ function pesquisarPassadas(){
     if(PAS_MODO!=="objeto"){desenhaGanhador(r,q,per);return}
     PAS.itens=PAS.itens.concat(r.itens);
     if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nada encontrado para “"+esc(q)+"”</b>Tente outra palavra ou "+($("pas-ativos").hidden?"um termo mais curto.":"<button type=\"button\" class=\"link\" onclick=\"$('pas-limpar').click()\">limpe os filtros</button>.")+"</div>";return}
-    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(r.total||PAS.itens.length).toLocaleString("pt-BR")+" licitações encerradas encontradas no PNCP"+(per?(per[0]===per[1]?" em "+per[0]:" de "+per[0]+" a "+per[1]):"")+", das mais parecidas com a busca para as menos.</p>"+PAS.itens.map(cardPassada).join("")+
+    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(r.total||PAS.itens.length).toLocaleString("pt-BR")+" licitações encerradas encontradas no PNCP"+(per?(per[0]===per[1]?" em "+per[0]:" de "+per[0]+" a "+per[1]):"")+", das mais parecidas com a busca para as menos.</p>"+pasBarraSel()+PAS.itens.map(cardPassada).join("")+
       (r.tem_mais?"<div class=\"row-end\" style=\"justify-content:center\"><button type=\"button\" class=\"btn\" id=\"pas-mais\">Mais resultados</button></div>":"");
-    var m=$("pas-mais");if(m)m.onclick=function(){PAS.pagina++;m.disabled=true;m.textContent="Carregando…";pesquisarPassadas()}
+    pasSelAtualiza();var m=$("pas-mais");if(m)m.onclick=function(){PAS.pagina++;m.disabled=true;m.textContent="Carregando…";pesquisarPassadas()}
   }).catch(function(x){if(!mais)$("paslist").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>";else toast(x.message,5000)})}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-pasres],[data-pasacomp]");if(!b)return;var card=b.closest("[data-pid]"),id=card.dataset.pid;
   if(b.dataset.pasres){var box=card.querySelector(".pas-res");if(!box.hidden){box.hidden=true;return}box.hidden=false;box.innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Buscando itens e vencedores no PNCP…</div>";
@@ -3304,7 +3357,7 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-pasr
       box.innerHTML=(r.itens.length?"<div class=\"it-wrap\"><table class=\"it-tab\"><thead><tr><th>Item</th><th>Vencedor</th><th>Valor unit.</th></tr></thead><tbody>"+r.itens.map(function(i){
         return"<tr><td>"+esc(i.numero)+". "+esc(i.descricao||"")+(i.situacao?"<small class=\"muted\" style=\"display:block\">"+esc(i.situacao)+"</small>":"")+"</td><td>"+(i.vencedor?(i.cnpj&&i.cnpj.length===14?"<button type=\"button\" class=\"link\" data-forn=\""+esc(i.cnpj)+"\">"+esc(i.vencedor)+"</button>":esc(i.vencedor))+(i.outros?" <small class=\"muted\">(+"+i.outros+")</small>":""):"<span class=\"muted\">—</span>")+"</td><td>"+(i.valor_unitario!=null?moeda(i.valor_unitario):"—")+"</td></tr>"}).join("")+"</tbody></table></div>":"<p class=\"muted\">Sem itens publicados.</p>")+
         (r.documentos.length?"<details class=\"pas-docs\"><summary>"+r.documentos.length+" documento(s)</summary>"+r.documentos.map(function(d){return d.url?"<a href=\""+esc(d.url)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.down+esc(d.titulo||d.tipo||"Documento")+"</a>":""}).join("")+"</details>":"")}).catch(function(x){box.innerHTML="<p class=\"muted\">"+esc(x.message)+"</p>"})}
-  else{b.disabled=true;b.textContent="Trazendo…";api("POST","/passadas/acompanhar",{id:id}).then(function(){b.classList.add("on");b.textContent="✓ Na carteira";toast("Licitação na carteira, em Vencidas, com acompanhamento ligado.",4500);carregarSalvos()}).catch(function(x){b.disabled=false;b.textContent="🔔 Acompanhar";toast(x.message,5000)})}});
+  else{b.disabled=true;b.textContent="Trazendo…";api("POST","/passadas/acompanhar",{id:id}).then(function(){var it=PAS.itens.filter(function(i){return i.id===id})[0];if(it)it.salvo=true;pasSelAtualiza();b.classList.add("on");b.textContent="✓ Na carteira";toast("Licitação na carteira, em Vencidas, com acompanhamento ligado.",4500);carregarSalvos()}).catch(function(x){b.disabled=false;b.textContent="🔔 Acompanhar";toast(x.message,5000)})}});
 /* ---------- convite de evento no WhatsApp ---------- */
 function conviteZap(x){var d=new Date(x.quando.replace(" ","T"));
   var t="📅 *"+x.titulo+"*\n🗓 "+SEM[d.getDay()]+", "+dtBr(x.quando)+(x.descricao?"\n📝 "+x.descricao:"")+"\n\n(Convite enviado pelo Spy)";

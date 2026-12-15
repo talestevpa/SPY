@@ -379,6 +379,28 @@ def importar_contrato_pncp(dados: dict, u: Usuario):
     return {"id": cid, "ja_existia": False}
 
 
+@app.post("/passadas/apagar-contratos", tags=["contratos"])
+def apagar_contratos_pncp(dados: dict, u: Usuario):
+    """Tira do módulo Contratos, de uma vez, os contratos do PNCP selecionados em Licitações passadas."""
+    _exige(u, "contratos")
+    ids = [str(i).strip() for i in (dados.get("ids") or []) if str(i).strip()][:200]
+    if not ids:
+        return {"apagados": 0}
+    empresa = _chave_empresa(u["uid"])
+    chaves = ["pncp:" + i for i in ids]
+    with banco().escrita() as con:
+        cids = [r[0] for r in con.execute(
+            f"SELECT id FROM contratos WHERE empresa=? AND chave_externa IN ({','.join('?' * len(chaves))})",
+            [empresa, *chaves])]
+        arqs = []
+        for cid in cids:
+            arqs += _arquivos_do_contrato(con, cid)
+            con.execute("DELETE FROM contratos WHERE id=?", (cid,))
+    for a in arqs:
+        _apagar(a)
+    return {"apagados": len(cids)}
+
+
 @app.get("/passadas/resultado", tags=["licitações"])
 def resultado_passada(id: str, u: Usuario):
     """Itens, situação e vencedores de uma licitação encerrada."""

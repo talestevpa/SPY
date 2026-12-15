@@ -132,6 +132,19 @@ class TesteRotasContratos(unittest.TestCase):
         m.editar_usuario(r["id"], m.DadosPessoa(nome="Maria S.", email="maria2@empresa.com", cpf=CPF, cnpj=CNPJ), self.adm)
         self.assertTrue(auth.autenticar(self.b, "maria2@empresa.com", "segredo123"))
 
+    def test_importar_e_apagar_em_lote(self):
+        m = self.m
+        m.atualizar_conta(m.Conta(nome="Tales", email="tales@spy.com", cpf=CPF, cnpj=CNPJ), self.adm)
+        ids = ["08348971000139-2-000093/2024", "08348971000139-2-000094/2024"]
+        with mock.patch.object(m.passadas, "_buscar", side_effect=RuntimeError("off")):
+            for i in ids:
+                self.assertFalse(m.importar_contrato_pncp({"id": i, "objeto": "Coleta", "valor": 10}, self.adm)["ja_existia"])
+            self.assertTrue(m.importar_contrato_pncp({"id": ids[0]}, self.adm)["ja_existia"])
+        self.assertEqual(m.listar_contratos(self.adm)["contagem"]["todos"], 2)
+        self.assertEqual(m.apagar_contratos_pncp({"ids": [ids[0], "nao-existe"]}, self.adm)["apagados"], 1)
+        self.assertEqual(m.apagar_contratos_pncp({"ids": []}, self.adm)["apagados"], 0)
+        self.assertEqual(m.listar_contratos(self.adm)["contagem"]["todos"], 1)
+
     def test_contratos_completo(self):
         m = self.m
         m.atualizar_conta(m.Conta(nome="Tales", email="tales@spy.com", cpf=CPF, cnpj=CNPJ), self.adm)
