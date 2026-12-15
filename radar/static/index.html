@@ -505,14 +505,6 @@ html[data-tema="escuro"] .hab-bar{background:rgba(255,255,255,.1)}
 .l-app-h b{display:block;color:var(--ink)}
 .l-app-h small{color:var(--muted);font-size:.82rem}
 .l-app .btn{justify-content:center;padding:10px;font-size:.95rem}
-.l-passos{margin:8px 0 0;padding-left:20px;display:grid;gap:8px}
-.guia-ios{position:fixed;inset:0;z-index:999;background:rgba(3,8,20,.72);display:flex;flex-direction:column;justify-content:flex-end;padding:16px 16px calc(96px + env(safe-area-inset-bottom))}
-.guia-ios .panel{padding:18px;border-radius:16px;font-size:.95rem}
-.guia-ios h3{margin:0 0 4px;font-size:1.05rem}
-.guia-ios .g-x{margin-top:12px;width:100%;justify-content:center}
-.guia-seta{position:fixed;left:24%;bottom:calc(30px + env(safe-area-inset-bottom));font-size:2.4rem;color:#5ea0ff;animation:guiaPula 1s ease-in-out infinite;text-shadow:0 2px 10px rgba(0,0,0,.6)}
-@keyframes guiaPula{50%{transform:translateY(10px)}}
-.l-ic{display:inline-block;padding:0 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-weight:700}
 .l-inst p{margin:6px 0 0;font-size:.86rem;line-height:1.5;color:var(--ink)}
 .l-form .l-app label{margin:0}
 @media (max-width:900px){
@@ -1120,7 +1112,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
         <button class="btn" type="button" id="lbaixar">Baixar o app</button>
         <div class="l-inst" id="linst" hidden>
           <p id="linst-android"><b>Android (Chrome):</b> toque nos três pontinhos ⋮ no canto de cima e depois em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p>
-          <div id="linst-ios"></div>
+          <p id="linst-ios"><b>iPhone (Safari):</b> toque no botão Compartilhar <span aria-hidden="true">⬆︎</span> embaixo e depois em <b>Adicionar à Tela de Início</b>.</p>
           <p id="linst-pc"><b>Computador (Chrome ou Edge):</b> clique no ícone de instalar ⊕ no fim da barra de endereço.</p>
         </div>
       </div>
@@ -2226,16 +2218,7 @@ window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();pro
 (function(){var inst=window.matchMedia&&matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(inst)return;$("lapp").hidden=false;
   var ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/android/i.test(ua);
   $("linst-ios").hidden=!ios&&and;$("linst-android").hidden=ios;$("linst-pc").hidden=ios||and;
-  if(ios){$("lbaixar").textContent="📲 Instalar no iPhone";$("lbaixar").onclick=guiaIphone;return}
   $("lbaixar").onclick=function(){if(promptInstalar){promptInstalar.prompt();promptInstalar.userChoice.then(function(c){promptInstalar=null;if(c&&c.outcome==="accepted")$("lapp").hidden=true})}else{var l=$("linst");l.hidden=!l.hidden}}})();
-function guiaIphone(){
-  var d=document.createElement("div");d.className="guia-ios";d.setAttribute("role","dialog");
-  d.innerHTML="<div class=\"panel\"><h3>Instalar o Spy no iPhone</h3><p class=\"meta\">A Apple só deixa instalar pelo menu do Safari. São 4 toques:</p><ol class=\"l-passos\">"+
-    "<li>Toque no botão <span class=\"l-ic\">☰</span> ao lado do endereço, aqui embaixo (ou em <span class=\"l-ic\">⬆︎</span> se ele aparecer).</li>"+
-    "<li>Toque em <b>Compartilhar</b>.</li><li>Toque em <b>Adicionar à Tela de Início</b> (se não aparecer, toque em <b>Mais</b> ou role a lista).</li>"+
-    "<li>Deixe ligado <b>Abrir como App Web</b> e toque em <b>Adicionar</b>.</li></ol>"+
-    "<button type=\"button\" class=\"btn g-x\">Entendi</button></div><div class=\"guia-seta\" aria-hidden=\"true\">⬇︎</div>";
-  document.body.appendChild(d);d.querySelector(".g-x").onclick=function(){d.remove()};d.addEventListener("click",function(e){if(e.target===d)d.remove()})}
 window.addEventListener("appinstalled",function(){$("lapp").hidden=true;$("binstalar").hidden=true});
 $("binstalar").onclick=function(){if(!promptInstalar)return;promptInstalar.prompt();promptInstalar.userChoice.then(function(){promptInstalar=null;$("binstalar").hidden=true})};
 if("serviceWorker"in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/sw.js").catch(function(){})})}
