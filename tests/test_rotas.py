@@ -49,6 +49,13 @@ class TesteRotas(unittest.TestCase):
         self.assertEqual(c["email"], "eu@empresa.com")
         self.assertFalse(c["whatsapp_automatico"])
 
+    def test_renovar_sessao(self):
+        m = self.m
+        t = m.renovar_sessao(self.u)["token"]
+        d = auth.ler_token(t, m.estado["segredo"])
+        self.assertEqual(d["uid"], 1)
+        self.assertGreater(d["exp"] - datetime.now().timestamp(), 29 * 86400)
+
     def test_agenda_ics(self):
         m = self.m
         m.salvar(m.NovoSalvo(licitacao_id=self.lic, nota=None, etapa=None), self.u)

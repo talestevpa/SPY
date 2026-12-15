@@ -140,7 +140,7 @@ Admin = Annotated[dict, Depends(somente_admin)]
 class Login(BaseModel):
     usuario: str = Field(description="e-mail (ou o usuário antigo do administrador)")
     senha: str
-    lembrar: bool = False  # mantém conectado por 30 dias
+    lembrar: bool = False  # mantém conectado por 30 dias (renovados a cada vez que abre)
     codigo: str | None = None  # código do aplicativo autenticador (verificação em duas etapas)
 
 
@@ -196,6 +196,16 @@ def _pessoa(r) -> dict:
 @app.get("/modulos", tags=["login"])
 def lista_modulos(u: Usuario):
     return [{"chave": k, "nome": n, "descricao": dsc} for k, n, dsc in auth.MODULOS]
+
+
+@app.post("/auth/renovar", tags=["login"])
+def renovar_sessao(u: Usuario):
+    """Quem marcou "Lembrar meu login" ganha mais 30 dias toda vez que abre o Spy (só sai se tocar em Sair)."""
+    with banco().conexao() as con:
+        r = con.execute("SELECT id, admin, ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    if not r or not r["ativo"]:
+        raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
+    return {"token": auth.criar_token(r["id"], bool(r["admin"]), estado["segredo"], 24 * 30)}
 
 
 @app.get("/auth/eu", tags=["login"])

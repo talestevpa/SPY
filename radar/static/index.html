@@ -505,6 +505,8 @@ html[data-tema="escuro"] .hab-bar{background:rgba(255,255,255,.1)}
 .l-app-h b{display:block;color:var(--ink)}
 .l-app-h small{color:var(--muted);font-size:.82rem}
 .l-app .btn{justify-content:center;padding:10px;font-size:.95rem}
+.l-passos{margin:8px 0 0;padding-left:20px;display:grid;gap:6px}
+.l-ic{display:inline-block;padding:0 6px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-weight:700}
 .l-inst p{margin:6px 0 0;font-size:.86rem;line-height:1.5;color:var(--ink)}
 .l-form .l-app label{margin:0}
 @media (max-width:900px){
@@ -1097,13 +1099,13 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
       </div>
     </section>
     <section class="e-cartao">
-      <form id="lform" novalidate>
+      <form id="lform" method="post" action="/" autocomplete="on" novalidate>
       <h1>Entrar no Spy</h1>
       <p class="s">Use o seu e-mail e a senha.</p>
-      <label for="lu">E-mail</label><input id="lu" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@empresa.com.br" required>
-      <label for="lp">Senha</label><input id="lp" type="password" autocomplete="current-password" required>
+      <label for="lu">E-mail</label><input id="lu" name="username" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@empresa.com.br" required>
+      <label for="lp">Senha</label><input id="lp" name="password" type="password" autocomplete="current-password" required>
       <div id="l2fa" hidden><label for="lcod">Código do aplicativo autenticador</label><input id="lcod" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"><small class="muted">Abra o Google Authenticator (ou similar) e digite os 6 números do Spy.</small></div>
-      <label class="lembrar"><input type="checkbox" id="lrem" checked> Manter conectado neste aparelho por 30 dias</label>
+      <label class="lembrar"><input type="checkbox" id="lrem" checked> Lembrar meu login neste aparelho</label>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn-primary" type="submit">Entrar</button>
       <div class="l-app" id="lapp" hidden>
@@ -1112,7 +1114,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
         <button class="btn" type="button" id="lbaixar">Baixar o app</button>
         <div class="l-inst" id="linst" hidden>
           <p id="linst-android"><b>Android (Chrome):</b> toque nos três pontinhos ⋮ no canto de cima e depois em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p>
-          <p id="linst-ios"><b>iPhone (Safari):</b> toque no botão Compartilhar <span aria-hidden="true">⬆︎</span> embaixo e depois em <b>Adicionar à Tela de Início</b>.</p>
+          <div id="linst-ios"><b>No iPhone são 3 toques</b> (a Apple não deixa instalar sozinho):<ol class="l-passos"><li>Toque em <b>Compartilhar</b> <span class="l-ic" aria-hidden="true">⬆︎</span> na barra do Safari (às vezes fica dentro do botão <b>⋯</b>).</li><li>Role e toque em <b>Adicionar à Tela de Início</b>.</li><li>Toque em <b>Adicionar</b>. Pronto: o Spy fica com ícone e abre em tela cheia.</li></ol></div>
           <p id="linst-pc"><b>Computador (Chrome ou Edge):</b> clique no ícone de instalar ⊕ no fim da barra de endereço.</p>
         </div>
       </div>
@@ -1598,18 +1600,30 @@ function idPath(id){return id.split("/").map(encodeURIComponent).join("/")}
 function erro(e){$("gerr").textContent=e.message||String(e)}
 
 /* ---------- login ---------- */
-function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus()}
-function sair(){token=null;try{localStorage.removeItem(KT);sessionStorage.removeItem(KT)}catch(e){}mostrarLogin()}
+function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus();entrarComSenhaGuardada()}
+function sair(){token=null;try{localStorage.removeItem(KT);sessionStorage.removeItem(KT);sessionStorage.setItem("spy_saiu","1")}catch(e){}if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess().catch(function(){});mostrarLogin()}
+/* Chrome/Android: preenche e entra sozinho com a senha guardada (não depois de tocar em Sair) */
+function entrarComSenhaGuardada(){
+  try{if(sessionStorage.getItem("spy_saiu")||!window.PasswordCredential||!navigator.credentials)return}catch(e){return}
+  navigator.credentials.get({password:true,mediation:"optional"}).then(function(c){if(!c||!c.password||token)return;$("lu").value=c.id;$("lp").value=c.password;$("lrem").checked=true;$("lform").requestSubmit?$("lform").requestSubmit():$("lform").dispatchEvent(new Event("submit",{cancelable:true}))}).catch(function(){})}
 $("lform").addEventListener("submit",function(e){
   e.preventDefault();$("lerr").textContent="";
   var b=this.querySelector("button");b.disabled=true;
   api("POST","/auth/login",{usuario:$("lu").value.trim(),senha:$("lp").value,lembrar:$("lrem").checked,codigo:$("l2fa").hidden?null:$("lcod").value.trim()})
-  .then(function(r){$("l2fa").hidden=true;$("lcod").value="";token=r.token;try{if($("lrem").checked){localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("lu").value.trim())}else{sessionStorage.setItem(KT,token);localStorage.removeItem("radar_usuario")}}catch(x){}$("lp").value="";iniciar()})
+  .then(function(r){$("l2fa").hidden=true;$("lcod").value="";token=r.token;try{if($("lrem").checked){localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("lu").value.trim())}else{sessionStorage.setItem(KT,token);localStorage.removeItem("radar_usuario")}}catch(x){}var em=$("lu").value.trim(),pw=$("lp").value;
+    /* Android/Chrome: guarda e-mail e senha no gerenciador de senhas (no iPhone o próprio Safari oferece salvar no Chaves) */
+    if($("lrem").checked&&window.PasswordCredential&&navigator.credentials)try{navigator.credentials.store(new PasswordCredential({id:em,password:pw,name:em})).catch(function(){})}catch(x){}
+    try{sessionStorage.removeItem("spy_saiu")}catch(x){}
+    /* Android: aproveita o toque no Entrar para oferecer instalar o app (uma vez) */
+    if(promptInstalar)try{if(!localStorage.getItem("spy_ofereceu_app")){localStorage.setItem("spy_ofereceu_app","1");promptInstalar.prompt();promptInstalar.userChoice.then(function(){promptInstalar=null;$("binstalar").hidden=true}).catch(function(){})}}catch(x){}
+    setTimeout(function(){$("lp").value=""},1500);iniciar()})
   .catch(function(x){if(x.message==="codigo_2fa"){$("l2fa").hidden=false;$("lcod").focus();$("lerr").textContent=""}else $("lerr").textContent=x.message}).then(function(){b.disabled=false})});
 $("sair").onclick=sair;
 
+function renovarSessao(){var fixo=false;try{fixo=localStorage.getItem(KT)===token}catch(e){}if(!fixo)return;
+  api("POST","/auth/renovar").then(function(r){if(r&&r.token){token=r.token;try{localStorage.setItem(KT,token)}catch(e){}}}).catch(function(){})}
 function iniciar(){
-  api("GET","/auth/eu").then(function(u){
+  api("GET","/auth/eu").then(function(u){renovarSessao();
     me=u;aplicarModulos();avisoCadastro();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("bcoleta").hidden=!u.admin;$("t-adm").hidden=!u.admin;
     $("login").hidden=true;$("app").hidden=false;if(window.radarCeu)radarCeu();
     carregarNotificacoes();
@@ -2206,6 +2220,7 @@ window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();pro
 (function(){var inst=window.matchMedia&&matchMedia("(display-mode: standalone)").matches||navigator.standalone;if(inst)return;$("lapp").hidden=false;
   var ua=navigator.userAgent,ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/android/i.test(ua);
   $("linst-ios").hidden=!ios&&and;$("linst-android").hidden=ios;$("linst-pc").hidden=ios||and;
+  if(ios){$("linst").hidden=false;$("lbaixar").hidden=true}
   $("lbaixar").onclick=function(){if(promptInstalar){promptInstalar.prompt();promptInstalar.userChoice.then(function(c){promptInstalar=null;if(c&&c.outcome==="accepted")$("lapp").hidden=true})}else{var l=$("linst");l.hidden=!l.hidden}}})();
 window.addEventListener("appinstalled",function(){$("lapp").hidden=true;$("binstalar").hidden=true});
 $("binstalar").onclick=function(){if(!promptInstalar)return;promptInstalar.prompt();promptInstalar.userChoice.then(function(){promptInstalar=null;$("binstalar").hidden=true})};
