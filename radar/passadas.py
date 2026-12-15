@@ -10,6 +10,23 @@ log = logging.getLogger("radar.passadas")
 
 BUSCA = "https://pncp.gov.br/api/search/"
 ESFERAS = {"federal": "F", "estadual": "E", "municipal": "M", "distrital": "D"}
+# códigos de modalidade do PNCP (agrupados como o usuário pensa)
+MODALIDADES = {"pregao": "6|7", "concorrencia": "4|5", "dispensa": "8", "inexigibilidade": "9",
+               "leilao": "1|13", "credenciamento": "12", "concurso": "3", "dialogo": "2"}
+ANO_MIN = 2021   # o PNCP começou a receber contratações em 2021
+
+
+def anos_periodo(ano_de: int | None, ano_ate: int | None, ano_atual: int | None = None) -> list[int]:
+    """Lista de anos do período pedido (o PNCP filtra pelo ano da contratação)."""
+    import datetime
+    atual = ano_atual or datetime.date.today().year
+    if not ano_de and not ano_ate:
+        return []
+    de = max(ANO_MIN, min(int(ano_de or ANO_MIN), atual))
+    ate = max(ANO_MIN, min(int(ano_ate or atual), atual))
+    if de > ate:
+        de, ate = ate, de
+    return list(range(de, ate + 1))
 
 
 def _buscar(url: str):
@@ -23,10 +40,17 @@ def _num(v):
         return None
 
 
+def _ano(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def converter(i: dict) -> dict:
     controle = i.get("numero_controle_pncp")
     cnpj, ano, seq = i.get("orgao_cnpj"), i.get("ano"), i.get("numero_sequencial")
-    return {"id": controle, "titulo": i.get("title"), "objeto": " ".join(str(i.get("description") or "").split()),
+    return {"id": controle, "ano": _ano(ano), "titulo": i.get("title"), "objeto": " ".join(str(i.get("description") or "").split()),
             "orgao": i.get("orgao_nome"), "unidade": i.get("unidade_nome"), "municipio": i.get("municipio_nome"), "uf": i.get("uf"),
             "esfera": i.get("esfera_nome"), "modalidade": i.get("modalidade_licitacao_nome"), "situacao": i.get("situacao_nome"),
             "srp": bool(i.get("srp")), "cancelado": bool(i.get("cancelado")),
@@ -37,7 +61,8 @@ def converter(i: dict) -> dict:
             "link": f"https://pncp.gov.br/app/editais/{cnpj}/{ano}/{seq}" if cnpj and ano and seq else None}
 
 
-def pesquisar(q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1, buscar=None) -> dict:
+def pesquisar(q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1, buscar=None,
+              ano_de: int | None = None, ano_ate: int | None = None, modalidade: str | None = None) -> dict:
     buscar = buscar or _buscar
     params = {"q": q, "tipos_documento": "edital", "ordenacao": "-data", "pagina": max(1, pagina), "tam_pagina": 20,
               "status": "encerradas"}
@@ -45,10 +70,17 @@ def pesquisar(q: str, uf: str | None = None, esfera: str | None = None, pagina: 
         params["ufs"] = uf.upper()
     if esfera in ESFERAS:
         params["esferas"] = ESFERAS[esfera]
+    anos = anos_periodo(ano_de, ano_ate)
+    if anos:
+        params["anos"] = "|".join(map(str, anos))
+    if modalidade in MODALIDADES:
+        params["modalidades"] = MODALIDADES[modalidade]
     dados = buscar(BUSCA + "?" + urllib.parse.urlencode(params)) or {}
     itens = [converter(i) for i in dados.get("items") or [] if i.get("numero_controle_pncp")]
     if uf:   # garante o filtro mesmo se o PNCP ignorar o parâmetro
         itens = [i for i in itens if (i["uf"] or "").upper() == uf.upper()]
+    if anos:   # idem para o período
+        itens = [i for i in itens if i["ano"] is None or i["ano"] in anos]
     return {"total": dados.get("total") or len(itens), "pagina": pagina, "itens": itens}
 
 

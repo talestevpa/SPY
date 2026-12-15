@@ -946,7 +946,9 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .it-tab .venc{display:block;color:var(--teal,#22c3a6);font-size:.78rem;margin-top:3px}
 .it-wrap{max-height:62vh;overflow:auto}
 .pre-form{display:grid;grid-template-columns:1fr 170px 170px auto;gap:10px;padding:12px;margin-bottom:16px}
-@media (max-width:700px){.pre-form{grid-template-columns:1fr 1fr}.pre-form #pq,.pre-form #pas-q{grid-column:1/-1}.pre-form button{grid-column:1/-1}}
+#pasform{grid-template-columns:repeat(4,1fr)}#pasform #pas-q{grid-column:1/4}#pasform button{grid-column:4;grid-row:1}
+.pas-ativos{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-6px 0 12px}.pas-ativos .tag{margin:0}
+@media (max-width:700px){.pre-form{grid-template-columns:1fr 1fr}#pasform{grid-template-columns:1fr 1fr}#pasform button{grid-column:1/-1;grid-row:auto;order:9}.pre-form #pq,.pre-form #pas-q{grid-column:1/-1}.pre-form button{grid-column:1/-1}}
 .pre-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
 .pre-kpis .k{padding:12px 14px}.pre-kpis .k small{display:block;color:var(--muted);font-size:.74rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .pre-kpis .k b{font-size:1.25rem;font-family:var(--serif,inherit)}
@@ -1362,8 +1364,13 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
     <input class="ctl" id="pas-q" placeholder="Ex.: manutenção predial, pneus, merenda" aria-label="O que procurar">
     <select class="ctl" id="pas-uf" aria-label="Estado"><option value="">Brasil todo</option></select>
     <select class="ctl" id="pas-esf" aria-label="Esfera"><option value="">Todas as esferas</option><option value="federal">Federal</option><option value="estadual">Estadual</option><option value="municipal">Municipal</option></select>
+    <select class="ctl" id="pas-per" aria-label="Período"><option value="">Qualquer ano</option></select>
+    <select class="ctl" id="pas-mod" aria-label="Modalidade"><option value="">Todas as modalidades</option><option value="pregao">Pregão</option><option value="concorrencia">Concorrência</option><option value="dispensa">Dispensa</option><option value="inexigibilidade">Inexigibilidade</option><option value="credenciamento">Credenciamento</option><option value="leilao">Leilão</option><option value="concurso">Concurso</option><option value="dialogo">Diálogo competitivo</option></select>
+    <select class="ctl pas-int" id="pas-de" aria-label="Do ano" hidden></select>
+    <select class="ctl pas-int" id="pas-ate" aria-label="Até o ano" hidden></select>
     <button class="btn-primary" type="submit">Pesquisar</button>
   </form>
+  <div id="pas-ativos" class="pas-ativos" hidden></div>
   <div class="cards" id="paslist"><div class="panel empty"><b>Digite o que procura</b>Ex.: "pavimentação", "material de limpeza", "locação de veículos".</div></div>
 </div>
 
@@ -3116,16 +3123,37 @@ document.addEventListener("click",function(e){var b=e.target.closest("[data-mov]
   atualizaSalvo(id,{acompanhar:on},true).then(function(){toast(on?"Acompanhamento ligado: o Spy avisa quando a licitação se mexer.":"Acompanhamento desligado.",3500)})});
 
 /* ---------- licitações passadas ---------- */
-var PAS={q:"",pagina:1,itens:[]},PAS_OK=false;
+var PAS={q:"",pagina:1,itens:[]},PAS_OK=false,PAS_ANO=new Date().getFullYear(),PAS_MOD={pregao:"Pregão",concorrencia:"Concorrência",dispensa:"Dispensa",inexigibilidade:"Inexigibilidade",credenciamento:"Credenciamento",leilao:"Leilão",concurso:"Concurso",dialogo:"Diálogo competitivo"};
+function pasAnos(){var a=[];for(var y=PAS_ANO;y>=2021;y--)a.push(y);return a}
+function pasPeriodo(){var v=$("pas-per").value;
+  if(!v)return null;if(v==="int"){var d=+$("pas-de").value,t=+$("pas-ate").value;return d>t?[t,d]:[d,t]}
+  if(v.charAt(0)==="u"){var n=+v.slice(1);return[Math.max(2021,PAS_ANO-n+1),PAS_ANO]}return[+v,+v]}
+function pasGuardar(){try{localStorage.setItem("spy_pas",JSON.stringify({uf:$("pas-uf").value,esf:$("pas-esf").value,per:$("pas-per").value,mod:$("pas-mod").value,de:$("pas-de").value,ate:$("pas-ate").value}))}catch(e){}}
+function pasAtivos(){var c=[],p=pasPeriodo(),b=$("pas-ativos");
+  if($("pas-uf").value)c.push($("pas-uf").value);if($("pas-esf").value)c.push($("pas-esf").selectedOptions[0].textContent);
+  if(p)c.push(p[0]===p[1]?"Ano "+p[0]:p[0]+" a "+p[1]);if($("pas-mod").value)c.push(PAS_MOD[$("pas-mod").value]);
+  b.hidden=!c.length;b.innerHTML=c.map(function(t){return"<span class=\"tag\">"+esc(t)+"</span>"}).join("")+(c.length?"<button type=\"button\" class=\"link\" id=\"pas-limpar\">Limpar filtros</button>":"");
+  var l=$("pas-limpar");if(l)l.onclick=function(){["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();pasMudou()}}
+function pasIntervalo(){var on=$("pas-per").value==="int";$("pas-de").hidden=!on;$("pas-ate").hidden=!on}
+function pasMudou(){pasIntervalo();pasGuardar();pasAtivos();if($("pas-q").value.trim().length>=3){PAS.pagina=1;PAS.itens=[];pesquisarPassadas()}}
 function iniciarPassadas(){if(PAS_OK)return;PAS_OK=true;
   $("pas-uf").innerHTML="<option value=\"\">Brasil todo</option>"+UFS.map(function(u){return"<option>"+u+"</option>"}).join("");
+  var anos=pasAnos();
+  $("pas-per").innerHTML="<option value=\"\">Qualquer ano</option><option value=\"u2\">Últimos 2 anos</option><option value=\"u3\">Últimos 3 anos</option>"+
+    anos.map(function(y){return"<option value=\""+y+"\">"+y+"</option>"}).join("")+"<option value=\"int\">Escolher intervalo…</option>";
+  $("pas-de").innerHTML=anos.slice().reverse().map(function(y){return"<option value=\""+y+"\">De "+y+"</option>"}).join("");
+  $("pas-ate").innerHTML=anos.map(function(y){return"<option value=\""+y+"\">Até "+y+"</option>"}).join("");
+  $("pas-de").value=Math.max(2021,PAS_ANO-2);$("pas-ate").value=PAS_ANO;
+  try{var g=JSON.parse(localStorage.getItem("spy_pas")||"{}");["uf","esf","per","mod","de","ate"].forEach(function(k){if(g[k]!=null){var el=$("pas-"+k);el.value=g[k];if(el.value!==g[k])el.value=el.options[0]?el.options[0].value:""}})}catch(e){}
+  pasIntervalo();pasAtivos();
+  ["pas-uf","pas-esf","pas-per","pas-mod","pas-de","pas-ate"].forEach(function(i){$(i).addEventListener("change",pasMudou)});
   $("pasform").addEventListener("submit",function(e){e.preventDefault();PAS.pagina=1;PAS.itens=[];pesquisarPassadas()})}
 function cardPassada(x){
   var local=[x.municipio,x.uf].filter(Boolean).join(" / ");
   return"<article class=\"panel card pas-card\" data-pid=\""+esc(x.id)+"\"><div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
     "<div class=\"c-val\">"+(x.valor_homologado?"<b>"+fmt.format(x.valor_homologado)+"</b><small>homologado</small>":x.valor_estimado?"<b>"+fmt.format(x.valor_estimado)+"</b><small>estimado</small>":"<small>valor não<br>informado</small>")+"</div></div>"+
     "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+(x.data_publicacao?"<span>"+IC.cal+"Publicada em "+dtBr(x.data_publicacao.replace("T"," ")).split(" às")[0]+"</span>":"")+"</div>"+
-    "<div class=\"tags\">"+(x.titulo?"<span class=\"tag\">"+esc(x.titulo)+"</span>":"")+(x.modalidade?"<span class=\"tag\">"+esc(x.modalidade)+"</span>":"")+(x.srp?"<span class=\"tag srp\">Registro de preços</span>":"")+
+    "<div class=\"tags\">"+(x.titulo?"<span class=\"tag\">"+esc(x.titulo)+"</span>":"")+(x.ano&&!x.titulo?"<span class=\"tag\">Ano "+x.ano+"</span>":"")+(x.modalidade?"<span class=\"tag\">"+esc(x.modalidade)+"</span>":"")+(x.srp?"<span class=\"tag srp\">Registro de preços</span>":"")+
       (x.cancelado?"<span class=\"tag alerta\">Cancelada</span>":x.situacao?"<span class=\"tag\">"+esc(x.situacao)+"</span>":"")+(x.tem_resultado?"<span class=\"tag srp\">Com resultado</span>":"")+(x.tem_ata?"<span class=\"tag\">Tem ata</span>":"")+"</div>"+
     "<div class=\"pas-res\" hidden></div>"+
     "<div class=\"c-act\"><button type=\"button\" class=\"btn\" data-pasres=\"1\">🏁 Ver resultado</button>"+
@@ -3135,10 +3163,11 @@ function pesquisarPassadas(){
   var q=$("pas-q").value.trim();if(q.length<3){$("paslist").innerHTML="<div class=\"panel empty\"><b>Escreva pelo menos 3 letras</b></div>";return}
   PAS.q=q;var mais=PAS.pagina>1;
   if(!mais)$("paslist").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Pesquisando no PNCP…</div>";
-  api("GET","/passadas?q="+encodeURIComponent(q)+($("pas-uf").value?"&uf="+$("pas-uf").value:"")+($("pas-esf").value?"&esfera="+$("pas-esf").value:"")+"&pagina="+PAS.pagina).then(function(r){
+  var per=pasPeriodo();
+  api("GET","/passadas?q="+encodeURIComponent(q)+($("pas-uf").value?"&uf="+$("pas-uf").value:"")+($("pas-esf").value?"&esfera="+$("pas-esf").value:"")+(per?"&ano_de="+per[0]+"&ano_ate="+per[1]:"")+($("pas-mod").value?"&modalidade="+$("pas-mod").value:"")+"&pagina="+PAS.pagina).then(function(r){
     PAS.itens=PAS.itens.concat(r.itens);
-    if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nada encontrado para “"+esc(q)+"”</b>Tente outra palavra ou tire o filtro de estado.</div>";return}
-    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(r.total||PAS.itens.length).toLocaleString("pt-BR")+" licitações encerradas encontradas no PNCP, das mais novas para as mais antigas.</p>"+PAS.itens.map(cardPassada).join("")+
+    if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nada encontrado para “"+esc(q)+"”</b>Tente outra palavra ou "+($("pas-ativos").hidden?"um termo mais curto.":"<button type=\"button\" class=\"link\" onclick=\"$('pas-limpar').click()\">limpe os filtros</button>.")+"</div>";return}
+    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(r.total||PAS.itens.length).toLocaleString("pt-BR")+" licitações encerradas encontradas no PNCP"+(per?(per[0]===per[1]?" em "+per[0]:" de "+per[0]+" a "+per[1]):"")+", das mais parecidas com a busca para as menos.</p>"+PAS.itens.map(cardPassada).join("")+
       (r.itens.length>=20?"<div class=\"row-end\" style=\"justify-content:center\"><button type=\"button\" class=\"btn\" id=\"pas-mais\">Mais resultados</button></div>":"");
     var m=$("pas-mais");if(m)m.onclick=function(){PAS.pagina++;m.disabled=true;m.textContent="Carregando…";pesquisarPassadas()}
   }).catch(function(x){if(!mais)$("paslist").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>";else toast(x.message,5000)})}

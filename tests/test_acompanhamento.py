@@ -105,6 +105,19 @@ class TesteAcompanhamento(unittest.TestCase):
         with self.assertRaises(ValueError):
             passadas.resultado(self.b, "x", f)
 
+    def test_passadas_periodo(self):
+        self.assertEqual(passadas.anos_periodo(None, None, 2026), [])
+        self.assertEqual(passadas.anos_periodo(2024, 2026, 2026), [2024, 2025, 2026])
+        self.assertEqual(passadas.anos_periodo(2026, 2019, 2026), list(range(2021, 2027)))
+        urls = []
+        def f(url):
+            urls.append(url)
+            return {"total": 2, "items": [{"numero_controle_pncp": "1", "ano": 2023}, {"numero_controle_pncp": "2", "ano": 2025}]}
+        r = passadas.pesquisar("pneus", ano_de=2024, ano_ate=2025, modalidade="pregao", buscar=f)
+        self.assertIn("anos=2024%7C2025", urls[0])
+        self.assertIn("modalidades=6%7C7", urls[0])
+        self.assertEqual([i["id"] for i in r["itens"]], ["2"])
+
 
 if __name__ == "__main__":
     unittest.main()
