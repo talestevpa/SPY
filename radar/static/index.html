@@ -1367,6 +1367,21 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
 .ass-ciclo{font-size:.82rem;margin:8px 0 0}
 .e-selo{display:flex;width:fit-content;align-items:center;gap:6px;font-size:.86rem;font-weight:700;color:#06211c;background:#5fd4bd;border-radius:999px;padding:6px 14px;margin:0 0 14px;box-shadow:0 6px 20px rgba(95,212,189,.25)}
 .l-lembra-info{display:block;font-size:.76rem;line-height:1.4;color:var(--muted);margin:6px 0 0 26px}
+.aviso-topo.aviso-master,html[data-tema="escuro"] .aviso-topo.aviso-master{background:#3b2a6b;color:#fff}.aviso-master a{color:#c8b8ff;font-weight:700;white-space:nowrap}
+.emp-bloco{border-bottom:1px solid var(--line)}.emp-bloco:last-child{border-bottom:0}
+.emp-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:14px 18px;background:rgba(0,0,0,.03)}
+html[data-tema="escuro"] .emp-cab{background:rgba(255,255,255,.03)}
+.emp-cab b{display:block;font-size:1rem}.emp-cab small{color:var(--muted);font-size:.8rem}
+.emp-cab .acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.emp-cab .mods{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.emp-rot{font-size:.74rem;color:var(--muted);margin-right:2px}
+.emp-bloco.master .emp-cab{background:rgba(124,92,255,.08)}
+.emp-mods{padding:10px 18px 14px;border-top:1px dashed var(--line2)}
+.emp-mods-l{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0 10px}.emp-mods-l label{display:flex;gap:6px;align-items:center;font-size:.88rem;cursor:pointer}
+.emp-mods .acts{display:flex;gap:8px;align-items:center}
+.eq-mods{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.eq-mods-ed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 18px 14px 70px;border-top:1px dashed var(--line2);background:rgba(0,0,0,.03)}html[data-tema="escuro"] .eq-mods-ed{background:rgba(255,255,255,.03)}.eq-mods-ed .meta{width:100%;margin:0}.eq-mods-ed label{display:flex;gap:5px;align-items:center;font-size:.85rem}
+.btn-primary.sm{padding:6px 14px;font-size:.82rem}
 </style>
 </head>
 <body>
@@ -1491,6 +1506,7 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
     </div>
   </div>
 </header>
+<div class="aviso-topo aviso-master" id="aver" hidden>👁 Você está no ambiente de <b id="aver-t"></b> como usuário master. Tudo o que fizer aqui vale para essa empresa. <a href="#" id="aver-sair">Sair do ambiente</a></div>
 <div class="aviso-topo" id="aass" hidden><span id="aass-t"></span> <a href="#" data-v="ass">Ver assinatura</a></div>
 <div class="aviso-topo" id="acad" hidden>Complete seu cadastro: <b>nome, e-mail, CPF e CNPJ da empresa</b>. O e-mail passa a ser o seu login. <a href="#" data-v="cta">Completar agora</a></div>
 
@@ -1887,7 +1903,7 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
   <div class="acts"><button class="btn-primary" type="button" id="unovo">+ Novo usuário</button></div></div>
   <div class="kpis k4" id="ukpis"></div>
   <div class="panel ctr-filtro">
-    <div class="pills" id="ufil" role="group" aria-label="Filtrar usuários"><button type="button" class="pill" data-ufil="todos" aria-pressed="true">Todos</button><button type="button" class="pill" data-ufil="ativos" aria-pressed="false">Ativos</button><button type="button" class="pill" data-ufil="bloqueados" aria-pressed="false">Bloqueados</button><button type="button" class="pill" data-ufil="admins" aria-pressed="false">Administradores</button></div>
+    <div class="pills" id="ufil" role="group" aria-label="Filtrar usuários"><button type="button" class="pill" data-ufil="todos" aria-pressed="true">Todos</button><button type="button" class="pill" data-ufil="ativos" aria-pressed="false">Ativos</button><button type="button" class="pill" data-ufil="bloqueados" aria-pressed="false">Bloqueados</button><button type="button" class="pill" data-ufil="admins" aria-pressed="false">Master</button></div>
     <input class="ctl" id="ubusca" type="search" placeholder="Buscar por nome, e-mail ou CNPJ" aria-label="Buscar usuários">
   </div>
   <p class="err" id="aerr" role="alert"></p>
@@ -1999,6 +2015,7 @@ function toast(nodeOrText,ms){var t=$("wamsg");clearTimeout(toastT);t.innerHTML=
 function api(method,path,body){
   var o={method:method,headers:{}};
   if(token)o.headers.Authorization="Bearer "+token;
+  try{var ve=sessionStorage.getItem("spy_ver_emp");if(ve&&token)o.headers["X-Spy-Empresa"]=ve}catch(x){}
   if(body!==undefined){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
   return fetch(path,o).then(function(r){
     if(r.status===401&&path!=="/auth/login"&&path!=="/auth/sair")return r.json().catch(function(){return{}}).then(function(j){var m=(j&&typeof j.detail==="string"&&j.detail)||"Sua sessão expirou. Entre de novo.";token=null;sair();$("lerr").textContent=m;throw new Error(m)});
@@ -2103,7 +2120,7 @@ function renovarSessao(){var fixo=false;try{fixo=localStorage.getItem(KT)===toke
   api("POST","/auth/renovar").then(function(r){if(r&&r.token){token=r.token;try{localStorage.setItem(KT,token)}catch(e){}}}).catch(function(){})}
 function iniciar(){
   api("GET","/auth/eu").then(function(u){renovarSessao();
-    me=u;aplicarModulos();avisoCadastro();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("bcoleta").hidden=!u.admin;$("t-adm").hidden=!u.admin;
+    me=u;avisoMaster();aplicarModulos();avisoCadastro();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("bcoleta").hidden=!u.admin;$("t-adm").hidden=!u.admin;
     $("t-ven").hidden=!u.admin;$("t-ass").hidden=!podeVer("ass");avisoAssinatura();mostrarAmbiente();
     $("login").hidden=true;$("app").hidden=false;if(window.radarCeu)radarCeu();
     if(u.assinatura&&!u.assinatura.libera){mostrarBloqueio(u.assinatura.mensagem);return}
@@ -2524,21 +2541,45 @@ document.addEventListener("click",function(e){var b=e.target.closest("button[dat
   api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves();if(nome==="ASAAS_API_KEY")carregarVendas()}).catch(function(x){ke.textContent=x.message})});
 function quandoRel(v){if(!v)return"nunca entrou";var d=new Date(v.replace(" ","T")+"Z"),s=(Date.now()-d)/1000;if(s<120)return"agora há pouco";if(s<3600)return"há "+Math.round(s/60)+" min";if(s<86400)return"há "+Math.round(s/3600)+" h";if(s<86400*30)return"há "+Math.round(s/86400)+" dia"+(s>=172800?"s":"");return d.toLocaleDateString("pt-BR")}
 function carregarUsuarios(){
-  return Promise.all([api("GET","/admin/usuarios"),garantirModulos()]).then(function(r){usuariosAdm=r[0];desenhaUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}
-function desenhaUsuarios(){
-  var l=usuariosAdm,nome={};(MODS||[]).forEach(function(m){nome[m.chave]=m.nome});
-  var at=l.filter(function(u){return u.ativo}).length;
-  $("ukpis").innerHTML=[["Usuários",l.length],["Ativos",at],["Bloqueados",l.length-at],["Administradores",l.filter(function(u){return u.admin}).length]].map(function(k){return"<div class=\"panel kpi\"><small>"+k[0]+"</small><b>"+k[1]+"</b></div>"}).join("");
-  var q=($("ubusca").value||"").toLowerCase().trim(),qn=soNum(q);
-  var f=l.filter(function(u){if(ufil==="ativos"&&!u.ativo)return false;if(ufil==="bloqueados"&&u.ativo)return false;if(ufil==="admins"&&!u.admin)return false;
-    if(!q)return true;return(u.nome||"").toLowerCase().indexOf(q)>-1||(u.email||u.usuario||"").toLowerCase().indexOf(q)>-1||(qn&&(u.cnpj||"").indexOf(qn)>-1)});
-  $("ulist").innerHTML=f.length?f.map(function(u){var eu=me&&u.id===me.id,n=u.nome||u.email||u.usuario;
+  return Promise.all([api("GET","/admin/usuarios"),garantirModulos(),api("GET","/admin/empresas")]).then(function(r){usuariosAdm=r[0];EMPADM=r[2];desenhaUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}
+var EMPADM=null,EMPMOD={};
+function linhaUsuario(u,nome){var eu=me&&u.id===me.id,n=u.nome||u.email||u.usuario;
     var mods=u.admin?"<span class=\"chipm todos\">Acesso total</span>":u.todos_modulos?"<span class=\"chipm todos\">Todos os módulos</span>":(u.modulos.length?u.modulos.map(function(m){return"<span class=\"chipm\">"+esc(nome[m]||m)+"</span>"}).join(""):"<span class=\"chipm nenhum\">Nenhum módulo</span>");
-    return"<div class=\"urow2"+(u.ativo?"":" off")+"\"><span class=\"avatar\">"+esc(n.charAt(0))+"</span><div class=\"ui\"><b>"+esc(n)+(eu?" <span class=\"tag\">Você</span>":"")+(u.admin?" <span class=\"tag srp\">Administrador</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+(u.trocar_senha&&u.ativo?" <span class=\"tag\">Senha provisória</span>":"")+"</b>"+
+    return"<div class=\"urow2"+(u.ativo?"":" off")+"\"><span class=\"avatar\">"+esc(n.charAt(0))+"</span><div class=\"ui\"><b>"+esc(n)+(eu?" <span class=\"tag\">Você</span>":"")+(u.admin?" <span class=\"tag srp\">Master</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+(u.trocar_senha&&u.ativo?" <span class=\"tag\">Senha provisória</span>":"")+"</b>"+
       "<small>"+esc(u.email||("login: "+u.usuario))+(u.cargo?" · "+esc(u.cargo):"")+(u.cnpj?" · CNPJ "+esc(u.cnpj_fmt):"")+"</small><div class=\"mods\">"+mods+"</div></div>"+
       "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small><div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-ua=\"editar:"+u.id+"\">Editar</button><button type=\"button\" class=\"btn sm\" data-ua=\"senha:"+u.id+"\">Nova senha</button>"+(u.dois_fatores?"<button type=\"button\" class=\"btn sm\" data-ua=\"tira2fa:"+u.id+"\" title=\"Para quem perdeu o celular\">Desligar 2 etapas</button>":"")+
-      (eu?"":"<button type=\"button\" class=\"btn sm\" data-ua=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-ua=\"remover:"+u.id+"\">Remover</button>")+"</div></div></div>"}).join("")
-    :"<div class=\"empty\"><b>Nenhum usuário encontrado</b>Mude o filtro ou a busca.</div>"}
+      (eu?"":"<button type=\"button\" class=\"btn sm\" data-ua=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-ua=\"remover:"+u.id+"\">Remover</button>")+"</div></div></div>"}
+function chipsMods(l,todos,nome){return todos?"<span class=\"chipm todos\">Todos os módulos</span>":(l.length?l.map(function(m){return"<span class=\"chipm\">"+esc(nome[m]||m)+"</span>"}).join(""):"<span class=\"chipm nenhum\">Nenhum módulo</span>")}
+function desenhaUsuarios(){
+  var l=usuariosAdm||[],nome={},E=EMPADM||{empresas:[],master:[],sem_empresa:[]};(MODS||[]).forEach(function(m){nome[m.chave]=m.nome});
+  var at=l.filter(function(u){return u.ativo}).length;
+  $("ukpis").innerHTML=[["Empresas (CNPJ)",E.empresas.length],["Usuários",l.length],["Ativos",at],["Bloqueados",l.length-at]].map(function(k){return"<div class=\"panel kpi\"><small>"+k[0]+"</small><b>"+k[1]+"</b></div>"}).join("");
+  var q=($("ubusca").value||"").toLowerCase().trim(),qn=soNum(q);
+  var porId={};l.forEach(function(u){porId[u.id]=u});
+  function passa(u){if(ufil==="ativos"&&!u.ativo)return false;if(ufil==="bloqueados"&&u.ativo)return false;if(ufil==="admins"&&!u.admin)return false;
+    if(!q)return true;return(u.nome||"").toLowerCase().indexOf(q)>-1||(u.email||u.usuario||"").toLowerCase().indexOf(q)>-1||(qn&&(u.cnpj||"").indexOf(qn)>-1)}
+  function linhas(us){return us.map(function(x){return porId[x.id]?Object.assign({},porId[x.id],{modulos:x.modulos,todos_modulos:x.todos_modulos}):x}).filter(passa).map(function(u){return linhaUsuario(u,nome)}).join("")}
+  var h="";
+  var lm=linhas(E.master);if(lm)h+="<section class=\"emp-bloco master\"><header class=\"emp-cab\"><div><b>👑 Usuários master</b><small>Acesso total: todas as empresas, módulos, vendas e administração.</small></div></header>"+lm+"</section>";
+  E.empresas.forEach(function(e){var us=linhas(e.usuarios),casa=!q||e.nome.toLowerCase().indexOf(q)>-1||(qn&&e.cnpj.indexOf(qn)>-1);
+    if(!us&&!(casa&&ufil==="todos"))return;var s=e.situacao,ed=EMPMOD[e.cnpj];
+    h+="<section class=\"emp-bloco\"><header class=\"emp-cab\"><div><b>🏢 "+esc(e.nome)+"</b><small>CNPJ "+esc(e.cnpj_fmt)+(e.plano?" · "+esc(e.plano):"")+" · "+e.ativos+(e.max_usuarios?" de "+e.max_usuarios:"")+" usuário"+(e.ativos===1?"":"s")+" ativo"+(e.ativos===1?"":"s")+"</small>"+
+      "<div class=\"mods\"><span class=\"emp-rot\">Módulos da empresa:</span>"+chipsMods(e.modulos,e.todos_modulos,nome)+"</div></div>"+
+      "<div class=\"acts\">"+(s?tagSit(s):"")+"<button type=\"button\" class=\"btn sm\" data-emp=\"entrar:"+e.cnpj+"\" title=\"Ver e usar o Spy como essa empresa\">👁 Entrar no ambiente</button><button type=\"button\" class=\"btn sm\" data-emp=\"modulos:"+e.cnpj+"\">Módulos</button><button type=\"button\" class=\"btn sm\" data-v=\"ven\">Vendas</button></div></header>"+
+      (ed?"<div class=\"emp-mods\"><p class=\"meta\">O que esta empresa pode usar. Cada usuário dela só usa o que estiver marcado aqui (e o que quem cuida da conta liberar para ele).</p><div class=\"emp-mods-l\">"+(MODS||[]).map(function(m){return"<label><input type=\"checkbox\" data-empmod=\""+m.chave+"\""+(ed.indexOf(m.chave)>-1?" checked":"")+"> "+esc(m.nome)+"</label>"}).join("")+
+        "</div><div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-emp=\"todos:"+e.cnpj+"\">Liberar todos</button><button type=\"button\" class=\"btn-primary sm\" data-emp=\"salvarmod:"+e.cnpj+"\">Salvar módulos</button><button type=\"button\" class=\"link\" data-emp=\"fecharmod:"+e.cnpj+"\">Cancelar</button></div></div>":"")+
+      (us||"<p class=\"meta\" style=\"padding:10px 18px;margin:0\">Nenhum usuário"+(q||ufil!=="todos"?" com esse filtro":"")+".</p>")+"</section>"});
+  var ls=linhas(E.sem_empresa);if(ls)h+="<section class=\"emp-bloco\"><header class=\"emp-cab\"><div><b>Sem empresa</b><small>Usuários sem CNPJ: cada um tem o próprio ambiente.</small></div></header>"+ls+"</section>";
+  $("ulist").innerHTML=h||"<div class=\"empty\" style=\"padding:22px\"><b>Nada encontrado</b>Tente outro nome, e-mail ou CNPJ.</div>"}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-emp]");if(!b)return;var p=b.dataset.emp.split(":"),c=p[1],emp=(EMPADM&&EMPADM.empresas||[]).filter(function(x){return x.cnpj===c})[0];
+  if(p[0]==="entrar"){try{sessionStorage.setItem("spy_ver_emp",c)}catch(x){}toast("Abrindo o ambiente de "+(emp?emp.nome:c)+"…",2500);setTimeout(function(){location.hash="";location.reload()},400);return}
+  if(p[0]==="modulos"){EMPMOD[c]=emp?emp.modulos.slice():[];desenhaUsuarios();return}
+  if(p[0]==="fecharmod"){delete EMPMOD[c];desenhaUsuarios();return}
+  if(p[0]==="todos"){EMPMOD[c]=(MODS||[]).map(function(m){return m.chave});desenhaUsuarios();return}
+  if(p[0]==="salvarmod"){var sel=[].map.call(b.closest(".emp-mods").querySelectorAll("[data-empmod]:checked"),function(i){return i.dataset.empmod});
+    b.disabled=true;api("PUT","/admin/empresas/"+c+"/modulos",{modulos:sel.length===(MODS||[]).length?null:sel}).then(function(){delete EMPMOD[c];toast("Módulos da empresa salvos.",3000);carregarUsuarios()}).catch(function(x){b.disabled=false;$("aerr").textContent=x.message})}});
+$("aver-sair").onclick=function(e){e.preventDefault();try{sessionStorage.removeItem("spy_ver_emp")}catch(x){}location.hash="#admin";location.reload()};
+
 function formUsuario(u){
   var novo=!u;u=u||{admin:false,ativo:true,todos_modulos:true,modulos:[]};var eu=me&&u.id===me.id;
   garantirModulos().then(function(ms){
@@ -2549,7 +2590,7 @@ function formUsuario(u){
       "<div><label for=\"uf-c\">CPF</label><input class=\"ctl m-cpf\" id=\"uf-c\" inputmode=\"numeric\" value=\""+esc(u.cpf_fmt||"")+"\" placeholder=\"000.000.000-00\"></div>"+
       "<div><label for=\"uf-j\">CNPJ da empresa</label><input class=\"ctl m-cnpj\" id=\"uf-j\" inputmode=\"numeric\" value=\""+esc(u.cnpj_fmt||"")+"\" placeholder=\"00.000.000/0000-00\"></div>"+
       (novo?"<div class=\"full\"><label for=\"uf-s\">Senha provisória (mínimo 8 caracteres)</label><div class=\"reset\"><input class=\"ctl\" id=\"uf-s\" type=\"text\" autocomplete=\"new-password\"><button type=\"button\" class=\"btn\" id=\"uf-gerar\">Gerar</button></div><small class=\"meta\">No primeiro acesso a pessoa escolhe a própria senha.</small></div>":"")+
-      "</div><div class=\"togs\"><button type=\"button\" class=\"tog\" id=\"uf-a\" aria-pressed=\""+!!u.admin+"\""+(eu?" disabled":"")+"><span></span>Administrador (acesso total e gerencia usuários)</button>"+
+      "</div><div class=\"togs\"><button type=\"button\" class=\"tog\" id=\"uf-a\" aria-pressed=\""+!!u.admin+"\""+(eu?" disabled":"")+"><span></span>Usuário master (acesso total: todas as empresas, vendas e administração)</button>"+
       "<button type=\"button\" class=\"tog\" id=\"uf-at\" aria-pressed=\""+(u.ativo!==false)+"\""+(eu?" disabled":"")+"><span></span>Acesso liberado</button></div>"+
       "<div class=\"modsel\" id=\"uf-mods\"><div class=\"modsel-h\"><b>Módulos liberados</b><button type=\"button\" class=\"link\" id=\"uf-todos\">Marcar todos</button></div>"+
       ms.map(function(m){var on=u.todos_modulos||u.modulos.indexOf(m.chave)>-1;return"<label class=\"modi\"><input type=\"checkbox\" value=\""+m.chave+"\""+(on?" checked":"")+"><span><b>"+esc(m.nome)+"</b><small>"+esc(m.descricao)+"</small></span></label>"}).join("")+"</div>"+
@@ -2952,7 +2993,7 @@ function soNum(v){return String(v||"").replace(/\D/g,"")}
 function mCpf(v){var d=soNum(v);return d.length===11?d.slice(0,3)+"."+d.slice(3,6)+"."+d.slice(6,9)+"-"+d.slice(9):v}
 function mCnpj(v){var d=soNum(v);return d.length===14?d.slice(0,2)+"."+d.slice(2,5)+"."+d.slice(5,8)+"/"+d.slice(8,12)+"-"+d.slice(12):v}
 document.addEventListener("blur",function(e){var el=e.target;if(!el.classList)return;if(el.classList.contains("m-cpf"))el.value=mCpf(el.value);if(el.classList.contains("m-cnpj"))el.value=mCnpj(el.value)},true);
-function avisoCadastro(){$("acad").hidden=!me||!!me.cadastro_completo}
+function avisoCadastro(){$("acad").hidden=!me||!!me.cadastro_completo||!!me.admin}
 function mostrarAmbiente(){var n=me&&me.empresa_nome;$("uamb").hidden=!n;$("uamb").textContent=n||"";$("ini-amb").hidden=!n;$("ini-amb").textContent=n?"Ambiente "+n:"";try{document.title=n?"Spy · "+n:"Spy"}catch(e){}}
 function avisoAssinatura(){var a=me&&me.assinatura,on=!!(a&&a.libera&&["teste","atrasada","cancelada"].indexOf(a.status)>-1);
   $("aass").hidden=!on;if(on)$("aass-t").textContent=a.mensagem;$("aass").classList.toggle("forte",!!(a&&(a.status==="atrasada"||(a.status==="teste"&&a.dias<=2))))}
@@ -2963,7 +3004,8 @@ function pode(m){return!me||!!me.admin||(me.modulos||[]).indexOf(m)>-1}
 function podeVer(v){return v==="adm"||v==="ven"?!!(me&&me.admin):v==="ass"?!!(me&&!me.admin&&me.cnpj):v==="doc"?pode("certidoes")||pode("declaracoes"):!VMOD[v]||pode(VMOD[v])}
 function primeiraView(){return"ini"}
 function aplicarModulos(){TODOS_MODS.forEach(function(m){document.body.classList.toggle("sem-"+m,!pode(m))})}
-function iniciarPerfil(){return api("GET","/auth/eu").then(function(u){me=u;aplicarModulos();avisoCadastro();mostrarAmbiente();avisoAssinatura();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("t-adm").hidden=!u.admin;$("bcoleta").hidden=!u.admin;return u})}
+function avisoMaster(){var ve=me&&me.vendo_empresa;$("aver").hidden=!ve;if(ve)$("aver-t").textContent=ve.nome===ve.cnpj_fmt?"CNPJ "+ve.cnpj_fmt:ve.nome+" · CNPJ "+ve.cnpj_fmt;else try{sessionStorage.removeItem("spy_ver_emp")}catch(x){}}
+function iniciarPerfil(){return api("GET","/auth/eu").then(function(u){me=u;avisoMaster();aplicarModulos();avisoCadastro();mostrarAmbiente();avisoAssinatura();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("t-adm").hidden=!u.admin;$("bcoleta").hidden=!u.admin;return u})}
 function pedirNovaSenha(){
   var d=document.createElement("div");d.className="senha-tela";d.id="tsenha";
   d.innerHTML="<form class=\"panel\" id=\"tsform\" novalidate><h2>Crie a sua senha</h2><p class=\"meta\">Você entrou com uma senha provisória. Escolha agora uma senha só sua para continuar.</p>"+
@@ -3739,12 +3781,24 @@ function mostrarBloqueio(msg){if(me&&me.admin)return;var d=$("tbloq");
       "<div class=\"ass-acts\" style=\"justify-content:space-between\"><a class=\"link\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Preciso de ajuda com a assinatura do Spy.")+"\" target=\"_blank\" rel=\"noopener\">Precisa de ajuda?</a><button type=\"button\" class=\"btn\" id=\"tbloq-sair\">Sair</button></div></div>";
     document.body.appendChild(d);$("tbloq-sair").onclick=sair;carregarAssinatura()}
   var m=d.querySelector(".ass-msg");if(m&&msg)m.textContent=msg}
+var EQMOD={};
+function eqMods(u){var nome={};(EQ.modulos||[]).forEach(function(m){nome[m.chave]=m.nome});var l=u.modulos||[],tot=(EQ.modulos||[]).length;
+  var h="<div class=\"eq-mods\">"+(u.gestor||l.length>=tot?"<span class=\"chipm todos\">"+(u.gestor?"Tudo o que a empresa tem":"Todos os módulos da empresa")+"</span>":l.map(function(m){return"<span class=\"chipm\">"+esc(nome[m]||m)+"</span>"}).join(""))+"</div>";
+  return h}
+function eqEditor(u){var ed=EQMOD[u.id],h="";if(ed)h+="<div class=\"eq-mods-ed\"><span class=\"meta\">O que "+esc((u.nome||"").split(" ")[0])+" pode usar:</span>"+(EQ.modulos||[]).map(function(m){return"<label><input type=\"checkbox\" data-eqmc=\""+m.chave+"\""+(ed.indexOf(m.chave)>-1?" checked":"")+"> "+esc(m.nome)+"</label>"}).join("")+
+    "<button type=\"button\" class=\"btn-primary sm\" data-eqm=\"salvar:"+u.id+"\">Salvar</button><button type=\"button\" class=\"link\" data-eqm=\"fechar:"+u.id+"\">Cancelar</button></div>";
+  return h}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-eqm]");if(!b||!EQ)return;var p=b.dataset.eqm.split(":"),id=+p[1],u=EQ.usuarios.filter(function(x){return x.id===id})[0];if(!u)return;
+  if(p[0]==="abrir"){EQMOD[id]=(u.modulos||[]).slice();desenhaEquipe();return}
+  if(p[0]==="fechar"){delete EQMOD[id];desenhaEquipe();return}
+  var sel=[].map.call(b.closest(".eq-mods-ed").querySelectorAll("[data-eqmc]:checked"),function(i){return i.dataset.eqmc});b.disabled=true;
+  api("PUT","/equipe/"+id+"/modulos",{modulos:sel}).then(function(){delete EQMOD[id];toast("Módulos de "+(u.nome||"")+" salvos.",3000);carregarEquipe()}).catch(function(x){b.disabled=false;toast(x.message,5000)})});
 function carregarEquipe(){return api("GET","/equipe").then(function(r){EQ=r;desenhaEquipe()}).catch(function(x){$("eq-corpo").innerHTML=""})}
 function desenhaEquipe(){var r=EQ,n=r.usuarios.length,lim=r.max_usuarios,cheio=lim&&n>=lim;
   $("eq-corpo").innerHTML="<div class=\"panel eq\"><h3>Equipe <span class=\"muted\" style=\"font-weight:500;font-size:.85rem\">· "+n+(lim?" de "+lim:"")+" usuários</span></h3>"+
     r.usuarios.map(function(u){var euMesmo=me&&u.id===me.id;return"<div class=\"urow2"+(u.ativo?"":" off")+"\"><span class=\"avatar\">"+esc((u.nome||"?").charAt(0))+"</span><div class=\"ui\"><b>"+esc(u.nome||u.email)+
-      (u.gestor?" <span class=\"tag srp\">Cuida da conta</span>":"")+(euMesmo?" <span class=\"tag\">Você</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+"</b><small>"+esc(u.email||"")+(u.cargo?" · "+esc(u.cargo):"")+"</small></div>"+
-      "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small>"+(euMesmo||u.gestor?"":"<div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-eq=\"responsavel:"+u.id+"\" title=\"Passa a assinatura, a equipe e os dados da empresa para esta pessoa\">Tornar responsável</button><button type=\"button\" class=\"btn sm\" data-eq=\"senha:"+u.id+"\">Nova senha</button><button type=\"button\" class=\"btn sm\" data-eq=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-eq=\"remover:"+u.id+"\">Remover</button></div>")+"</div></div>"}).join("")+
+      (u.gestor?" <span class=\"tag srp\">Cuida da conta</span>":"")+(euMesmo?" <span class=\"tag\">Você</span>":"")+(!u.ativo?" <span class=\"tag alerta\">Bloqueado</span>":"")+"</b><small>"+esc(u.email||"")+(u.cargo?" · "+esc(u.cargo):"")+"</small>"+eqMods(u)+"</div>"+
+      "<div class=\"ua\"><small>"+quandoRel(u.ultimo_acesso)+"</small>"+(euMesmo||u.gestor?"":"<div class=\"acts\"><button type=\"button\" class=\"btn sm\" data-eqm=\"abrir:"+u.id+"\">Módulos</button><button type=\"button\" class=\"btn sm\" data-eq=\"responsavel:"+u.id+"\" title=\"Passa a assinatura, a equipe e os dados da empresa para esta pessoa\">Tornar responsável</button><button type=\"button\" class=\"btn sm\" data-eq=\"senha:"+u.id+"\">Nova senha</button><button type=\"button\" class=\"btn sm\" data-eq=\""+(u.ativo?"bloquear":"liberar")+":"+u.id+"\">"+(u.ativo?"Bloquear":"Liberar")+"</button><button type=\"button\" class=\"btn sm perigo\" data-eq=\"remover:"+u.id+"\">Remover</button></div>")+"</div></div>"+eqEditor(u)}).join("")+
     (cheio?"<p class=\"meta\" style=\"padding:12px 18px;margin:0\">O plano chegou ao limite de "+lim+" usuários.</p>":
     "<form class=\"eq-form\" id=\"eq-form\" novalidate><div class=\"full\"><b>Dar acesso a mais alguém da empresa</b></div>"+
       "<div><label for=\"eq-nome\">Nome completo</label><input class=\"ctl\" id=\"eq-nome\" autocomplete=\"off\"></div><div><label for=\"eq-email\">E-mail (login)</label><input class=\"ctl\" id=\"eq-email\" type=\"email\" autocomplete=\"off\"></div>"+

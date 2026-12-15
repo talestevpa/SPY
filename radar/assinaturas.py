@@ -120,7 +120,8 @@ def preparar(con):
         con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:assinantes', datetime('now'))")
     acols = {r[1] for r in con.execute("PRAGMA table_info(assinantes)")}
     for col, tipo in (("ciclo", "TEXT NOT NULL DEFAULT 'mensal'"), ("nome_fantasia", "TEXT"), ("cidade", "TEXT"), ("uf", "TEXT"),
-                      ("faixa", "TEXT"), ("forma_pagto", "TEXT NOT NULL DEFAULT 'PIX'")):
+                      ("faixa", "TEXT"), ("forma_pagto", "TEXT NOT NULL DEFAULT 'PIX'"),
+                      ("modulos", "TEXT")):   # módulos liberados para a empresa (NULL = todos)
         if col not in acols:
             con.execute(f"ALTER TABLE assinantes ADD COLUMN {col} {tipo}")
     if "meses" not in {r[1] for r in con.execute("PRAGMA table_info(pagamentos)")}:

@@ -42,6 +42,21 @@ def tem_modulo(row, modulo: str) -> bool:
     return bool(row) and dict(row).get("ativo", 1) != 0 and modulo in modulos_de(row)
 
 
+def modulos_efetivos(row, modulos_empresa: str | None = None) -> list[str]:
+    """Acesso em dois níveis: primeiro o que a EMPRESA (CNPJ) tem liberado, depois o que o USUÁRIO tem dentro disso.
+    O usuário master (admin) tem tudo."""
+    mods = modulos_de(row)
+    if not row or dict(row).get("admin") or not modulos_empresa:
+        return mods
+    try:
+        emp = json.loads(modulos_empresa)
+    except (TypeError, ValueError):
+        return mods
+    if not isinstance(emp, list):
+        return mods
+    return [m for m in mods if m in emp]
+
+
 def limpar_modulos(lista) -> str | None:
     """Guarda a escolha: None quando todos estão marcados (novos módulos entram liberados)."""
     if lista is None:

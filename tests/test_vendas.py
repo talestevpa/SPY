@@ -361,6 +361,39 @@ class TesteAparelhosPlanosChat(TesteVenda):
         m.assinar(u, m.EscolhaPlano(ciclo="anual", faixa="u10"))
         self.assertIn(("PUT", "/subscriptions/sub_1", {"value": 3990.0, "updatePendingPayments": True}), self.asaas.chamadas)
 
+    def test_acessos_por_empresa_e_usuario(self):
+        m = self.m
+        u = m.usuario_atual(self.req("/x"), self.cred(self.uid))
+        m.novo_membro(m.NovoMembro(nome="Ana Lima", email="ana@emp.com", cpf="11144477735", senha="segredo123"), u)
+        ana_id = auth.autenticar(self.b, "ana@emp.com", "segredo123")["id"]
+        ana = lambda: m.usuario_atual(self.req("/x"), self.cred(ana_id))
+        # 1º nível: a empresa (CNPJ) só tem licitações e agenda
+        m.modulos_da_empresa(CNPJ, m.ModulosEmpresa(modulos=["licitacoes", "agenda"]), self.adm)
+        self.assertEqual(sorted(ana()["_mods"]), ["agenda", "licitacoes"])
+        with self.assertRaises(m.HTTPException):
+            m._exige(ana(), "contratos")
+        eq = m.minha_equipe(u)
+        self.assertEqual(sorted(eq["modulos_empresa"]), ["agenda", "licitacoes"])
+        # 2º nível: o gestor tira a agenda da Ana; ela fica só com licitações
+        m.modulos_membro(ana_id, m.ModulosMembro(modulos=["licitacoes"]), u)
+        self.assertEqual(ana()["_mods"], ["licitacoes"])
+        # o master vê empresas e, dentro delas, os usuários
+        r = m.empresas_e_usuarios(self.adm)
+        emp = [e for e in r["empresas"] if e["cnpj"] == CNPJ][0]
+        self.assertEqual(sorted(x["email"] for x in emp["usuarios"]), ["ana@emp.com", "maria@emp.com"])
+        self.assertTrue(r["master"] and all(x["admin"] for x in r["master"]))
+        # o master entra no ambiente da empresa e vê os dados dela
+        with self.b.escrita() as con:
+            con.execute("INSERT INTO licitacoes (id, objeto, fonte, data_sessao) VALUES ('9-1-1/2099', 'Obra', 'pncp', '2099-01-01 10:00:00')")
+        m.salvar(m.NovoSalvo(licitacao_id="9-1-1/2099"), u)
+        req = type("R", (), {"url": type("U", (), {"path": "/salvos"})(), "client": None, "headers": {"x-spy-empresa": CNPJ}})()
+        master = m.usuario_atual(req, type("C", (), {"credentials": m._nova_sessao(1, True, 1)})())
+        self.assertEqual(master["ver_cnpj"], CNPJ)
+        self.assertEqual([x["id"] for x in m._salvos(m._amb(master))], ["9-1-1/2099"])
+        # quem não é master não consegue abrir outra empresa
+        req2 = type("R", (), {"url": type("U", (), {"path": "/salvos"})(), "client": None, "headers": {"x-spy-empresa": "11444777000161"}})()
+        self.assertNotIn("ver_cnpj", m.usuario_atual(req2, self.cred(ana_id)))
+
     def test_consorcio(self):
         m = self.m
         u = m.usuario_atual(self.req("/x"), self.cred(self.uid))

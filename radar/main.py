@@ -163,10 +163,21 @@ def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials
     elif not r["admin"]:
         raise HTTPException(401, "Por segurança, entre de novo no Spy.")   # login antigo, de antes do controle de aparelhos
     dados["adm"] = bool(r["admin"])  # vale o que está no banco, não o que estava no token
-    dados["_mods"] = auth.modulos_de(r)
+    with banco().conexao() as con:
+        dados["_mods"] = _mods(con, r)
     dados["gestor"] = bool(r["gestor"])
     dados["cnpj"] = r["cnpj"]
     dados["amb"] = _dono_do_ambiente(r["id"], r["cnpj"], bool(r["admin"]))
+    # usuário master: pode abrir o ambiente de qualquer empresa (CNPJ) para ver e ajudar
+    hdr = getattr(request, "headers", None)
+    ver = re.sub(r"\D", "", (hdr.get("x-spy-empresa") or "") if hdr else "")
+    if ver and r["admin"]:
+        with banco().conexao() as con:
+            dono = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id LIMIT 1", (ver,)).fetchone()
+        if not dono:
+            raise HTTPException(404, "Empresa sem usuários no Spy")
+        dados["amb"] = _dono_do_ambiente(dono[0], ver)
+        dados["ver_cnpj"] = ver
     if a:
         s = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
         caminho = getattr(getattr(request, "url", None), "path", "") or ""
@@ -178,17 +189,35 @@ def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials
 NOMES_MODULOS = {m[0]: m[1] for m in auth.MODULOS}
 
 
+def _mods(con, row) -> list[str]:
+    """Módulos que a pessoa pode usar: os da empresa (CNPJ) e, dentro deles, os do usuário. Master tem tudo."""
+    if not row:
+        return []
+    d = dict(row)
+    emp = None
+    if not d.get("admin") and d.get("cnpj"):
+        a = con.execute("SELECT modulos FROM assinantes WHERE cnpj=?", (d["cnpj"],)).fetchone()
+        emp = a[0] if a else None
+    return auth.modulos_efetivos(row, emp)
+
+
+def _emp(u: dict) -> str:
+    """Chave da empresa (CNPJ) de quem está usando — ou da empresa que o master abriu."""
+    return u.get("ver_cnpj") or _chave_empresa(u["uid"])
+
+
 def _exige(u: dict, modulo: str):
     """Barra quem não tem o módulo liberado."""
     mods = u.get("_mods")
     if mods is None:
         with banco().conexao() as con:
-            r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
-        if not r or not r["ativo"]:
-            raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
-        mods = auth.modulos_de(r)
+            r = con.execute("SELECT id, admin, modulos, ativo, cnpj FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+            if not r or not r["ativo"]:
+                raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
+            mods = _mods(con, r)
     if modulo not in mods:
-        raise HTTPException(403, f"Seu acesso não inclui o módulo {NOMES_MODULOS.get(modulo, modulo)}. Peça ao administrador.")
+        raise HTTPException(403, f"Seu acesso não inclui o módulo {NOMES_MODULOS.get(modulo, modulo)}. "
+                                 "Peça a quem cuida da conta da sua empresa.")
 
 
 def _exige_algum(u: dict, *modulos: str):
@@ -358,6 +387,15 @@ def eu(u: Usuario):
     if not r:
         raise HTTPException(401, "Usuário não existe mais")
     d = _pessoa(r)
+    with banco().conexao() as con:
+        d["modulos"] = _mods(con, r)      # o que a empresa libera e, dentro disso, o do usuário
+    d["todos_modulos"] = len(d["modulos"]) == len(auth.CHAVES_MODULOS)
+    d["master"] = bool(d.get("admin"))
+    if u.get("ver_cnpj"):                 # master dentro do ambiente de uma empresa
+        with banco().conexao() as con:
+            a = con.execute("SELECT razao_social, nome_fantasia FROM assinantes WHERE cnpj=?", (u["ver_cnpj"],)).fetchone()
+        d["vendo_empresa"] = {"cnpj": u["ver_cnpj"], "cnpj_fmt": cadastro.fmt_cnpj(u["ver_cnpj"]),
+                              "nome": (a and (a["nome_fantasia"] or a["razao_social"])) or cadastro.fmt_cnpj(u["ver_cnpj"])}
     d["usuario"] = d.get("nome") or d.get("email") or d["usuario"]
     d["assinatura"] = None
     d["empresa_nome"] = None
@@ -514,7 +552,7 @@ def importar_contrato_pncp(dados: dict, u: Usuario):
     """Traz um contrato achado em Licitações passadas para o módulo Contratos."""
     _exige(u, "contratos")
     controle = str(dados.get("id") or "").strip()
-    empresa = _chave_empresa(u["uid"])
+    empresa = _emp(u)
     with banco().conexao() as con:
         r = con.execute("SELECT id FROM contratos WHERE empresa=? AND chave_externa=?", (empresa, "pncp:" + controle)).fetchone()
     if r:
@@ -540,7 +578,7 @@ def apagar_contratos_pncp(dados: dict, u: Usuario):
     ids = [str(i).strip() for i in (dados.get("ids") or []) if str(i).strip()][:200]
     if not ids:
         return {"apagados": 0}
-    empresa = _chave_empresa(u["uid"])
+    empresa = _emp(u)
     chaves = ["pncp:" + i for i in ids]
     with banco().escrita() as con:
         cids = [r[0] for r in con.execute(
@@ -1218,6 +1256,64 @@ def listar_usuarios(adm: Admin):
         return [_pessoa(r) for r in con.execute(f"SELECT {CAMPOS_PESSOA} FROM usuarios ORDER BY id")]
 
 
+@app.get("/admin/empresas", tags=["administração"])
+def empresas_e_usuarios(adm: Admin):
+    """Visão do master: primeiro as empresas (CNPJ), depois os usuários de cada uma."""
+    aj = assinaturas.ajustes(banco())
+    hoje = _hoje()
+    with banco().conexao() as con:
+        pessoas = [r for r in con.execute(f"SELECT {CAMPOS_PESSOA} FROM usuarios ORDER BY gestor DESC, nome, id")]
+        assin = {r["cnpj"]: dict(r) for r in con.execute("SELECT * FROM assinantes")}
+        grupos: dict = {}
+        master, sem = [], []
+        for r in pessoas:
+            p = _pessoa(r)
+            p["modulos"] = _mods(con, r)
+            p["todos_modulos"] = len(p["modulos"]) == len(auth.CHAVES_MODULOS)
+            if p["admin"]:
+                master.append(p)
+            elif p.get("cnpj"):
+                grupos.setdefault(p["cnpj"], []).append(p)
+            else:
+                sem.append(p)
+    empresas = []
+    for cnpj in sorted(set(grupos) | set(assin), key=lambda c: ((assin.get(c) or {}).get("nome_fantasia") or
+                                                                 (assin.get(c) or {}).get("razao_social") or c).lower()):
+        a = assin.get(cnpj)
+        us = grupos.get(cnpj, [])
+        empresas.append({
+            "cnpj": cnpj, "cnpj_fmt": cadastro.fmt_cnpj(cnpj),
+            "nome": (a and (a.get("nome_fantasia") or a.get("razao_social"))) or cadastro.fmt_cnpj(cnpj),
+            "situacao": assinaturas.situacao(a, hoje, int(aj["tolerancia"])) if a else None,
+            "plano": assinaturas.faixa_da(a, aj)["nome"] if a else None,
+            "max_usuarios": assinaturas.limite_usuarios(a, aj) if a else None,
+            "modulos": auth.modulos_efetivos({"modulos": None}, a.get("modulos") if a else None),
+            "todos_modulos": not (a and a.get("modulos")),
+            "usuarios": us, "ativos": sum(1 for x in us if x["ativo"])})
+    return {"master": master, "empresas": empresas, "sem_empresa": sem,
+            "modulos": [{"chave": k, "nome": n, "descricao": d} for k, n, d in auth.MODULOS]}
+
+
+class ModulosEmpresa(BaseModel):
+    modulos: list[str] | None = None   # None = todos
+
+
+@app.put("/admin/empresas/{cnpj}/modulos", tags=["administração"])
+def modulos_da_empresa(cnpj: str, dados: ModulosEmpresa, adm: Admin):
+    """O que a empresa (CNPJ) pode usar. Cada usuário dela só usa o que estiver aqui (e o que o gestor liberar para ele)."""
+    c = re.sub(r"\D", "", cnpj)
+    if dados.modulos is not None and not [m for m in dados.modulos if m in auth.CHAVES_MODULOS]:
+        raise HTTPException(422, "Deixe pelo menos um módulo liberado (ou bloqueie a empresa em Vendas)")
+    with banco().escrita() as con:
+        if not con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (c,)).fetchone():
+            if not con.execute("SELECT 1 FROM usuarios WHERE cnpj=?", (c,)).fetchone():
+                raise HTTPException(404, "Empresa não encontrada")
+            con.execute("INSERT INTO assinantes (cnpj, status, origem) VALUES (?, 'cortesia', 'admin')", (c,))
+        con.execute("UPDATE assinantes SET modulos=?, atualizado_em=datetime('now') WHERE cnpj=?", (auth.limpar_modulos(dados.modulos), c))
+        assinaturas.evento(con, c, "plano", "Módulos da empresa alterados pelo Spy")
+    return {"ok": True}
+
+
 @app.post("/admin/usuarios", tags=["administração"], status_code=201)
 def criar_usuario(dados: NovoUsuario, adm: Admin):
     """Cria um acesso. O login é o e-mail."""
@@ -1502,6 +1598,7 @@ class NovoMembro(BaseModel):
     cpf: str
     senha: str = Field(min_length=8)
     cargo: str | None = None
+    modulos: list[str] | None = None   # None = tudo o que a empresa tem
 
 
 @app.get("/equipe", tags=["venda"])
@@ -1510,10 +1607,34 @@ def minha_equipe(u: Usuario):
     aj = assinaturas.ajustes(banco())
     with banco().conexao() as con:
         a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
-        gente = [dict(r) for r in con.execute(
-            "SELECT id, nome, email, cargo, gestor, ativo, ultimo_acesso FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id",
-            (cnpj,))]
-    return {"usuarios": gente, "max_usuarios": assinaturas.limite_usuarios(dict(a) if a else None, aj)}
+        gente = []
+        for r in con.execute("SELECT id, nome, email, cargo, gestor, ativo, ultimo_acesso, modulos, admin, cnpj FROM usuarios "
+                             "WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id", (cnpj,)).fetchall():
+            g = dict(r)
+            g["modulos"] = _mods(con, r)
+            g.pop("admin", None); g.pop("cnpj", None)
+            gente.append(g)
+    emp = auth.modulos_efetivos({"modulos": None}, a["modulos"] if a else None)
+    return {"usuarios": gente, "max_usuarios": assinaturas.limite_usuarios(dict(a) if a else None, aj),
+            "modulos_empresa": emp, "modulos": [{"chave": k, "nome": n, "descricao": d} for k, n, d in auth.MODULOS if k in emp]}
+
+
+class ModulosMembro(BaseModel):
+    modulos: list[str]
+
+
+@app.put("/equipe/{uid}/modulos", tags=["venda"])
+def modulos_membro(uid: int, dados: ModulosMembro, u: Usuario):
+    """Quem cuida da conta escolhe o que cada pessoa da equipe usa, dentro do que a empresa tem liberado."""
+    cnpj = _gestor(u)
+    _membro(uid, cnpj, u["uid"])
+    escolha = [m for m in auth.CHAVES_MODULOS if m in (dados.modulos or [])]
+    if not escolha:
+        raise HTTPException(422, "Deixe pelo menos um módulo liberado (ou bloqueie o acesso da pessoa)")
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET modulos=? WHERE id=?", (auth.limpar_modulos(escolha), uid))
+        assinaturas.evento(con, cnpj, "equipe", "Módulos de um usuário alterados")
+    return {"ok": True}
 
 
 @app.post("/equipe", tags=["venda"], status_code=201)
@@ -1530,10 +1651,10 @@ def novo_membro(dados: NovoMembro, u: Usuario):
     v = _validar_pessoa(DadosPessoa(nome=dados.nome, email=dados.email, cpf=dados.cpf, cnpj=cnpj))
     with banco().escrita() as con:
         uid = con.execute(
-            "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, cargo, ativo, trocar_senha, gestor) "
-            "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, 0)",
+            "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, cargo, ativo, trocar_senha, gestor, modulos) "
+            "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, 0, ?)",
             (v["email"], auth.hash_senha(dados.senha), v["nome"], v["email"], v["cpf"], cnpj,
-             (dados.cargo or "").strip()[:80] or None)).lastrowid
+             (dados.cargo or "").strip()[:80] or None, auth.limpar_modulos(getattr(dados, "modulos", None)))).lastrowid
         assinaturas.evento(con, cnpj, "equipe", f"Acesso criado para {v['nome']}")
     return {"id": uid}
 
@@ -1610,7 +1731,7 @@ def _canal(canal: str) -> str:
 
 @app.get("/chat/canais", tags=["chat"])
 def canais_do_chat(u: Usuario, ocultos: bool = False):
-    emp = _chave_empresa(u["uid"])
+    emp = _emp(u)
     return {"canais": chat.canais(banco(), emp, u["uid"], ocultos=ocultos), "limite": chat.LIMITE,
             "n_ocultos": 0 if ocultos else len(chat.canais(banco(), emp, u["uid"], ocultos=True)),
             "pode_apagar": bool(u.get("gestor") or u.get("adm"))}
@@ -1618,12 +1739,12 @@ def canais_do_chat(u: Usuario, ocultos: bool = False):
 
 @app.get("/chat/nao-lidas", tags=["chat"])
 def chat_nao_lidas(u: Usuario):
-    return {"nao_lidas": chat.nao_lidas(banco(), _chave_empresa(u["uid"]), u["uid"])}
+    return {"nao_lidas": chat.nao_lidas(banco(), _emp(u), u["uid"])}
 
 
 @app.get("/chat/mensagens", tags=["chat"])
 def mensagens_do_chat(u: Usuario, canal: str = "geral", depois: int = 0, antes: int = 0):
-    c, emp = _canal(canal), _chave_empresa(u["uid"])
+    c, emp = _canal(canal), _emp(u)
     l = chat.mensagens(banco(), emp, c, u["uid"], depois=max(0, depois), antes=max(0, antes))
     chat.marcar_lido(banco(), emp, c, u["uid"])
     titulo, aconteceu = "Geral da equipe", False
@@ -1643,12 +1764,12 @@ class ApagarCanais(BaseModel):
 @app.post("/chat/canais/ocultar", tags=["chat"])
 def ocultar_canais(dados: ApagarCanais, u: Usuario):
     """Esconde canais só da sua lista (voltam se chegar mensagem nova)."""
-    return {"ocultos": chat.ocultar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais], u["uid"])}
+    return {"ocultos": chat.ocultar_canais(banco(), _emp(u), [_canal(c) for c in dados.canais], u["uid"])}
 
 
 @app.post("/chat/canais/mostrar", tags=["chat"])
 def mostrar_canais(dados: ApagarCanais, u: Usuario):
-    return {"mostrados": chat.mostrar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais], u["uid"])}
+    return {"mostrados": chat.mostrar_canais(banco(), _emp(u), [_canal(c) for c in dados.canais], u["uid"])}
 
 
 @app.post("/chat/canais/apagar", tags=["chat"])
@@ -1656,7 +1777,7 @@ def apagar_canais(dados: ApagarCanais, u: Usuario):
     """Apaga a conversa inteira dos canais para toda a equipe. Só quem cuida da conta."""
     if not (u.get("gestor") or u.get("adm")):
         raise HTTPException(403, "Só o gestor da conta apaga conversas. Você pode ocultar da sua lista.")
-    return {"apagados": chat.apagar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais])}
+    return {"apagados": chat.apagar_canais(banco(), _emp(u), [_canal(c) for c in dados.canais])}
 
 
 class MensagemChat(BaseModel):
@@ -1666,7 +1787,7 @@ class MensagemChat(BaseModel):
 
 @app.post("/chat/mensagens", tags=["chat"], status_code=201)
 def enviar_mensagem(dados: MensagemChat, u: Usuario):
-    c, emp = _canal(dados.canal), _chave_empresa(u["uid"])
+    c, emp = _canal(dados.canal), _emp(u)
     if c != "geral":
         with banco().conexao() as con:
             existe = con.execute("SELECT 1 FROM licitacoes WHERE id=?", (c,)).fetchone() or \
@@ -1688,13 +1809,13 @@ class ApagarMensagens(BaseModel):
 
 @app.post("/chat/mensagens/apagar", tags=["chat"])
 def apagar_mensagens(dados: ApagarMensagens, u: Usuario):
-    ok = chat.apagar_varias(banco(), _chave_empresa(u["uid"]), dados.ids, u["uid"], bool(u.get("gestor") or u.get("adm")))
+    ok = chat.apagar_varias(banco(), _emp(u), dados.ids, u["uid"], bool(u.get("gestor") or u.get("adm")))
     return {"ok": True, "apagadas": ok}
 
 
 @app.delete("/chat/mensagens/{mid}", tags=["chat"])
 def apagar_mensagem(mid: int, u: Usuario):
-    if not chat.apagar(banco(), _chave_empresa(u["uid"]), mid, u["uid"], bool(u.get("gestor") or u.get("adm"))):
+    if not chat.apagar(banco(), _emp(u), mid, u["uid"], bool(u.get("gestor") or u.get("adm"))):
         raise HTTPException(404, "Mensagem não encontrada ou de outra pessoa")
     return {"ok": True}
 
@@ -2364,8 +2485,9 @@ def agenda_ics(t: str = ""):
     if len(t) < 20:
         raise HTTPException(404, "Agenda não encontrada")
     with banco().conexao() as con:
-        r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE agenda_token=?", (t,)).fetchone()
-    if not r or not r["ativo"] or "agenda" not in auth.modulos_de(r):
+        r = con.execute("SELECT id, admin, modulos, ativo, cnpj FROM usuarios WHERE agenda_token=?", (t,)).fetchone()
+        mods = _mods(con, r) if r else []
+    if not r or not r["ativo"] or "agenda" not in mods:
         raise HTTPException(404, "Agenda não encontrada")
     hoje = agenda.agora_br().date()
     itens = _itens_agenda(r["id"], (hoje - timedelta(days=60)).isoformat(), (hoje + timedelta(days=400)).isoformat())
@@ -3063,9 +3185,9 @@ def _hoje() -> date:
     return agenda.agora_br().date()
 
 
-def _contrato(cid: int, uid: int) -> dict:
+def _contrato(cid: int, u: dict) -> dict:
     with banco().conexao() as con:
-        r = con.execute("SELECT * FROM contratos WHERE id=? AND empresa=?", (cid, _chave_empresa(uid))).fetchone()
+        r = con.execute("SELECT * FROM contratos WHERE id=? AND empresa=?", (cid, _emp(u))).fetchone()
     if not r:
         raise HTTPException(404, "Contrato não encontrado")
     return dict(r)
@@ -3082,7 +3204,7 @@ def _limpar_contrato(tipo: str, dados: dict, parcial: bool = False) -> dict:
 def listar_contratos(u: Usuario, situacao: str | None = None, dias: int | None = None, q: str | None = None):
     """situacao: vigente, a_expirar, vencido, encerrado ou todos. dias: janela de "a expirar" (padrão: o de cada contrato)."""
     _exige(u, "contratos")
-    return contratos.listar(banco(), _chave_empresa(u["uid"]), _hoje(), situacao, dias, q)
+    return contratos.listar(banco(), _emp(u), _hoje(), situacao, dias, q)
 
 
 COLUNAS_CONTRATO = [("numero", "Número"), ("orgao", "Órgão"), ("objeto", "Objeto"), ("processo", "Processo"),
@@ -3095,7 +3217,7 @@ COLUNAS_CONTRATO = [("numero", "Número"), ("orgao", "Órgão"), ("objeto", "Obj
 @app.get("/contratos/exportar", tags=["contratos"])
 def exportar_contratos(u: Usuario, situacao: str | None = None, dias: int | None = None, q: str | None = None):
     _exige(u, "contratos")
-    itens = contratos.listar(banco(), _chave_empresa(u["uid"]), _hoje(), situacao, dias, q)["itens"]
+    itens = contratos.listar(banco(), _emp(u), _hoje(), situacao, dias, q)["itens"]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow([c[1] for c in COLUNAS_CONTRATO])
@@ -3117,7 +3239,7 @@ def exportar_contratos(u: Usuario, situacao: str | None = None, dias: int | None
 def financeiro_dos_contratos(u: Usuario, ano: int | None = None):
     """Faturado e recebido por mês, a receber por órgão e notas fiscais atrasadas de todos os contratos."""
     _exige(u, "contratos")
-    emp = _chave_empresa(u["uid"])
+    emp = _emp(u)
     f = contratos.financeiro_geral(banco(), emp, _hoje(), ano)
     t = contratos.listar(banco(), emp, _hoje())["totais"]   # contratos não encerrados
     f["totais"] = {**f.get("totais", {}), "carteira": t["valor_atual"], "saldo": t["saldo"]}
@@ -3148,7 +3270,7 @@ def ler_contrato_pdf(dados: dict, u: Usuario):
 def importar_contratos(u: Usuario):
     """Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor (roda em segundo plano)."""
     _exige(u, "contratos")
-    cnpj = _cnpj_usuario(u["uid"])
+    cnpj = (u.get("ver_cnpj") or _cnpj_usuario(u["uid"]))
     if not cnpj:
         raise HTTPException(422, "Cadastre o CNPJ da empresa em Minha conta para importar os contratos")
     uid = u["uid"]
@@ -3186,14 +3308,14 @@ def criar_contrato(dados: dict, u: Usuario):
     cols = ["empresa", "usuario_id", *c]
     with banco().escrita() as con:
         cid = con.execute(f"INSERT INTO contratos ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                          [_chave_empresa(u["uid"]), u["uid"], *c.values()]).lastrowid
+                          [_emp(u), u["uid"], *c.values()]).lastrowid
     return {"id": cid}
 
 
 @app.get("/contratos/{cid}", tags=["contratos"])
 def ver_contrato(cid: int, u: Usuario):
     _exige(u, "contratos")
-    d = contratos.detalhe(banco(), _chave_empresa(u["uid"]), cid, _hoje())
+    d = contratos.detalhe(banco(), _emp(u), cid, _hoje())
     if not d:
         raise HTTPException(404, "Contrato não encontrado")
     return d
@@ -3202,7 +3324,7 @@ def ver_contrato(cid: int, u: Usuario):
 @app.put("/contratos/{cid}", tags=["contratos"])
 def editar_contrato(cid: int, dados: dict, u: Usuario):
     _exige(u, "contratos")
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     c = _limpar_contrato("contratos", dados, parcial=True)
     if "objeto" in c and not c["objeto"]:
         raise HTTPException(422, "Descreva o objeto do contrato")
@@ -3225,7 +3347,7 @@ def _arquivos_do_contrato(con, cid: int) -> list[str]:
 @app.delete("/contratos/{cid}", tags=["contratos"])
 def remover_contrato(cid: int, u: Usuario):
     _exige(u, "contratos")
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     with banco().escrita() as con:
         arqs = _arquivos_do_contrato(con, cid)
         con.execute("DELETE FROM contratos WHERE id=?", (cid,))
@@ -3243,7 +3365,7 @@ class Colagem(BaseModel):
 def colar_planilha(cid: int, dados: Colagem, u: Usuario):
     """Cole as linhas do Excel: [item] descrição, unidade, quantidade, valor unitário."""
     _exige(u, "contratos")
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     itens = contratos.ler_planilha(dados.texto)
     if not itens:
         raise HTTPException(422, "Não reconheci nenhuma linha. Copie do Excel as colunas: descrição, unidade, quantidade e valor unitário.")
@@ -3266,7 +3388,7 @@ class EmailContrato(BaseModel):
 def enviar_email_contrato(cid: int, dados: EmailContrato, u: Usuario):
     """Manda um e-mail pelo Spy (precisa do SMTP configurado) e guarda no histórico do contrato."""
     _exige(u, "contratos")
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     try:
         para = cadastro.email(dados.para)
     except cadastro.Invalido as e:
@@ -3305,7 +3427,7 @@ def criar_parte(cid: int, sub: str, dados: dict, u: Usuario):
     """sub: itens, aditivos, registros (e-mails, notificações, documentos) ou financeiro. Pode vir "arquivo": {nome, conteudo}."""
     _exige(u, "contratos")
     tab = _sub(sub)
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     v = _limpar_contrato(sub, dados)
     if sub == "registros":
         v["usuario_id"] = u["uid"]
@@ -3343,7 +3465,7 @@ def _parte(tab: str, cid: int, sid: int) -> dict:
 def editar_parte(cid: int, sub: str, sid: int, dados: dict, u: Usuario):
     _exige(u, "contratos")
     tab = _sub(sub)
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     atual = _parte(tab, cid, sid)
     v = _limpar_contrato(sub, dados, parcial=True)
     for campo in contratos.OBRIGATORIOS[sub]:
@@ -3364,7 +3486,7 @@ def editar_parte(cid: int, sub: str, sid: int, dados: dict, u: Usuario):
 def remover_parte(cid: int, sub: str, sid: int, u: Usuario):
     _exige(u, "contratos")
     tab = _sub(sub)
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     atual = _parte(tab, cid, sid)
     with banco().escrita() as con:
         con.execute(f"DELETE FROM {tab} WHERE id=?", (sid,))
@@ -3376,7 +3498,7 @@ def remover_parte(cid: int, sub: str, sid: int, u: Usuario):
 def baixar_parte(cid: int, sub: str, sid: int, u: Usuario):
     _exige(u, "contratos")
     tab = _sub(sub)
-    _contrato(cid, u["uid"])
+    _contrato(cid, u)
     atual = _parte(tab, cid, sid)
     if not (atual.get("arquivo") and os.path.exists(atual["arquivo"])):
         raise HTTPException(404, "Nenhum arquivo anexado")
@@ -3392,7 +3514,7 @@ def painel(u: Usuario):
     uid, mods = u["uid"], u.get("_mods")
     if mods is None:
         with banco().conexao() as con:
-            mods = auth.modulos_de(con.execute("SELECT admin, modulos FROM usuarios WHERE id=?", (uid,)).fetchone())
+            mods = _mods(con, con.execute("SELECT admin, modulos, cnpj FROM usuarios WHERE id=?", (uid,)).fetchone())
     agora = agenda.agora_br()
     hoje = agora.date()
     agora_s = agora.strftime("%Y-%m-%d %H:%M:%S")
@@ -3434,7 +3556,7 @@ def painel(u: Usuario):
         except Exception as e:
             log.warning("Sugestões do painel falharam: %s", e)
     if "contratos" in mods:
-        lc = contratos.listar(banco(), _chave_empresa(uid), hoje)
+        lc = contratos.listar(banco(), _emp(u), hoje)
         atencao = [c for c in lc["itens"] if c["situacao"] in ("a_expirar", "vencido") or c["notificacoes_pendentes"] or c["nfs_vencidas"]]
         out["contratos"] = {"contagem": lc["contagem"], "totais": lc["totais"],
                             "nfs_vencidas": sum(c["nfs_vencidas"] for c in lc["itens"]),
