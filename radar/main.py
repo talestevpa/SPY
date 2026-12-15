@@ -331,8 +331,18 @@ def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str |
     if len((q or "").strip()) < 3:
         raise HTTPException(422, "Escreva pelo menos 3 letras")
     try:
-        if por == "ganhador":
-            return passadas.ganhador(q.strip(), uf, esfera, max(1, min(pagina, 50)), ano_de=ano_de, ano_ate=ano_ate)
+        if por in ("ganhador", "contrato"):
+            r = passadas.ganhador(q.strip(), uf, esfera, max(1, min(pagina, 50)), ano_de=ano_de, ano_ate=ano_ate,
+                                  por_objeto=por == "contrato")
+            ids = ["pncp:" + i["id"] for i in r["itens"]]
+            if ids:
+                with banco().conexao() as con:
+                    ja = {x[0] for x in con.execute(
+                        f"SELECT chave_externa FROM contratos WHERE empresa=? AND chave_externa IN ({','.join('?' * len(ids))})",
+                        [_chave_empresa(u["uid"]), *ids])}
+                for i in r["itens"]:
+                    i["importado"] = "pncp:" + i["id"] in ja
+            return r
         r = passadas.pesquisar(q.strip(), uf, esfera, max(1, min(pagina, 50)), ano_de=ano_de, ano_ate=ano_ate,
                                modalidade=modalidade)
     except Exception as e:
@@ -343,6 +353,30 @@ def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str |
     for i in r["itens"]:
         i["salvo"] = i["id"] in salvos
     return r
+
+
+@app.post("/passadas/importar-contrato", tags=["contratos"], status_code=201)
+def importar_contrato_pncp(dados: dict, u: Usuario):
+    """Traz um contrato achado em Licitações passadas para o módulo Contratos."""
+    _exige(u, "contratos")
+    controle = str(dados.get("id") or "").strip()
+    empresa = _chave_empresa(u["uid"])
+    with banco().conexao() as con:
+        r = con.execute("SELECT id FROM contratos WHERE empresa=? AND chave_externa=?", (empresa, "pncp:" + controle)).fetchone()
+    if r:
+        return {"id": r["id"], "ja_existia": True}
+    try:
+        c = passadas.dados_contrato(controle, dados)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    chave = c.pop("chave_externa")
+    lic = c.pop("licitacao_id", None)
+    c = _limpar_contrato("contratos", {**c, "status": "ativo", "avisar_dias": 90, "licitacao_id": lic})
+    cols = ["empresa", "usuario_id", "origem", "chave_externa", *c]
+    with banco().escrita() as con:
+        cid = con.execute(f"INSERT INTO contratos ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                          [empresa, u["uid"], "pncp", chave, *c.values()]).lastrowid
+    return {"id": cid, "ja_existia": False}
 
 
 @app.get("/passadas/resultado", tags=["licitações"])

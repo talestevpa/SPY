@@ -105,6 +105,18 @@ class TesteAcompanhamento(unittest.TestCase):
         with self.assertRaises(ValueError):
             passadas.resultado(self.b, "x", f)
 
+    def test_importar_contrato_endpoint(self):
+        dados = {"id": "08348971000139-2-000182/2024", "objeto": "Obra X", "valor": 1234.5, "orgao": "MUNICIPIO",
+                 "fornecedor": "EMKO", "fornecedor_cnpj": "24233779000153", "vigencia_fim": "2027-01-01"}
+        with mock.patch.object(passadas, "_buscar", side_effect=RuntimeError("off")):
+            r = self.m.importar_contrato_pncp(dados, self.u)
+            self.assertFalse(r["ja_existia"])
+            self.assertTrue(self.m.importar_contrato_pncp(dados, self.u)["ja_existia"])
+        c = self.m.ver_contrato(r["id"], self.u)
+        txt = str(c)
+        self.assertIn("Obra X", txt)
+        self.assertIn("EMKO", txt)
+
     def test_passadas_periodo(self):
         self.assertEqual(passadas.anos_periodo(None, None, 2026), [])
         self.assertEqual(passadas.anos_periodo(2024, 2026, 2026), [2024, 2025, 2026])
@@ -130,9 +142,34 @@ class TesteAcompanhamento(unittest.TestCase):
         self.assertIn("tipos_documento=contrato", urls[0])
         self.assertEqual([i["id"] for i in r["itens"]], ["1"])
         self.assertEqual(r["itens"][0]["link"], "https://pncp.gov.br/app/contratos/08348971000139/2024/93")
+        r = passadas.ganhador("Emko", buscar=f, por_objeto=True)
+        self.assertEqual(len(r["itens"]), 2)
         r = passadas.ganhador("24.233.779/0001-53", buscar=f)
-        self.assertIn("q=24233779000153", urls[1])
+        self.assertIn("q=24233779000153", urls[2])
         self.assertEqual(len(r["itens"]), 1)
+
+
+class TestImportarContrato(unittest.TestCase):
+    def test_dados_contrato(self):
+        pncp_c = {"numeroContratoEmpenho": "46/2024", "objetoContrato": "Obra", "valorGlobal": 5000.5,
+                  "dataAssinatura": "2024-11-11", "dataVigenciaInicio": "2024-11-12", "dataVigenciaFim": "2025-11-11",
+                  "orgaoEntidade": {"cnpj": "08348971000139", "razaoSocial": "MUNICIPIO DE MOSSORO"},
+                  "nomeRazaoSocialFornecedor": "EMKO", "niFornecedor": "24233779000153",
+                  "numeroControlePncpCompra": "08348971000139-1-000010/2024"}
+        urls = []
+        def f(u):
+            urls.append(u)
+            return pncp_c
+        c = passadas.dados_contrato("08348971000139-2-000182/2024", buscar=f)
+        self.assertTrue(urls[0].endswith("/orgaos/08348971000139/contratos/2024/182"))
+        self.assertEqual((c["numero"], c["valor_inicial"], c["vigencia_fim"]), ("46/2024", 5000.5, "2025-11-11"))
+        self.assertEqual(c["chave_externa"], "pncp:08348971000139-2-000182/2024")
+        def falha(u):
+            raise RuntimeError("fora do ar")
+        c = passadas.dados_contrato("08348971000139-2-000182/2024", {"objeto": "Da tela", "valor": 10}, buscar=falha)
+        self.assertEqual((c["objeto"], c["valor_inicial"]), ("Da tela", 10.0))
+        with self.assertRaises(ValueError):
+            passadas.dados_contrato("x", buscar=f)
 
 
 if __name__ == "__main__":

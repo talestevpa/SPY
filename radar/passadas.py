@@ -110,24 +110,34 @@ def pesquisar(q: str, uf: str | None = None, esfera: str | None = None, pagina: 
     return {"total": dados.get("total") or len(itens), "pagina": pagina, "itens": itens, "tem_mais": len(brutos) >= 20}
 
 
+def _partes_contrato(controle: str):
+    """"08348971000139-2-000093/2024" -> (cnpj, ano, sequencial)."""
+    m = re.fullmatch(r"(\d{14})-2-0*(\d+)/(\d{4})", (controle or "").strip())
+    return (m.group(1), m.group(3), m.group(2)) if m else None
+
+
 def converter_contrato(i: dict) -> dict:
-    cnpj, ano, seq = i.get("orgao_cnpj"), i.get("ano"), i.get("numero_sequencial")
+    p = _partes_contrato(i.get("numero_controle_pncp"))
+    cnpj, ano, seq = p if p else (i.get("orgao_cnpj"), i.get("ano"), i.get("numero_sequencial"))
     ni = re.sub(r"\D", "", str(i.get("fornecedor_ni") or ""))
     return {"id": i.get("numero_controle_pncp"), "ano": _ano(ano), "titulo": i.get("title"),
             "objeto": " ".join(str(i.get("description") or "").split()),
-            "orgao": i.get("orgao_nome"), "municipio": i.get("municipio_nome"), "uf": i.get("uf"), "esfera": i.get("esfera_nome"),
+            "orgao": i.get("orgao_nome"), "orgao_cnpj": i.get("orgao_cnpj"), "unidade": i.get("unidade_nome"),
+            "municipio": i.get("municipio_nome"), "uf": i.get("uf"), "esfera": i.get("esfera_nome"),
             "fornecedor": i.get("fornecedor_nome"), "fornecedor_cnpj": ni or None,
             "valor": _num(i.get("valor_global")), "data_assinatura": str(i.get("data_assinatura") or "")[:10] or None,
+            "vigencia_inicio": str(i.get("data_inicio_vigencia") or "")[:10] or None,
             "vigencia_fim": str(i.get("data_fim_vigencia") or "")[:10] or None,
             "link": f"https://pncp.gov.br/app/contratos/{cnpj}/{ano}/{int(seq)}" if cnpj and ano and str(seq or "").isdigit() else None}
 
 
 def ganhador(q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1, buscar=None,
-             ano_de: int | None = None, ano_ate: int | None = None) -> dict:
-    """Contratos assinados com a empresa vencedora (por nome ou CNPJ), no Brasil todo."""
+             ano_de: int | None = None, ano_ate: int | None = None, por_objeto: bool = False) -> dict:
+    """Contratos assinados com a empresa vencedora (por nome ou CNPJ), no Brasil todo.
+    Com por_objeto=True, procura contratos pelo que foi contratado (sem filtrar pelo nome do fornecedor)."""
     buscar = buscar or _buscar
     digitos = re.sub(r"\D", "", q)
-    por_cnpj = len(digitos) >= 8 and len(digitos) == len(re.sub(r"[\s./-]", "", q))
+    por_cnpj = not por_objeto and len(digitos) >= 8 and len(digitos) == len(re.sub(r"[\s./-]", "", q))
     params = {"q": digitos if por_cnpj else q, "tipos_documento": "contrato", "ordenacao": "-data",
               "pagina": max(1, pagina), "tam_pagina": 30}
     if uf:
@@ -141,7 +151,9 @@ def ganhador(q: str, uf: str | None = None, esfera: str | None = None, pagina: i
     brutos = [i for i in dados.get("items") or [] if i.get("numero_controle_pncp")]
     itens = [converter_contrato(i) for i in brutos]
     # o PNCP também acha nomes parecidos ("Emk", "Emke"): fica só quem tem todas as palavras digitadas no nome
-    if por_cnpj:
+    if por_objeto:
+        pass
+    elif por_cnpj:
         itens = [i for i in itens if (i["fornecedor_cnpj"] or "").startswith(digitos)]
     else:
         pal = [p for p in _sem_acento(q).split() if len(p) >= 2]
@@ -187,3 +199,39 @@ def importar(banco: Banco, controle: str, buscar=None) -> dict:
     pncp.salvar(banco, [reg])
     with banco.conexao() as con:
         return dict(con.execute("SELECT * FROM licitacoes WHERE id=?", (controle,)).fetchone())
+
+
+def dados_contrato(controle: str, enviado: dict | None = None, buscar=None) -> dict:
+    """Campos para o módulo Contratos a partir de um contrato do PNCP (consulta o PNCP; se falhar, usa o que veio da tela)."""
+    buscar = buscar or _buscar
+    p = _partes_contrato(controle)
+    if not p:
+        raise ValueError("Número do contrato inválido")
+    e = enviado or {}
+    c = {}
+    try:
+        c = buscar(f"https://pncp.gov.br/api/pncp/v1/orgaos/{p[0]}/contratos/{p[1]}/{p[2]}") or {}
+    except Exception as erro:
+        log.info("Contrato %s não veio do PNCP: %s", controle, erro)
+    org, uni = c.get("orgaoEntidade") or {}, c.get("unidadeOrgao") or {}
+    def d(v):
+        v = str(v or "")[:10]
+        return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
+    fornecedor = c.get("nomeRazaoSocialFornecedor") or e.get("fornecedor")
+    ni = re.sub(r"\D", "", str(c.get("niFornecedor") or e.get("fornecedor_cnpj") or ""))
+    obs = f"Importado do PNCP ({controle})."
+    if fornecedor:
+        obs += f" Contratado: {fornecedor}" + (f" (CNPJ/CPF {ni})" if ni else "") + "."
+    orgao = org.get("razaoSocial") or e.get("orgao")
+    if uni.get("nomeUnidade") and orgao and uni["nomeUnidade"].upper() != orgao.upper():
+        orgao = f"{orgao} — {uni['nomeUnidade']}"
+    objeto = " ".join(str(c.get("objetoContrato") or e.get("objeto") or "").split())
+    return {"numero": str(c.get("numeroContratoEmpenho") or e.get("titulo") or "").strip() or None,
+            "orgao": orgao, "orgao_cnpj": org.get("cnpj") or e.get("orgao_cnpj") or p[0],
+            "objeto": objeto or "Contrato importado do PNCP", "processo": (str(c.get("processo") or "").strip() or None),
+            "valor_inicial": _num(c.get("valorGlobal") if c.get("valorGlobal") is not None else e.get("valor")) or 0,
+            "data_assinatura": d(c.get("dataAssinatura") or e.get("data_assinatura")),
+            "vigencia_inicio": d(c.get("dataVigenciaInicio") or e.get("vigencia_inicio")),
+            "vigencia_fim": d(c.get("dataVigenciaFim") or e.get("vigencia_fim")),
+            "licitacao_id": c.get("numeroControlePncpCompra") or None,
+            "observacoes": obs, "chave_externa": "pncp:" + controle}

@@ -946,7 +946,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .it-tab .venc{display:block;color:var(--teal,#22c3a6);font-size:.78rem;margin-top:3px}
 .it-wrap{max-height:62vh;overflow:auto}
 .pre-form{display:grid;grid-template-columns:1fr 170px 170px auto;gap:10px;padding:12px;margin-bottom:16px}
-#pasform{grid-template-columns:repeat(4,1fr)}#pasform .pas-modo{grid-column:1/-1;justify-self:start;grid-template-columns:repeat(2,auto)}
+#pasform{grid-template-columns:repeat(4,1fr)}#pasform .pas-modo{grid-column:1/-1;justify-self:start;grid-template-columns:repeat(3,auto)}
 #pasform #pas-q{grid-column:1/4}#pasform .pas-bts{grid-column:4;grid-row:2;display:flex;gap:8px}#pasform .pas-bts .btn-primary{flex:1}
 #pasform.ganh #pas-per{grid-column:span 2}
 .pas-ganh{display:grid;gap:0;margin-bottom:12px;padding:0;overflow:hidden}
@@ -1364,7 +1364,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <h2 class="section-h">Licitações passadas</h2>
   <p class="section-p">Pesquise licitações que já aconteceram no Brasil todo, veja quem venceu e por quanto, e traga para a carteira as que quiser acompanhar. Os dados vêm direto do PNCP.</p>
   <form class="panel pre-form" id="pasform">
-    <div class="seg3 pas-modo" role="group" aria-label="Pesquisar por"><button type="button" data-pasmodo="objeto" aria-pressed="true">Objeto</button><button type="button" data-pasmodo="ganhador" aria-pressed="false">Ganhador</button></div>
+    <div class="seg3 pas-modo" role="group" aria-label="Pesquisar por"><button type="button" data-pasmodo="objeto" aria-pressed="true">Objeto</button><button type="button" data-pasmodo="ganhador" aria-pressed="false">Ganhador</button><button type="button" data-pasmodo="contrato" aria-pressed="false">Contratos</button></div>
     <input class="ctl" id="pas-q" type="search" enterkeyhint="search" placeholder="Ex.: manutenção predial, pneus, merenda" aria-label="O que procurar">
     <select class="ctl" id="pas-uf" aria-label="Estado"><option value="">Brasil todo</option></select>
     <select class="ctl" id="pas-esf" aria-label="Esfera"><option value="">Todas as esferas</option><option value="federal">Federal</option><option value="estadual">Estadual</option><option value="municipal">Municipal</option></select>
@@ -3134,15 +3134,16 @@ function pasPeriodo(){var v=$("pas-per").value;
   if(v.charAt(0)==="u"){var n=+v.slice(1);return[Math.max(2021,PAS_ANO-n+1),PAS_ANO]}return[+v,+v]}
 var PAS_MODO="objeto";
 function modoPas(m){PAS_MODO=m;document.querySelectorAll("[data-pasmodo]").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.pasmodo===m?"true":"false")});
-  $("pas-q").placeholder=m==="ganhador"?"Nome ou CNPJ da empresa que venceu":"Ex.: manutenção predial, pneus, merenda";
-  $("pas-mod").hidden=m==="ganhador";$("pasform").classList.toggle("ganh",m==="ganhador");
-  $("paslist").innerHTML=m==="ganhador"?"<div class=\"panel empty\"><b>Digite o nome ou o CNPJ do ganhador</b>O Spy mostra os contratos que a empresa assinou com órgãos do Brasil todo, com valor, data e quem contratou.</div>":"<div class=\"panel empty\"><b>Digite o que procura</b>Ex.: \"pavimentação\", \"material de limpeza\", \"locação de veículos\".</div>";
+  var ctr=m!=="objeto";
+  $("pas-q").placeholder=m==="ganhador"?"Nome ou CNPJ da empresa que venceu":m==="contrato"?"O que foi contratado. Ex.: coleta de lixo, merenda":"Ex.: manutenção predial, pneus, merenda";
+  $("pas-mod").hidden=ctr;$("pasform").classList.toggle("ganh",ctr);
+  $("paslist").innerHTML=m==="contrato"?"<div class=\"panel empty\"><b>Digite o que foi contratado</b>O Spy mostra contratos já assinados no Brasil todo, com quem ganhou, valor e vigência. Dá para importar qualquer um para o módulo Contratos.</div>":m==="ganhador"?"<div class=\"panel empty\"><b>Digite o nome ou o CNPJ do ganhador</b>O Spy mostra os contratos que a empresa assinou com órgãos do Brasil todo, com valor, data e quem contratou.</div>":"<div class=\"panel empty\"><b>Digite o que procura</b>Ex.: \"pavimentação\", \"material de limpeza\", \"locação de veículos\".</div>";
   PAS.itens=[];PAS.pagina=1;pasGuardar();pasAtivos()}
 function limparPas(){$("pas-q").value="";["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();PAS.itens=[];PAS.pagina=1;modoPas(PAS_MODO);$("pas-q").focus()}
 function pasGuardar(){try{localStorage.setItem("spy_pas",JSON.stringify({modo:PAS_MODO,uf:$("pas-uf").value,esf:$("pas-esf").value,per:$("pas-per").value,mod:$("pas-mod").value,de:$("pas-de").value,ate:$("pas-ate").value}))}catch(e){}}
 function pasAtivos(){var c=[],p=pasPeriodo(),b=$("pas-ativos");
   if($("pas-uf").value)c.push($("pas-uf").value);if($("pas-esf").value)c.push($("pas-esf").selectedOptions[0].textContent);
-  if(p)c.push(p[0]===p[1]?"Ano "+p[0]:p[0]+" a "+p[1]);if($("pas-mod").value&&PAS_MODO!=="ganhador")c.push(PAS_MOD[$("pas-mod").value]);
+  if(p)c.push(p[0]===p[1]?"Ano "+p[0]:p[0]+" a "+p[1]);if($("pas-mod").value&&PAS_MODO==="objeto")c.push(PAS_MOD[$("pas-mod").value]);
   b.hidden=!c.length;b.innerHTML=c.map(function(t){return"<span class=\"tag\">"+esc(t)+"</span>"}).join("")+(c.length?"<button type=\"button\" class=\"link\" id=\"pas-limpar\">Limpar filtros</button>":"");
   var l=$("pas-limpar");if(l)l.onclick=function(){["pas-uf","pas-esf","pas-per","pas-mod"].forEach(function(i){$(i).value=""});pasIntervalo();pasMudou()}}
 function pasIntervalo(){var on=$("pas-per").value==="int";$("pas-de").hidden=!on;$("pas-ate").hidden=!on}
@@ -3156,7 +3157,7 @@ function iniciarPassadas(){if(PAS_OK)return;PAS_OK=true;
   $("pas-ate").innerHTML=anos.map(function(y){return"<option value=\""+y+"\">Até "+y+"</option>"}).join("");
   $("pas-de").value=Math.max(2021,PAS_ANO-2);$("pas-ate").value=PAS_ANO;
   var g={};try{g=JSON.parse(localStorage.getItem("spy_pas")||"{}");["uf","esf","per","mod","de","ate"].forEach(function(k){if(g[k]!=null){var el=$("pas-"+k);el.value=g[k];if(el.value!==g[k])el.value=el.options[0]?el.options[0].value:""}})}catch(e){}
-  try{if(g.modo==="ganhador")modoPas("ganhador")}catch(e){}
+  try{if(g.modo==="ganhador"||g.modo==="contrato")modoPas(g.modo)}catch(e){}
   pasIntervalo();pasAtivos();
   $("pas-limpar-tudo").addEventListener("click",limparPas);
   document.querySelectorAll("[data-pasmodo]").forEach(function(b){b.addEventListener("click",function(){if(PAS_MODO===b.dataset.pasmodo)return;modoPas(b.dataset.pasmodo);if($("pas-q").value.trim().length>=3)pesquisarPassadas();else $("pas-q").focus()})});
@@ -3165,11 +3166,13 @@ function iniciarPassadas(){if(PAS_OK)return;PAS_OK=true;
 function desenhaGanhador(r,q,per){var modo=PAS_MODO;
   PAS.itens=PAS.itens.concat(r.itens);
   var mais=r.tem_mais?"<div class=\"row-end\" style=\"justify-content:center\"><button type=\"button\" class=\"btn\" id=\"pas-mais\">Mais resultados</button></div>":"";
-  if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nenhum contrato com ganhador “"+esc(q)+"”"+(r.tem_mais?" nesta página":"")+"</b>"+(r.tem_mais?"O PNCP trouxe nomes parecidos, mas não iguais. Veja mais resultados ou confira o nome.":"Confira o nome, tente só uma parte dele ou use o CNPJ.")+"</div>"+mais;}
+  if(!PAS.itens.length&&modo==="contrato"){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nenhum contrato encontrado para “"+esc(q)+"”</b>Tente outra palavra ou limpe os filtros.</div>"}
+  else if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nenhum contrato com ganhador “"+esc(q)+"”"+(r.tem_mais?" nesta página":"")+"</b>"+(r.tem_mais?"O PNCP trouxe nomes parecidos, mas não iguais. Veja mais resultados ou confira o nome.":"Confira o nome, tente só uma parte dele ou use o CNPJ.")+"</div>"+mais;}
   else{
     var g={};PAS.itens.forEach(function(x){var k=x.fornecedor_cnpj||x.fornecedor;if(!g[k])g[k]={nome:x.fornecedor,cnpj:x.fornecedor_cnpj,n:0,v:0};g[k].n++;g[k].v+=x.valor||0});
     var ganh=Object.keys(g).map(function(k){return g[k]}).sort(function(a,b){return b.v-a.v});
-    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+PAS.itens.length+" contrato(s) carregado(s)"+(per?(per[0]===per[1]?" de "+per[0]:" de "+per[0]+" a "+per[1]):"")+". Toque na empresa para ver o raio-X completo (licitações vencidas e atas).</p>"+
+    if(modo==="contrato")ganh=ganh.slice(0,8);
+    $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(modo==="contrato"?(r.total||PAS.itens.length).toLocaleString("pt-BR")+" contratos encontrados no PNCP":PAS.itens.length+" contrato(s) carregado(s)")+(per?(per[0]===per[1]?" de "+per[0]:" de "+per[0]+" a "+per[1]):"")+". "+(modo==="contrato"?"Quem mais ganhou entre os carregados:":"Toque na empresa para ver o raio-X completo (licitações vencidas e atas).")+"</p>"+
       "<div class=\"panel pas-ganh\">"+ganh.map(function(f){return(f.cnpj&&f.cnpj.length===14?"<button type=\"button\" class=\"forn forn-bt\" data-forn=\""+esc(f.cnpj)+"\">":"<div class=\"forn\">")+"<span class=\"pos\">›</span><div><b>"+esc(f.nome||"Sem nome")+"</b><small>"+(f.cnpj?esc(f.cnpj.length===14?cnpjFmt(f.cnpj):f.cnpj):"")+"</small></div><div class=\"v\"><b>"+(f.v?fmt.format(f.v):"—")+"</b><small>"+f.n+" contrato"+(f.n>1?"s":"")+"</small></div>"+(f.cnpj&&f.cnpj.length===14?"</button>":"</div>")}).join("")+"</div>"+
       PAS.itens.map(cardContratoGanho).join("")+mais}
   var m=$("pas-mais");if(m)m.onclick=function(){if(PAS_MODO!==modo)return;PAS.pagina++;m.disabled=true;m.textContent="Carregando…";pesquisarPassadas()}}
@@ -3178,7 +3181,16 @@ function cardContratoGanho(x){var local=[x.municipio,x.uf].filter(Boolean).join(
     "<div class=\"c-val\">"+(x.valor?"<b>"+fmt.format(x.valor)+"</b><small>contratado</small>":"<small>valor não<br>informado</small>")+"</div></div>"+
     "<div class=\"c-meta\"><span>🏆 "+(x.fornecedor_cnpj&&x.fornecedor_cnpj.length===14?"<button type=\"button\" class=\"link\" data-forn=\""+esc(x.fornecedor_cnpj)+"\">"+esc(x.fornecedor||"")+"</button>":esc(x.fornecedor||""))+"</span>"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+(x.data_assinatura?"<span>"+IC.cal+"Assinado em "+dBr(x.data_assinatura)+"</span>":"")+"</div>"+
     "<div class=\"tags\">"+(x.titulo?"<span class=\"tag\">"+esc(x.titulo)+"</span>":"")+(x.vigencia_fim?"<span class=\"tag\">Vigência até "+dBr(x.vigencia_fim)+"</span>":"")+"</div>"+
-    (x.link?"<div class=\"c-act\"><a class=\"btn\" href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+"Ver no PNCP</a></div>":"")+"</article>"}
+    "<div class=\"c-act\">"+(pode("contratos")?"<button type=\"button\" class=\"btn"+(x.importado?" on":"")+"\" data-pasctr=\""+esc(x.id)+"\""+(x.importado?" data-feito=\"1\"":"")+">"+(x.importado?"✓ Em Contratos · abrir":"📥 Importar para Contratos")+"</button>":"")+
+    (x.link?"<a class=\"btn\" href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+IC.ext+"Ver no PNCP</a>":"")+"</div></article>"}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-pasctr]");if(!b||b.disabled)return;
+  var x=PAS.itens.filter(function(i){return i.id===b.dataset.pasctr})[0]||{id:b.dataset.pasctr};
+  var abrir=function(id){show("ctr");abrirContrato(id)};
+  if(b.dataset.feito&&b.dataset.cid){abrir(+b.dataset.cid);return}
+  var jaFeito=!!b.dataset.feito;b.disabled=true;b.textContent=jaFeito?"Abrindo…":"Importando…";
+  api("POST","/passadas/importar-contrato",x).then(function(r){if(jaFeito){b.disabled=false;b.dataset.cid=r.id;b.textContent="✓ Em Contratos · abrir";abrir(r.id);return}x.importado=true;b.disabled=false;b.dataset.feito="1";b.dataset.cid=r.id;b.classList.add("on");b.textContent="✓ Em Contratos · abrir";
+    toast(r.ja_existia?"Esse contrato já estava no módulo Contratos.":"Contrato importado. Toque em “abrir” para completar gestor, fiscal e planilha.",5000)})
+  .catch(function(er){b.disabled=false;b.textContent="📥 Importar para Contratos";toast(er.message,5000)})});
 function cardPassada(x){
   var local=[x.municipio,x.uf].filter(Boolean).join(" / ");
   return"<article class=\"panel card pas-card\" data-pid=\""+esc(x.id)+"\"><div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto||x.titulo||"")+"</h3></div>"+
@@ -3195,9 +3207,9 @@ function pesquisarPassadas(){
   PAS.q=q;var mais=PAS.pagina>1;
   if(!mais)$("paslist").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Pesquisando no PNCP…</div>";
   var per=pasPeriodo(),modoReq=PAS_MODO;
-  api("GET","/passadas?q="+encodeURIComponent(q)+($("pas-uf").value?"&uf="+$("pas-uf").value:"")+($("pas-esf").value?"&esfera="+$("pas-esf").value:"")+(per?"&ano_de="+per[0]+"&ano_ate="+per[1]:"")+($("pas-mod").value&&PAS_MODO!=="ganhador"?"&modalidade="+$("pas-mod").value:"")+(PAS_MODO==="ganhador"?"&por=ganhador":"")+"&pagina="+PAS.pagina).then(function(r){
+  api("GET","/passadas?q="+encodeURIComponent(q)+($("pas-uf").value?"&uf="+$("pas-uf").value:"")+($("pas-esf").value?"&esfera="+$("pas-esf").value:"")+(per?"&ano_de="+per[0]+"&ano_ate="+per[1]:"")+($("pas-mod").value&&PAS_MODO==="objeto"?"&modalidade="+$("pas-mod").value:"")+(PAS_MODO!=="objeto"?"&por="+PAS_MODO:"")+"&pagina="+PAS.pagina).then(function(r){
     if(modoReq!==PAS_MODO)return;
-    if(PAS_MODO==="ganhador"){desenhaGanhador(r,q,per);return}
+    if(PAS_MODO!=="objeto"){desenhaGanhador(r,q,per);return}
     PAS.itens=PAS.itens.concat(r.itens);
     if(!PAS.itens.length){$("paslist").innerHTML="<div class=\"panel empty\"><b>Nada encontrado para “"+esc(q)+"”</b>Tente outra palavra ou "+($("pas-ativos").hidden?"um termo mais curto.":"<button type=\"button\" class=\"link\" onclick=\"$('pas-limpar').click()\">limpe os filtros</button>.")+"</div>";return}
     $("paslist").innerHTML="<p class=\"muted\" style=\"margin:0 0 10px\">"+(r.total||PAS.itens.length).toLocaleString("pt-BR")+" licitações encerradas encontradas no PNCP"+(per?(per[0]===per[1]?" em "+per[0]:" de "+per[0]+" a "+per[1]):"")+", das mais parecidas com a busca para as menos.</p>"+PAS.itens.map(cardPassada).join("")+
