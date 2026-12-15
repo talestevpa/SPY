@@ -1,4 +1,24 @@
 {$DOMINIO} {
 	encode gzip
-	reverse_proxy api:8000
+
+	# cabeçalhos de segurança: só HTTPS, sem abrir o Spy dentro de outro site, sem vazar endereço
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+		-Server
+		-Via
+	}
+
+	# arquivos enviados (contratos, certidões) têm no máximo 50 MB
+	request_body {
+		max_size 50MB
+	}
+
+	reverse_proxy api:8000 {
+		header_down -Server
+	}
 }

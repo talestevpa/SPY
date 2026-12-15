@@ -18,7 +18,7 @@ import re
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -26,7 +26,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import acompanhamento, agenda, assinaturas, chat, consorcio, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, assinaturas, chat, consorcio, protecao, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -71,12 +71,30 @@ app = FastAPI(
     description="Pesquisa de licitações de todo o Brasil (fonte: PNCP), listas salvas e envio por WhatsApp.",
     lifespan=ciclo_de_vida,
 )
+# o site é servido pelo próprio Spy: só ele (e as origens listadas em SITE_ORIGENS) pode chamar a API pelo navegador
+_ORIGENS = [o for o in config.SITE_ORIGENS if o != "*"] or ([config.SITE_URL] if config.SITE_URL else ["*"])
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=config.SITE_ORIGENS,
+    allow_origins=_ORIGENS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def limite_de_pedidos(request: Request, chamar):
+    """Segura robôs que disparam pedidos demais (o uso normal fica muito abaixo do limite)."""
+    if request.url.path.startswith("/asaas/webhook"):
+        return await chamar(request)
+    espera = protecao.pedido(protecao.ip_de(request))
+    if espera:
+        return JSONResponse({"detail": "Muitos acessos seguidos. Espere um pouco e tente de novo."}, status_code=429,
+                            headers={"Retry-After": str(espera)})
+    resp = await chamar(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    return resp
 
 
 def banco() -> Banco:
@@ -229,7 +247,7 @@ def _aparelho(request) -> str:
 def _nova_sessao(uid: int, admin: bool, horas: int, request=None) -> str:
     """Abre a sessão deste aparelho. Passando do limite de aparelhos ao mesmo tempo, o mais antigo sai."""
     sid = secrets.token_urlsafe(18)
-    ip = getattr(getattr(request, "client", None), "host", None)
+    ip = protecao.ip_de(request) if request is not None else None
     limite = 0 if admin else int(assinaturas.ajustes(banco()).get("aparelhos") or 0)
     with banco().escrita() as con:
         con.execute("INSERT INTO sessoes (sid, usuario_id, aparelho, ip) VALUES (?, ?, ?, ?)", (sid, uid, _aparelho(request), ip))
@@ -245,8 +263,14 @@ def _nova_sessao(uid: int, admin: bool, horas: int, request=None) -> str:
 
 @app.post("/auth/login", tags=["login"])
 def login(dados: Login, request: Request = None):
+    ip = protecao.ip_de(request)
+    try:
+        protecao.antes_do_login(ip, dados.usuario)
+    except protecao.Excesso as e:
+        raise HTTPException(429, str(e), headers={"Retry-After": str(e.espera)})
     u = auth.autenticar(banco(), dados.usuario, dados.senha)
     if not u:
+        protecao.login_falhou(ip, dados.usuario)
         raise HTTPException(401, "E-mail ou senha incorretos")
     if not u.get("ativo", 1):
         raise HTTPException(403, "Seu acesso está bloqueado. Fale com o administrador.")
@@ -256,7 +280,9 @@ def login(dados: Login, request: Request = None):
         if not (dados.codigo or "").strip():
             raise HTTPException(401, "codigo_2fa")
         if not auth.conferir_2fa(t["totp_segredo"], dados.codigo):
+            protecao.login_falhou(ip, dados.usuario)
             raise HTTPException(401, "Código inválido. Confira o código de 6 dígitos no aplicativo autenticador.")
+    protecao.login_ok(dados.usuario)
     with banco().escrita() as con:
         con.execute("UPDATE usuarios SET ultimo_acesso=datetime('now') WHERE id=?", (u["id"],))
     horas = 24 * 30 if dados.lembrar else config.TOKEN_HORAS
@@ -1399,8 +1425,7 @@ def cadastrar_empresa(dados: CadastroEmpresa, request: Request):
     """Cadastro pelo site: cria a empresa com teste grátis e já entra."""
     if not dados.aceite:
         raise HTTPException(422, "Para criar a conta, aceite os termos de uso e a política de privacidade.")
-    cliente = getattr(request, "client", None)
-    _freio_cadastro(getattr(cliente, "host", "") or "?")
+    _freio_cadastro(protecao.ip_de(request))   # IP verdadeiro (atrás do Caddy, o "client" seria o próprio Caddy)
     v = _validar_pessoa(dados)
     tel = _telefone(dados.telefone)
     rf = _CNPJS_CONSULTADOS.get(v["cnpj"]) or {}

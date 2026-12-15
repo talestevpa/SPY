@@ -497,3 +497,22 @@ class TesteConferenciaEdital(unittest.TestCase):
         finally:
             ia._chamar = antes
         self.assertEqual(v["consorcio"]["situacao"], "vedado")        # vale o texto; o trecho inventado foi descartado
+
+
+class TesteProtecao(unittest.TestCase):
+    def test_login_trava_depois_de_muitas_senhas_erradas(self):
+        from radar import protecao
+        protecao.zerar("lconta:ana@x.com"); protecao.zerar("lip:1.2.3.4")
+        for _ in range(protecao.LOGIN_FALHAS_CONTA[0]):
+            protecao.antes_do_login("1.2.3.4", "ana@x.com")
+            protecao.login_falhou("1.2.3.4", "ana@x.com")
+        with self.assertRaises(protecao.Excesso):
+            protecao.antes_do_login("1.2.3.4", "Ana@X.com")        # mesma conta, mesmo se mudar maiúsculas
+        protecao.antes_do_login("5.6.7.8", "beto@x.com")            # outra conta e outro endereço seguem livres
+
+    def test_ip_real_atras_do_caddy(self):
+        from radar import protecao
+        class R:
+            headers = {"x-forwarded-for": "200.1.2.3"}
+            client = type("C", (), {"host": "172.18.0.3"})()
+        self.assertEqual(protecao.ip_de(R()), "200.1.2.3")
