@@ -1037,6 +1037,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .drv-drop{border:2px dashed var(--line2);border-radius:12px;padding:18px;text-align:center;color:var(--muted);cursor:pointer;margin-bottom:12px;transition:.15s}
 .drv-drop:hover,.drv-drop.arrastando{border-color:var(--primary);background:var(--primary-soft);color:var(--primary)}
 .drv-drop b{display:block;color:var(--ink);font-size:.95rem}
+.ctr-drop{margin:0 0 14px;font-size:.84rem}.ctr-drop b{margin-bottom:4px}.ctr-drop.lendo{opacity:.7;cursor:progress}
 .drv-l{display:grid}
 .drv-f{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:9px 6px;border-top:1px solid var(--line)}
 .drv-f .ic{width:34px;height:40px;border-radius:6px;display:grid;place-items:center;font-size:.62rem;font-weight:800;color:#fff;background:#6b7c8f}
@@ -1392,6 +1393,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
    <div class="acts"><button class="btn" type="button" id="ctr-imp" title="Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor">Importar do governo</button><button class="btn" type="button" id="ctr-xls">Exportar Excel</button><button class="btn" type="button" id="ctr-pdf" title="A IA lê o PDF do contrato e preenche o cadastro">📄 Novo pelo PDF (IA)</button><button class="btn-primary" type="button" id="ctr-novo">+ Novo contrato</button></div></div>
   <div class="seg3 ctr-vis" role="group" aria-label="Visão"><button type="button" data-ctrvis="lista" aria-pressed="true">Contratos</button><button type="button" data-ctrvis="fin" aria-pressed="false">Financeiro geral</button></div>
   <input type="file" id="ctr-pdf-arq" accept=".pdf,.doc,.docx" hidden>
+  <div class="drv-drop ctr-drop" id="ctr-drop" tabindex="0" role="button" aria-label="Enviar o PDF de um contrato novo"><b>📄 Arraste o PDF do contrato aqui ou toque para escolher</b>A IA lê o contrato e preenche o cadastro (órgão, objeto, valor, vigência e planilha) · PDF ou Word · até 25 MB</div>
   <div id="ctr-fin" hidden></div>
   <div class="kpis" id="ctr-kpis"></div>
   <div class="panel ctr-filtro">
@@ -2537,12 +2539,13 @@ function enviarDocsContrato(cid,files){
 function marcaZona(el,on){if(el)el.classList.toggle("arrastando",on)}
 var zonaAtual=null;
 document.addEventListener("dragover",function(e){if(!temArquivos(e))return;e.preventDefault();
-  var z=e.target.closest&&(e.target.closest(".drv-drop")||e.target.closest("#slist .fc[data-id]")||e.target.closest(".zona-arq")||e.target.closest("#ctr-det .aba")||e.target.closest(".ctr-card")||e.target.closest("#dlist .urow[data-doc]"));
+  var z=e.target.closest&&(e.target.closest("#ctr-drop")||e.target.closest(".drv-drop")||e.target.closest("#slist .fc[data-id]")||e.target.closest(".zona-arq")||e.target.closest("#ctr-det .aba")||e.target.closest(".ctr-card")||e.target.closest("#dlist .urow[data-doc]"));
   e.dataTransfer.dropEffect=z?"copy":"none";
   if(z!==zonaAtual){marcaZona(zonaAtual,false);zonaAtual=z;marcaZona(z,true)}});
 document.addEventListener("dragleave",function(e){if(zonaAtual&&!e.relatedTarget){marcaZona(zonaAtual,false);zonaAtual=null}});
 document.addEventListener("drop",function(e){if(!temArquivos(e))return;e.preventDefault();var z=zonaAtual;marcaZona(z,false);zonaAtual=null;if(!z)return;
   var files=e.dataTransfer.files;if(!files.length)return;
+  if(z.id==="ctr-drop"){var fp=files[0];if(fp.size>25*1024*1024){toast("O arquivo precisa ter até 25 MB.",4000);return}if(!/\.(pdf|docx?)$/i.test(fp.name)){toast("Envie o contrato em PDF ou Word.",4000);return}lerContratoPdf(fp);return}
   if(z.classList.contains("drv-drop")){enviarParaPasta(files);return}
   if(z.matches("#slist .fc[data-id]")){abrirPasta(z.getAttribute("data-id"));enviarParaPasta(files);return}
   if(z.classList.contains("zona-arq")){var inp=z.querySelector("input[type=file]");if(files[0].size>LIMITE_ARQ){toast("O arquivo precisa ter até 25 MB.",4000);return}porNoInput(inp,files[0]);var t=z.closest("form").querySelector("[name=titulo]");if(t&&!t.value)t.value=semExt(files[0].name);return}
@@ -2669,13 +2672,15 @@ document.addEventListener("click",function(e){if(e.target.closest("[data-perfil]
 
 /* ---------- contrato pelo PDF (IA) e financeiro geral ---------- */
 $("ctr-pdf").onclick=function(){$("ctr-pdf-arq").value="";$("ctr-pdf-arq").click()};
+$("ctr-drop").addEventListener("click",function(){if(!$("ctr-drop").classList.contains("lendo"))$("ctr-pdf").click()});
+$("ctr-drop").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();$("ctr-drop").click()}});
 $("ctr-pdf-arq").onchange=function(){var f=this.files[0];if(!f)return;if(f.size>25*1024*1024){toast("O arquivo precisa ter até 25 MB.",4000);return}lerContratoPdf(f)};
-function lerContratoPdf(f){var b=$("ctr-pdf");b.disabled=true;toastSpy("Spy está lendo o contrato com IA… (até 1 minuto)",60000);
+function lerContratoPdf(f){var b=$("ctr-pdf"),z=$("ctr-drop");b.disabled=true;z.classList.add("lendo");z.querySelector("b").textContent="⏳ Lendo "+f.name+"…";toastSpy("Spy está lendo o contrato com IA… (até 1 minuto)",60000);
   lerArquivo(f).then(function(c){var arq={nome:f.name,conteudo:c};return api("POST","/contratos/ler-pdf",{arquivo:arq}).then(function(r){
     var d=r.dados||{};d._pdf=arq;d._itens=r.itens||[];toastSpy("Pronto! Confira os dados lidos e clique em Salvar contrato."+(d._itens.length?" "+d._itens.length+" item(ns) da planilha entram junto.":""),6000);formContrato(d)})})
-  .catch(function(x){toast(x.message,7000)}).then(function(){b.disabled=false})}
+  .catch(function(x){toast(x.message,7000)}).then(function(){b.disabled=false;z.classList.remove("lendo");z.querySelector("b").textContent="📄 Arraste o PDF do contrato aqui ou toque para escolher"})}
 function verFinanceiro(on){[].forEach.call(document.querySelectorAll("[data-ctrvis]"),function(x){x.setAttribute("aria-pressed",String((x.dataset.ctrvis==="fin")===on))});
-  $("ctr-fin").hidden=!on;["ctr-kpis","ctr-list"].forEach(function(i){$(i).hidden=on});document.querySelector("#ctr-lista .ctr-filtro").hidden=on;var d=document.querySelector("#ctr-lista .dica-arrastar");if(d)d.hidden=on;
+  $("ctr-fin").hidden=!on;["ctr-kpis","ctr-list"].forEach(function(i){$(i).hidden=on});document.querySelector("#ctr-lista .ctr-filtro").hidden=on;var d=document.querySelector("#ctr-lista .dica-arrastar");if(d)d.hidden=on;$("ctr-drop").hidden=on;
   if(on)carregarFinanceiro()}
 function carregarFinanceiro(ano){ano=ano||new Date().getFullYear();$("ctr-fin").innerHTML="<div class=\"panel spy-busca\"><span class=\"spy-radar\"><i></i></span><div><b>Spy está somando o financeiro…</b></div></div>";
   api("GET","/contratos/financeiro?ano="+ano).then(function(f){var T=f.totais||{},max=Math.max.apply(0,[1].concat(f.meses.map(function(m){return Math.max(m.faturado,m.recebido)})));
