@@ -9,6 +9,7 @@ Regras de acesso (por CNPJ da empresa):
 """
 import calendar
 import json
+import time
 import logging
 import re
 import secrets
@@ -137,7 +138,20 @@ def preparar(con):
         con.execute("INSERT INTO controle (chave, valor) VALUES ('cob:webhook_token', ?)", (secrets.token_urlsafe(36),))
 
 
+_AJ_CACHE: dict = {}
+
+
 def ajustes(banco: Banco) -> dict:
+    """Ajustes da venda (lidos a cada pedido; guardados por 15 s para não ir ao banco toda hora)."""
+    c = _AJ_CACHE.get(banco.caminho)
+    if c and time.monotonic() - c[0] < 15:
+        return dict(c[1])
+    a = _ler_ajustes(banco)
+    _AJ_CACHE[banco.caminho] = (time.monotonic(), a)
+    return dict(a)
+
+
+def _ler_ajustes(banco: Banco) -> dict:
     a = dict(PADRAO)
     with banco.conexao() as con:
         for r in con.execute("SELECT chave, valor FROM controle WHERE chave LIKE 'cob:%'"):
@@ -155,6 +169,7 @@ def ajustes(banco: Banco) -> dict:
 
 
 def salvar_ajustes(banco: Banco, novos: dict) -> dict:
+    _AJ_CACHE.pop(banco.caminho, None)
     atual = ajustes(banco)
     with banco.escrita() as con:
         for k, v in novos.items():
@@ -182,6 +197,7 @@ def salvar_ajustes(banco: Banco, novos: dict) -> dict:
                     raise ErroCobranca("Ambiente deve ser producao ou sandbox")
             con.execute("INSERT INTO controle (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
                         ("cob:" + k, v))
+    _AJ_CACHE.pop(banco.caminho, None)
     atual.update(ajustes(banco))
     return atual
 

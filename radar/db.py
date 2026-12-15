@@ -433,6 +433,7 @@ CREATE TABLE IF NOT EXISTS uasgs (
 """
 
 _lock = threading.Lock()
+_local = threading.local()   # uma conexão aberta por linha de execução (thread) e por arquivo de banco
 
 
 class Banco:
@@ -543,16 +544,37 @@ class Banco:
             if col not in ucols:
                 c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
 
+    def _abrir(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.caminho, timeout=30, check_same_thread=False)
+        con.row_factory = sqlite3.Row
+        for pragma in ("foreign_keys=ON", "busy_timeout=30000", "synchronous=NORMAL", "temp_store=MEMORY",
+                       "cache_size=-16000", "mmap_size=268435456"):
+            con.execute(f"PRAGMA {pragma}")
+        return con
+
     @contextmanager
     def conexao(self):
-        con = sqlite3.connect(self.caminho, timeout=30)
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA foreign_keys=ON")
+        """Conexão reaproveitada por linha de execução (abrir uma nova a cada consulta custava mais que a consulta).
+        Blocos dentro de blocos usam a mesma conexão; só o de fora confirma (commit) ou desfaz."""
+        loc = _local.__dict__.setdefault("cons", {})
+        item = loc.get(self.caminho)
+        if item is None:
+            item = loc[self.caminho] = [self._abrir(), 0]
+        con = item[0]
+        item[1] += 1
         try:
             yield con
-            con.commit()
+            if item[1] == 1:
+                con.commit()
+        except BaseException:
+            if item[1] == 1:
+                try:
+                    con.rollback()
+                except sqlite3.Error:
+                    pass
+            raise
         finally:
-            con.close()
+            item[1] -= 1
 
     @contextmanager
     def escrita(self):

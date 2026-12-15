@@ -1,0 +1,29 @@
+
+1000 empresas simultâneas · 90s de uso depois de 30s de entrada · 26065 pedidos (207/s em média) · erros 0
+tela                      pedidos    média      p50      p95      p99      máx  erros
+Login                        1000     802ms     799ms    1458ms    1831ms    2274ms      0
+Início (painel)              2401     105ms      13ms     779ms    1429ms    2054ms      0
+Busca de licitações          5980     116ms      16ms     832ms    1511ms    2093ms      0
+Carteira                     3487      89ms       6ms     664ms    1379ms    1931ms      0
+Chat: não lidas              3607      92ms       5ms     695ms    1409ms    1983ms      0
+Chat: mensagens              2346      95ms       6ms     741ms    1425ms    2128ms      0
+Contratos                    1845      87ms       5ms     655ms    1418ms    1942ms      0
+Documentação                 1637     100ms       6ms     817ms    1415ms    1992ms      0
+Agenda                       1148      90ms      10ms     650ms    1343ms    2124ms      0
+Perfil (auth/eu)             1190     103ms       6ms     815ms    1463ms    1861ms      0
+Chat: enviar (escrita)        960     103ms       7ms     946ms    1619ms    2112ms      0
+Etapa na carteira (escrita)      464     240ms      54ms    1678ms    2809ms    3271ms      0
+
+Uso normal (depois que todas as empresas já tinham entrado):
+todas as telas              21171      12ms       8ms      39ms      65ms     212ms
+Início (painel)              2045      16ms      11ms      40ms      80ms     139ms
+Busca de licitações          5037      19ms      15ms      47ms      76ms     163ms
+Carteira                     2943       8ms       5ms      25ms      48ms      92ms
+Chat: não lidas              3039       7ms       4ms      22ms      45ms      94ms
+Chat: mensagens              1978       8ms       5ms      21ms      46ms      99ms
+Contratos                    1572       7ms       5ms      21ms      51ms     108ms
+Documentação                 1369       8ms       5ms      23ms      44ms      96ms
+Agenda                        984      13ms       9ms      34ms      62ms     100ms
+Perfil (auth/eu)              992       7ms       5ms      22ms      46ms      88ms
+Chat: enviar (escrita)        827       9ms       6ms      26ms      41ms      81ms
+Etapa na carteira (escrita)      385      47ms      52ms      79ms     124ms     212ms

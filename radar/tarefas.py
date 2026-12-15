@@ -59,6 +59,12 @@ class Agendador:
         """A cada minuto: lembretes da agenda; uma vez por dia: alertas, documentos e backup."""
         while not self.parar.is_set():
             try:
+                with self.banco.escrita() as con:   # coleta pedida por outro processo do servidor
+                    pedido = con.execute("SELECT valor FROM controle WHERE chave='pedir:coleta'").fetchone()
+                    if pedido:
+                        con.execute("DELETE FROM controle WHERE chave='pedir:coleta'")
+                if pedido and not self.coletando.locked():
+                    threading.Thread(target=self.coletar_agora, daemon=True).start()
                 agenda.processar_lembretes(self.banco)
                 feito = agenda.tarefas_diarias(self.banco)
                 if feito:

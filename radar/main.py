@@ -43,10 +43,38 @@ def _segredo() -> str:
     if os.path.exists(arq):
         return open(arq).read().strip()
     s = secrets.token_urlsafe(48)
-    with open(arq, "w") as f:
+    try:   # cria só se ainda não existe (com 2 processos, os dois precisam usar o mesmo segredo)
+        fd = os.open(arq, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        time.sleep(0.2)
+        return open(arq).read().strip()
+    with os.fdopen(fd, "w") as f:
         f.write(s)
-    os.chmod(arq, 0o600)
     return s
+
+
+def _sou_o_agendador() -> bool:
+    """Com vários processos do servidor (workers), só um roda as tarefas de fundo (coletas, avisos, backup)."""
+    import fcntl
+    caminho = os.path.join(os.path.dirname(config.DB_PATH) or ".", ".agendador.lock")
+    f = open(caminho, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    estado["trava_agendador"] = f   # fica aberto enquanto o processo viver
+    return True
+
+
+def _recarregar_chaves_sempre(banco: Banco):
+    """Cada processo relê as chaves salvas pelo site (IA, certidões) a cada 30 s: uma troca feita num processo vale em todos."""
+    while True:
+        time.sleep(30)
+        try:
+            carregar_chaves(banco)
+        except Exception as e:
+            log.warning("Recarregar chaves falhou: %s", e)
 
 
 @asynccontextmanager
@@ -59,10 +87,14 @@ async def ciclo_de_vida(app: FastAPI):
     estado["banco"] = banco
     carregar_chaves(banco)
     estado["segredo"] = _segredo()
-    estado["agendador"] = Agendador(banco)
-    estado["agendador"].iniciar()
+    threading.Thread(target=_recarregar_chaves_sempre, args=(banco,), daemon=True, name="spy-chaves").start()
+    estado["agendador"] = None
+    if _sou_o_agendador():
+        estado["agendador"] = Agendador(banco)
+        estado["agendador"].iniciar()
     yield
-    estado["agendador"].parar.set()
+    if estado["agendador"]:
+        estado["agendador"].parar.set()
 
 
 app = FastAPI(
@@ -81,20 +113,44 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def limite_de_pedidos(request: Request, chamar):
-    """Segura robôs que disparam pedidos demais (o uso normal fica muito abaixo do limite)."""
-    if request.url.path.startswith("/asaas/webhook"):
-        return await chamar(request)
-    espera = protecao.pedido(protecao.ip_de(request))
-    if espera:
-        return JSONResponse({"detail": "Muitos acessos seguidos. Espere um pouco e tente de novo."}, status_code=429,
-                            headers={"Retry-After": str(espera)})
-    resp = await chamar(request)
-    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
-    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    resp.headers.setdefault("X-Frame-Options", "DENY")
-    return resp
+class LimiteDePedidos:
+    """Segura robôs que disparam pedidos demais (o uso normal fica muito abaixo do limite) e põe cabeçalhos de segurança.
+    Middleware ASGI puro: bem mais leve que o @app.middleware("http"), que custava em todo pedido."""
+
+    _CAB = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"strict-origin-when-cross-origin"),
+            (b"x-frame-options", b"DENY")]
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("path", "").startswith("/asaas/webhook"):
+            return await self.app(scope, receive, send)
+        ip = "?"
+        for k, v in scope.get("headers") or []:
+            if k == b"x-forwarded-for":
+                ip = v.decode("latin-1").split(",")[-1].strip()
+                break
+        else:
+            cli = scope.get("client")
+            ip = cli[0] if cli else "?"
+        espera = protecao.pedido(ip)
+        if espera:
+            corpo = json.dumps({"detail": "Muitos acessos seguidos. Espere um pouco e tente de novo."}).encode()
+            await send({"type": "http.response.start", "status": 429,
+                        "headers": [(b"content-type", b"application/json"), (b"retry-after", str(espera).encode()),
+                                    (b"content-length", str(len(corpo)).encode())]})
+            return await send({"type": "http.response.body", "body": corpo})
+
+        async def enviar(msg):
+            if msg["type"] == "http.response.start":
+                tem = {k.lower() for k, _ in msg.get("headers", [])}
+                msg["headers"] = list(msg.get("headers", [])) + [(k, v) for k, v in self._CAB if k not in tem]
+            await send(msg)
+        return await self.app(scope, receive, enviar)
+
+
+app.add_middleware(LimiteDePedidos)
 
 
 def banco() -> Banco:
@@ -1238,6 +1294,11 @@ def _preencher_empresa(uid: int, cnpj: str):
 def coletar_agora(adm: Admin):
     """Dispara uma coleta no PNCP agora (roda em segundo plano)."""
     ag: Agendador = estado["agendador"]
+    if ag is None:   # este processo não roda as tarefas de fundo: deixa o pedido para o que roda
+        with banco().escrita() as con:
+            con.execute("INSERT INTO controle (chave, valor) VALUES ('pedir:coleta', datetime('now')) "
+                        "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor")
+        return {"ok": True, "mensagem": "Coleta pedida. Começa em até 1 minuto; veja o andamento em /admin/coletas"}
     if ag.coletando.locked():
         return {"ok": False, "mensagem": "Já existe uma coleta em andamento"}
     threading.Thread(target=ag.coletar_agora, daemon=True).start()
@@ -3142,12 +3203,15 @@ def _mascara(v: str) -> str:
     return (v[:6] + "…" + v[-4:]) if v and len(v) > 12 else ("••••" if v else "")
 
 
+_CHAVES_DO_ENV = {n: getattr(config, n, "") for n in config.CHAVES_PELO_SITE}
+
+
 def carregar_chaves(b: Banco):
+    """Chaves salvas pelo site valem sobre as do .env; apagar no site volta para a do .env (se houver)."""
     with b.conexao() as con:
-        for r in con.execute("SELECT chave, valor FROM controle WHERE chave LIKE 'cfg:%'"):
-            nome = r["chave"][4:]
-            if nome in config.CHAVES_PELO_SITE and r["valor"]:
-                setattr(config, nome, r["valor"])
+        salvas = {r["chave"][4:]: r["valor"] for r in con.execute("SELECT chave, valor FROM controle WHERE chave LIKE 'cfg:%'")}
+    for nome in config.CHAVES_PELO_SITE:
+        setattr(config, nome, salvas.get(nome) or _CHAVES_DO_ENV.get(nome, ""))
 
 
 @app.get("/admin/chaves", tags=["administração"])
