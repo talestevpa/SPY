@@ -1382,6 +1382,12 @@ html[data-tema="escuro"] .emp-cab{background:rgba(255,255,255,.03)}
 .eq-mods{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .eq-mods-ed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 18px 14px 70px;border-top:1px dashed var(--line2);background:rgba(0,0,0,.03)}html[data-tema="escuro"] .eq-mods-ed{background:rgba(255,255,255,.03)}.eq-mods-ed .meta{width:100%;margin:0}.eq-mods-ed label{display:flex;gap:5px;align-items:center;font-size:.85rem}
 .btn-primary.sm{padding:6px 14px;font-size:.82rem}
+@media (min-width:901px){
+  html:not(.menu-recolhido) .who .tema-bt{position:absolute;top:22px;right:46px;width:30px;height:30px;padding:0;display:flex;align-items:center;justify-content:center;background:none;color:var(--muted);border-radius:8px}
+  html:not(.menu-recolhido) .who .tema-bt:hover{background:rgba(0,0,0,.06);color:var(--ink)}
+  html[data-tema="escuro"]:not(.menu-recolhido) .who .tema-bt:hover{background:rgba(255,255,255,.08)}
+  .who #bcoleta{flex:1;white-space:nowrap}
+}
 </style>
 </head>
 <body>
