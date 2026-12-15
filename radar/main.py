@@ -2256,7 +2256,11 @@ def exportar_contratos(u: Usuario, situacao: str | None = None, dias: int | None
 def financeiro_dos_contratos(u: Usuario, ano: int | None = None):
     """Faturado e recebido por mês, a receber por órgão e notas fiscais atrasadas de todos os contratos."""
     _exige(u, "contratos")
-    return contratos.financeiro_geral(banco(), _chave_empresa(u["uid"]), _hoje(), ano)
+    emp = _chave_empresa(u["uid"])
+    f = contratos.financeiro_geral(banco(), emp, _hoje(), ano)
+    t = contratos.listar(banco(), emp, _hoje())["totais"]   # contratos não encerrados
+    f["totais"] = {**f.get("totais", {}), "carteira": t["valor_atual"], "saldo": t["saldo"]}
+    return f
 
 
 @app.post("/contratos/ler-pdf", tags=["contratos"])

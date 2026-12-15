@@ -1107,7 +1107,8 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 .ctr-drop-ic{font-size:1.5rem;line-height:1}
 .ctr-drop.lendo{opacity:.75;cursor:progress}
 .ctr-vis{margin-bottom:4px}
-.kpis.ctr-kpis{grid-template-columns:repeat(4,1fr) repeat(2,1.4fr)}
+.kpis.ctr-kpis{grid-template-columns:repeat(4,1fr)}
+.kpis.fin-kpis{grid-template-columns:repeat(3,1fr)}
 #ctr-sit{display:none}
 @media (max-width:700px){
   .ctr-barra .btn-primary{flex:1 1 100%}.ctr-barra .btn{flex:1;justify-content:center;text-align:center}
@@ -1117,8 +1118,25 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   .ctr-kpis .kpi{padding:9px 8px;align-items:center;text-align:center}
   .ctr-kpis .kpi small{font-size:.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
   .ctr-kpis .kpi b{font-size:1.2rem}
-  .ctr-kpis .kv{grid-column:span 2;align-items:flex-start;text-align:left;padding:10px 12px}
-  .ctr-kpis .kv b{font-size:1.05rem}
+}
+
+.ctr-tab{padding:0;overflow:hidden}
+.ctr-th,.ctr-row{display:grid;grid-template-columns:minmax(0,1fr) 190px 150px;gap:14px;align-items:center;padding:12px 16px}
+.ctr-th{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border-bottom:1px solid var(--line);padding-top:10px;padding-bottom:10px}
+.ctr-th span:last-child,.cr-val{text-align:right}
+.ctr-row{border-bottom:1px solid var(--line);cursor:pointer;position:relative}
+.ctr-row:last-child{border-bottom:0}.ctr-row.arrastando{outline-offset:-3px}
+.ctr-row:hover,.ctr-row:focus-visible{background:var(--primary-soft);outline:none}
+.cr-main{min-width:0}.cr-main b{display:block;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-main small{display:block;color:var(--muted);font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.cr-main .tags{margin-top:6px}
+.cr-vig{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.cr-vig small,.cr-val small{color:var(--muted);font-size:.74rem}
+.cr-val b{display:block;font-variant-numeric:tabular-nums;font-size:.92rem}
+@media (max-width:700px){
+  .ctr-th{display:none}
+  .ctr-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"m v" "g g";gap:6px 10px;padding:12px 14px}
+  .cr-main{grid-area:m}.cr-val{grid-area:v}.cr-vig{grid-area:g;flex-direction:row;align-items:center;gap:8px}
+  .kpis.fin-kpis{grid-template-columns:repeat(2,1fr)}
 }
 </style>
 </head>
@@ -1426,6 +1444,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <div class="panel ctr-filtro">
    <div class="pills" id="ctr-sit" role="group" aria-label="Situação"></div>
    <input class="ctl" id="ctr-q" type="search" placeholder="Buscar por número, órgão ou objeto" aria-label="Buscar contratos">
+   <label class="chk-l" for="ctr-ord">Ordenar por <select class="ctl" id="ctr-ord"><option value="situacao">Situação (vence primeiro)</option><option value="valor_desc">Maior valor</option><option value="valor_asc">Menor valor</option><option value="venc_asc">Vigência: termina antes</option><option value="venc_desc">Vigência: termina depois</option><option value="assin_desc">Assinatura: mais recentes</option><option value="assin_asc">Assinatura: mais antigos</option></select></label>
    <label class="chk-l" for="ctr-dias">A expirar em <select class="ctl" id="ctr-dias"><option value="">prazo de cada contrato</option><option value="30">30 dias</option><option value="60">60 dias</option><option value="90">90 dias</option><option value="120">120 dias</option><option value="180">180 dias</option></select></label>
   </div>
   <div class="cards" id="ctr-list"></div>
@@ -2323,24 +2342,34 @@ function carregarContratos(){
   if(!CTR.conta)api("GET","/conta").then(function(c){CTR.conta=c}).catch(function(){});
   var p=new URLSearchParams();if(CTR.sit!=="todos")p.set("situacao",CTR.sit);if(CTR.dias)p.set("dias",CTR.dias);if(CTR.q)p.set("q",CTR.q);
   return api("GET","/contratos?"+p).then(function(r){CTR.lista=r;desenhaContratos()}).catch(function(x){toast(x.message,5000)})}
+try{CTR.ordem=localStorage.getItem("spy_ctr_ord")||"situacao"}catch(e){}
+document.addEventListener("change",function(e){if(e.target.id!=="ctr-ord")return;CTR.ordem=e.target.value;try{localStorage.setItem("spy_ctr_ord",CTR.ordem)}catch(x){}if(CTR.lista)desenhaContratos()});
 function desenhaContratos(){
-  var r=CTR.lista,c=r.contagem,t=r.totais;
+  var r=CTR.lista,c=r.contagem,t=r.totais;if($("ctr-ord").value!==(CTR.ordem||"situacao"))$("ctr-ord").value=CTR.ordem||"situacao";
   $("ctr-kpis").innerHTML=[["vigente","Vigentes",c.vigente],["a_expirar","A expirar",c.a_expirar],["vencido","Vencidos",c.vencido],["encerrado","Encerrados",c.encerrado]].map(function(k){
-    return"<button type=\"button\" class=\"panel kpi k-"+k[0]+"\" data-ctrsit=\""+k[0]+"\" aria-pressed=\""+(CTR.sit===k[0])+"\"><small>"+k[1]+"</small><b>"+k[2]+"</b></button>"}).join("")+
-    "<div class=\"panel kpi kv\"><small>Carteira (valor atual)</small><b>"+moedaCurta(Math.round(t.valor_atual))+"</b></div><div class=\"panel kpi kv\"><small>A receber</small><b>"+moedaCurta(Math.round(t.a_receber))+"</b></div>";
+    return"<button type=\"button\" class=\"panel kpi k-"+k[0]+"\" data-ctrsit=\""+k[0]+"\" aria-pressed=\""+(CTR.sit===k[0])+"\"><small>"+k[1]+"</small><b>"+k[2]+"</b></button>"}).join("");
   $("ctr-sit").innerHTML=Object.keys(SITN).map(function(k){return"<button type=\"button\" class=\"pill\" data-ctrsit=\""+k+"\" aria-pressed=\""+(CTR.sit===k)+"\">"+SITN[k]+" ("+(c[k]||0)+")</button>"}).join("");
-  $("ctr-list").innerHTML=r.itens.length?r.itens.map(function(x){
+  var lista=ordenarContratos(r.itens.slice());
+  $("ctr-list").innerHTML=lista.length?"<div class=\"panel ctr-tab\"><div class=\"ctr-th\"><span>Contrato</span><span>Vigência</span><span>Valor atual</span></div>"+lista.map(function(x){
     var tags=[];if(x.n_aditivos)tags.push("<span class=\"tag\">"+x.n_aditivos+" aditivo"+(x.n_aditivos>1?"s":"")+"</span>");
-    if(x.notificacoes_pendentes)tags.push("<span class=\"tag alerta\">🔔 "+x.notificacoes_pendentes+" notificação pendente"+(x.proximo_prazo?" · responder até "+dBr(x.proximo_prazo):"")+"</span>");
+    if(x.notificacoes_pendentes)tags.push("<span class=\"tag alerta\">🔔 "+x.notificacoes_pendentes+" notificação"+(x.proximo_prazo?" · até "+dBr(x.proximo_prazo):"")+"</span>");
     if(x.nfs_vencidas)tags.push("<span class=\"tag alerta\">NF vencida: "+fmt2.format(x.nfs_vencidas_valor)+"</span>");
     if(x.status==="suspenso")tags.push("<span class=\"tag\">Suspenso</span>");
-    if(x.origem==="comprasgov")tags.push("<span class=\"tag fon\">Compras.gov.br</span>");
-    return"<article class=\"panel card ctr-card\" data-ctr=\""+x.id+"\" tabindex=\"0\" role=\"button\" aria-label=\"Abrir contrato "+esc(x.numero||x.id)+"\"><div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao||"Órgão não informado")+"</div>"+
-      "<h3 class=\"c-tit\">"+(x.numero?"Contrato "+esc(x.numero)+" · ":"")+esc(x.objeto.length>160?x.objeto.slice(0,160)+"…":x.objeto)+"</h3></div>"+
-      "<div class=\"c-val\"><b>"+fmt2.format(x.valor_atual)+"</b><small>valor atual</small></div></div>"+
-      "<div class=\"c-meta\">"+selo(x)+"<span>"+IC.cal+"Vigência até "+dBr(x.vigencia_atual)+"</span><span>Recebido "+fmt2.format(x.recebido)+" · a receber "+fmt2.format(x.a_receber)+"</span></div>"+
-      barra(x.executado_pct)+(tags.length?"<div class=\"tags\">"+tags.join("")+"</div>":"")+"</article>"}).join("")
-    :"<div class=\"panel empty\"><b>"+(c.todos?"Nenhum contrato nesse filtro":"Nenhum contrato cadastrado")+"</b>"+(c.todos?"Troque o filtro acima.":"Use <b>+ Novo contrato</b>, crie a partir de uma licitação ganha no Funil ou <b>Importar do governo</b> para trazer os contratos federais da empresa.")+"</div>"}
+    return"<div class=\"ctr-card ctr-row\" data-ctr=\""+x.id+"\" tabindex=\"0\" role=\"button\" aria-label=\"Abrir contrato "+esc(x.numero||x.id)+"\">"+
+      "<div class=\"cr-main\"><b>"+(x.numero?"Nº "+esc(x.numero):"Sem número")+" · "+esc(x.orgao||"Órgão não informado")+"</b><small>"+esc(x.objeto)+"</small>"+(tags.length?"<div class=\"tags\">"+tags.join("")+"</div>":"")+"</div>"+
+      "<div class=\"cr-vig\">"+selo(x)+"<small>até "+dBr(x.vigencia_atual)+"</small></div>"+
+      "<div class=\"cr-val\"><b>"+fmt2.format(x.valor_atual)+"</b>"+(x.a_receber?"<small>a receber "+moedaCurta(Math.round(x.a_receber))+"</small>":"")+"</div></div>"}).join("")+"</div>"
+    :"<div class=\"panel empty\"><b>"+(c.todos?"Nenhum contrato nesse filtro":"Nenhum contrato cadastrado")+"</b>"+(c.todos?"Troque o filtro acima.":"Use <b>+ Novo contrato</b>, envie o PDF do contrato ou <b>Importar do governo</b> para trazer os contratos federais da empresa.")+"</div>"}
+var ORD_CTR={situacao:"Situação (vence primeiro)",valor_desc:"Maior valor",valor_asc:"Menor valor",venc_asc:"Vigência: termina antes",venc_desc:"Vigência: termina depois",assin_desc:"Assinatura: mais recentes",assin_asc:"Assinatura: mais antigos"};
+function ordenarContratos(l){var o=CTR.ordem||"situacao",d=function(v,fim){return v||(fim?"0000":"9999")};
+  if(o==="situacao")return l;
+  return l.sort(function(a,b){
+    if(o==="valor_desc")return(b.valor_atual||0)-(a.valor_atual||0);
+    if(o==="valor_asc")return(a.valor_atual||0)-(b.valor_atual||0);
+    if(o==="venc_asc")return d(a.vigencia_atual).localeCompare(d(b.vigencia_atual));
+    if(o==="venc_desc")return d(b.vigencia_atual,1).localeCompare(d(a.vigencia_atual,1));
+    if(o==="assin_desc")return d(b.data_assinatura||b.vigencia_inicio,1).localeCompare(d(a.data_assinatura||a.vigencia_inicio,1));
+    return d(a.data_assinatura||a.vigencia_inicio).localeCompare(d(b.data_assinatura||b.vigencia_inicio))})}
 function abrirContrato(id,aba){
   if(aba){CTR.aba=aba;CTR.manter=null}
   return api("GET","/contratos/"+id).then(function(c){CTR.atual=c;$("ctr-lista").hidden=true;$("ctr-det").hidden=false;desenhaContrato();try{history.replaceState(null,"","#contrato-"+id)}catch(e){}}).catch(function(x){toast(x.message,5000)})}
@@ -2734,7 +2763,7 @@ function carregarFinanceiro(ano){ano=ano||new Date().getFullYear();$("ctr-fin").
   api("GET","/contratos/financeiro?ano="+ano).then(function(f){var T=f.totais||{},max=Math.max.apply(0,[1].concat(f.meses.map(function(m){return Math.max(m.faturado,m.recebido)})));
     var MES=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
     $("ctr-fin").innerHTML="<div class=\"fin-topo\"><b>Ano</b><select class=\"ctl\" id=\"fin-ano\">"+[0,1,2,3].map(function(k){var a=new Date().getFullYear()-k;return"<option"+(a===f.ano?" selected":"")+">"+a+"</option>"}).join("")+"</select></div>"+
-      "<div class=\"kpis\">"+[["Faturado em "+f.ano,T.faturado_ano||0],["Recebido em "+f.ano,T.recebido_ano||0],["A receber (todos os contratos)",T.a_receber||0],["Atrasado",T.atrasado||0]].map(function(k,i){return"<div class=\"panel kpi"+(i===3&&k[1]?" k-vencido":"")+"\"><small>"+k[0]+"</small><b>"+fmt2.format(k[1])+"</b></div>"}).join("")+"</div>"+
+      "<div class=\"kpis fin-kpis\">"+[["Carteira (valor atual)",T.carteira||0,"Soma dos contratos não encerrados, com aditivos"],["Saldo a executar",T.saldo||0,"Valor atual menos o já faturado"],["A receber",T.a_receber||0,"Faturado e ainda não pago"],["Atrasado",T.atrasado||0,"Notas fiscais vencidas"],["Faturado em "+f.ano,T.faturado_ano||0],["Recebido em "+f.ano,T.recebido_ano||0]].map(function(k,i){return"<div class=\"panel kpi"+(i===3&&k[1]?" k-vencido":"")+"\""+(k[2]?" title=\""+k[2]+"\"":"")+"><small>"+k[0]+"</small><b>"+fmt2.format(k[1])+"</b></div>"}).join("")+"</div>"+
       "<section class=\"panel fin-graf\"><div class=\"ini-bh\"><h3>Faturado e recebido por mês</h3><span class=\"fin-leg\"><i class=\"f\"></i>Faturado <i class=\"r\"></i>Recebido</span></div><div class=\"barras\">"+f.meses.map(function(m){return"<div class=\"bm\" title=\""+MES[m.mes-1]+": faturado "+fmt2.format(m.faturado)+" · recebido "+fmt2.format(m.recebido)+"\"><div class=\"bb\"><span class=\"f\" style=\"height:"+(100*m.faturado/max)+"%\"></span><span class=\"r\" style=\"height:"+(100*m.recebido/max)+"%\"></span></div><small>"+MES[m.mes-1]+"</small></div>"}).join("")+"</div></section>"+
       "<div class=\"ini-grade\"><section class=\"panel ini-bloco\"><div class=\"ini-bh\"><h3>A receber por órgão</h3></div>"+(f.orgaos.filter(function(o){return o.a_receber>0}).map(function(o){return"<div class=\"ini-l\"><span class=\"ini-q\">"+fmt2.format(o.a_receber)+"</span><span class=\"ini-t\"><b>"+esc(o.orgao)+"</b><small>faturado "+fmt2.format(o.faturado)+" · recebido "+fmt2.format(o.recebido)+"</small></span></div>"}).join("")||"<div class=\"ini-vazio\">Nada a receber. 👏</div>")+"</section>"+
       "<section class=\"panel ini-bloco\"><div class=\"ini-bh\"><h3>Notas fiscais atrasadas</h3></div>"+(f.atrasadas.map(function(a){return"<button type=\"button\" class=\"ini-l\" data-ctr=\""+a.contrato_id+"\"><span class=\"ini-q urg\">"+a.dias+" dia"+(a.dias>1?"s":"")+" de atraso</span><span class=\"ini-t\"><b>"+fmt2.format(a.valor)+(a.numero?" · NF "+esc(a.numero):"")+"</b><small>Contrato "+esc(a.contrato)+(a.orgao?" · "+esc(a.orgao):"")+" · venceu "+dBr(a.vencimento)+"</small></span></button>"}).join("")||"<div class=\"ini-vazio\">Nenhuma nota fiscal atrasada.</div>")+"</section></div>";
