@@ -2,7 +2,7 @@
 import logging
 import threading
 
-from . import agenda, config, fontes, itens, pncp, recursos
+from . import acompanhamento, agenda, config, fontes, itens, pncp, recursos
 from .db import Banco
 
 log = logging.getLogger("radar.tarefas")
@@ -45,6 +45,7 @@ class Agendador:
         self.coletando = threading.Lock()
         self.thread = threading.Thread(target=self._loop, daemon=True, name="radar-agendador")
         self.thread_avisos = threading.Thread(target=self._loop_avisos, daemon=True, name="radar-avisos")
+        self.thread_acomp = threading.Thread(target=self._loop_acompanhar, daemon=True, name="radar-acompanhamento")
 
     def iniciar(self):
         # coletas que ficaram pela metade quando o Spy foi reiniciado
@@ -52,6 +53,7 @@ class Agendador:
             con.execute("UPDATE coletas SET fim=datetime('now'), erro=COALESCE(erro, 'Interrompida porque o Spy foi reiniciado') WHERE fim IS NULL")
         self.thread.start()
         self.thread_avisos.start()
+        self.thread_acomp.start()
 
     def _loop_avisos(self):
         """A cada minuto: lembretes da agenda; uma vez por dia: alertas, documentos e backup."""
@@ -64,6 +66,18 @@ class Agendador:
             except Exception:
                 log.exception("Falha nos avisos")
             self.parar.wait(60)
+
+    def _loop_acompanhar(self):
+        """A cada 5 minutos confere as licitações acompanhadas que não são vistas há meia hora."""
+        self.parar.wait(90)
+        while not self.parar.is_set():
+            try:
+                r = acompanhamento.rodar(self.banco)
+                if r["verificadas"]:
+                    log.info("Acompanhamento: %s", r)
+            except Exception:
+                log.exception("Falha no acompanhamento")
+            self.parar.wait(300)
 
     def coletar_agora(self) -> dict | None:
         if not self.coletando.acquire(blocking=False):

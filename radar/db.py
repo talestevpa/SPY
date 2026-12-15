@@ -180,6 +180,23 @@ CREATE TABLE IF NOT EXISTS analises (
     criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- acompanhamento das licitações salvas: última foto do PNCP e o que mudou
+CREATE TABLE IF NOT EXISTS acompanhamento (
+    licitacao_id  TEXT PRIMARY KEY,
+    estado        TEXT NOT NULL,
+    verificado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS acompanhamento_eventos (
+    id           INTEGER PRIMARY KEY,
+    licitacao_id TEXT NOT NULL,
+    tipo         TEXT,
+    titulo       TEXT NOT NULL,
+    texto        TEXT,
+    link         TEXT,
+    quando       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_acev_lic ON acompanhamento_eventos(licitacao_id, id);
+
 -- consultas de fornecedor (licitações vencidas e atas) guardadas por algumas horas
 CREATE TABLE IF NOT EXISTS fornecedor_cache (
     cnpj       TEXT NOT NULL,
@@ -450,7 +467,8 @@ class Banco:
         if "inserido_em" not in cols:
             c.execute("ALTER TABLE licitacoes ADD COLUMN inserido_em TEXT")
         scols = {r[1] for r in c.execute("PRAGMA table_info(salvos)")}
-        for col, tipo in (("etapa", "TEXT NOT NULL DEFAULT 'analisando'"), ("responsavel", "TEXT"), ("atualizado_em", "TEXT")):
+        for col, tipo in (("etapa", "TEXT NOT NULL DEFAULT 'analisando'"), ("responsavel", "TEXT"), ("atualizado_em", "TEXT"),
+                          ("acompanhar", "INTEGER NOT NULL DEFAULT 1")):
             if col not in scols:
                 c.execute(f"ALTER TABLE salvos ADD COLUMN {col} {tipo}")
         dcols = {r[1] for r in c.execute("PRAGMA table_info(documentos)")}

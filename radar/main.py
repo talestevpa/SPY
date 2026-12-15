@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -295,6 +295,89 @@ def quem_vence(u: Usuario, q: str | None = None, segmento: str | None = None, uf
     return itens.concorrentes(banco(), q, segmento, uf, max(1, min(meses, 60)))
 
 
+# ---------------------------------------------------------------- acompanhamento e licitações passadas
+
+
+@app.get("/acompanhamento", tags=["licitações"])
+def ver_acompanhamento(id: str, u: Usuario):
+    """Movimentações de uma licitação acompanhada (situação, documentos novos, remarcação, resultado)."""
+    _exige(u, "licitacoes")
+    return acompanhamento.historico(banco(), id)
+
+
+@app.post("/acompanhamento/verificar", tags=["licitações"])
+def verificar_agora(id: str, u: Usuario):
+    """Confere agora no PNCP (sem esperar a próxima rodada automática)."""
+    _exige(u, "licitacoes")
+    with banco().conexao() as con:
+        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], id)).fetchone():
+            raise HTTPException(404, "Essa licitação não está na sua carteira")
+    try:
+        novos = acompanhamento.verificar(banco(), id)
+    except (KeyError, ValueError):
+        raise HTTPException(422, "Só dá para acompanhar licitações publicadas no PNCP")
+    except Exception as e:
+        log.info("Verificação falhou: %s", e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+    return {"novidades": len(novos), **acompanhamento.historico(banco(), id)}
+
+
+@app.get("/passadas", tags=["licitações"])
+def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1):
+    """Licitações já encerradas no Brasil todo (busca do PNCP)."""
+    _exige(u, "licitacoes")
+    if len((q or "").strip()) < 3:
+        raise HTTPException(422, "Escreva pelo menos 3 letras")
+    try:
+        r = passadas.pesquisar(q.strip(), uf, esfera, max(1, min(pagina, 50)))
+    except Exception as e:
+        log.info("Busca de passadas falhou: %s", e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+    with banco().conexao() as con:
+        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+    for i in r["itens"]:
+        i["salvo"] = i["id"] in salvos
+    return r
+
+
+@app.get("/passadas/resultado", tags=["licitações"])
+def resultado_passada(id: str, u: Usuario):
+    """Itens, situação e vencedores de uma licitação encerrada."""
+    _exige(u, "licitacoes")
+    try:
+        return passadas.resultado(banco(), id)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:
+        log.info("Resultado da passada falhou: %s", e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+
+
+class Acompanhar(BaseModel):
+    id: str
+
+
+@app.post("/passadas/acompanhar", tags=["licitações"])
+def acompanhar_passada(dados: Acompanhar, u: Usuario):
+    """Traz uma licitação que já passou para a carteira, com acompanhamento ligado."""
+    _exige(u, "licitacoes")
+    try:
+        passadas.importar(banco(), dados.id)
+    except (ValueError, LookupError) as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        log.info("Importar passada falhou: %s", e)
+        raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
+    with banco().escrita() as con:
+        con.execute("INSERT INTO salvos (usuario_id, licitacao_id, etapa, acompanhar, atualizado_em) VALUES (?, ?, 'analisando', 1, "
+                    "datetime('now')) ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET acompanhar=1", (u["uid"], dados.id))
+    try:
+        acompanhamento.verificar(banco(), dados.id, avisar=False)
+    except Exception as e:
+        log.info("Primeira foto da passada falhou: %s", e)
+    return {"ok": True}
+
+
 @app.get("/fornecedores", tags=["licitações"])
 def buscar_fornecedores(u: Usuario, q: str):
     """Fornecedores pelo nome (os que o Spy já conhece) ou começo do CNPJ."""
@@ -519,12 +602,16 @@ class AtualizaSalvo(BaseModel):
     etapa: str | None = None
     nota: str | None = None
     responsavel: str | None = None
+    acompanhar: bool | None = None
 
 
 def _salvos(uid: int) -> list[dict]:
     with banco().conexao() as con:
         linhas = con.execute(
-            "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em, "
+            "SELECT l.*, s.nota, s.salvo_em, s.etapa, s.responsavel, s.atualizado_em AS etapa_em, s.acompanhar, "
+            "(SELECT COUNT(*) FROM acompanhamento_eventos e WHERE e.licitacao_id=s.licitacao_id AND e.tipo<>'inicio') AS n_mov, "
+            "(SELECT e.titulo FROM acompanhamento_eventos e WHERE e.licitacao_id=s.licitacao_id AND e.tipo<>'inicio' ORDER BY e.id DESC LIMIT 1) AS ultima_mov, "
+            "(SELECT e.quando FROM acompanhamento_eventos e WHERE e.licitacao_id=s.licitacao_id AND e.tipo<>'inicio' ORDER BY e.id DESC LIMIT 1) AS ultima_mov_em, "
             "ck.total AS check_total, json_array_length(ck.marcados) AS check_feitos, "
             "(SELECT COUNT(*) FROM carteira_arquivos a WHERE a.usuario_id=s.usuario_id AND a.licitacao_id=s.licitacao_id) AS n_arquivos, "
             f"(l.data_sessao IS NOT NULL AND l.data_sessao < {AGORA_BR}) AS vencida "
@@ -600,6 +687,9 @@ def atualizar_salvo(lic_id: str, dados: AtualizaSalvo, u: Usuario):
         if v is not None:
             campos.append(f"{k}=?")
             valores.append(v.strip()[:2000] if k != "etapa" else v)
+    if dados.acompanhar is not None:
+        campos.append("acompanhar=?")
+        valores.append(int(dados.acompanhar))
     if not campos:
         return {"ok": True}
     with banco().escrita() as con:
