@@ -324,12 +324,15 @@ def verificar_agora(id: str, u: Usuario):
 
 @app.get("/passadas", tags=["licitações"])
 def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1,
-                        ano_de: int | None = None, ano_ate: int | None = None, modalidade: str | None = None):
+                        ano_de: int | None = None, ano_ate: int | None = None, modalidade: str | None = None,
+                        por: str = "objeto"):
     """Licitações já encerradas no Brasil todo (busca do PNCP)."""
     _exige(u, "licitacoes")
     if len((q or "").strip()) < 3:
         raise HTTPException(422, "Escreva pelo menos 3 letras")
     try:
+        if por == "ganhador":
+            return passadas.ganhador(q.strip(), uf, esfera, max(1, min(pagina, 50)), ano_de=ano_de, ano_ate=ano_ate)
         r = passadas.pesquisar(q.strip(), uf, esfera, max(1, min(pagina, 50)), ano_de=ano_de, ano_ate=ano_ate,
                                modalidade=modalidade)
     except Exception as e:

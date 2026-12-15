@@ -1,7 +1,12 @@
 """Licitações passadas: pesquisa no PNCP das contratações já encerradas, com o resultado (quem venceu e por quanto)."""
+import json
 import logging
 import re
+import time
+import unicodedata
+import urllib.error
 import urllib.parse
+import urllib.request
 
 from . import acompanhamento, config, pncp
 from .db import Banco
@@ -30,7 +35,27 @@ def anos_periodo(ano_de: int | None, ano_ate: int | None, ano_atual: int | None 
 
 
 def _buscar(url: str):
-    return pncp._get_json(url, tentativas=2)
+    """A busca do PNCP falha de vez em quando: tenta 3 vezes, rápido, em vez de esperar muito numa só."""
+    erro = None
+    for n in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Spy/1.0"})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                corpo = r.read()
+                return json.loads(corpo) if corpo else None
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                raise
+            erro = e
+        except Exception as e:   # rede, tempo esgotado, JSON quebrado
+            erro = e
+        log.info("Busca do PNCP falhou (%s), tentativa %s", erro, n + 1)
+        time.sleep(1 + n * 2)
+    raise RuntimeError(f"PNCP indisponível: {erro}")
+
+
+def _sem_acento(t: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
 
 
 def _num(v):
@@ -76,12 +101,56 @@ def pesquisar(q: str, uf: str | None = None, esfera: str | None = None, pagina: 
     if modalidade in MODALIDADES:
         params["modalidades"] = MODALIDADES[modalidade]
     dados = buscar(BUSCA + "?" + urllib.parse.urlencode(params)) or {}
-    itens = [converter(i) for i in dados.get("items") or [] if i.get("numero_controle_pncp")]
+    brutos = [i for i in dados.get("items") or [] if i.get("numero_controle_pncp")]
+    itens = [converter(i) for i in brutos]
     if uf:   # garante o filtro mesmo se o PNCP ignorar o parâmetro
         itens = [i for i in itens if (i["uf"] or "").upper() == uf.upper()]
     if anos:   # idem para o período
         itens = [i for i in itens if i["ano"] is None or i["ano"] in anos]
-    return {"total": dados.get("total") or len(itens), "pagina": pagina, "itens": itens}
+    return {"total": dados.get("total") or len(itens), "pagina": pagina, "itens": itens, "tem_mais": len(brutos) >= 20}
+
+
+def converter_contrato(i: dict) -> dict:
+    cnpj, ano, seq = i.get("orgao_cnpj"), i.get("ano"), i.get("numero_sequencial")
+    ni = re.sub(r"\D", "", str(i.get("fornecedor_ni") or ""))
+    return {"id": i.get("numero_controle_pncp"), "ano": _ano(ano), "titulo": i.get("title"),
+            "objeto": " ".join(str(i.get("description") or "").split()),
+            "orgao": i.get("orgao_nome"), "municipio": i.get("municipio_nome"), "uf": i.get("uf"), "esfera": i.get("esfera_nome"),
+            "fornecedor": i.get("fornecedor_nome"), "fornecedor_cnpj": ni or None,
+            "valor": _num(i.get("valor_global")), "data_assinatura": str(i.get("data_assinatura") or "")[:10] or None,
+            "vigencia_fim": str(i.get("data_fim_vigencia") or "")[:10] or None,
+            "link": f"https://pncp.gov.br/app/contratos/{cnpj}/{ano}/{int(seq)}" if cnpj and ano and str(seq or "").isdigit() else None}
+
+
+def ganhador(q: str, uf: str | None = None, esfera: str | None = None, pagina: int = 1, buscar=None,
+             ano_de: int | None = None, ano_ate: int | None = None) -> dict:
+    """Contratos assinados com a empresa vencedora (por nome ou CNPJ), no Brasil todo."""
+    buscar = buscar or _buscar
+    digitos = re.sub(r"\D", "", q)
+    por_cnpj = len(digitos) >= 8 and len(digitos) == len(re.sub(r"[\s./-]", "", q))
+    params = {"q": digitos if por_cnpj else q, "tipos_documento": "contrato", "ordenacao": "-data",
+              "pagina": max(1, pagina), "tam_pagina": 30}
+    if uf:
+        params["ufs"] = uf.upper()
+    if esfera in ESFERAS:
+        params["esferas"] = ESFERAS[esfera]
+    anos = anos_periodo(ano_de, ano_ate)
+    if anos:
+        params["anos"] = "|".join(map(str, anos))
+    dados = buscar(BUSCA + "?" + urllib.parse.urlencode(params)) or {}
+    brutos = [i for i in dados.get("items") or [] if i.get("numero_controle_pncp")]
+    itens = [converter_contrato(i) for i in brutos]
+    # o PNCP também acha nomes parecidos ("Emk", "Emke"): fica só quem tem todas as palavras digitadas no nome
+    if por_cnpj:
+        itens = [i for i in itens if (i["fornecedor_cnpj"] or "").startswith(digitos)]
+    else:
+        pal = [p for p in _sem_acento(q).split() if len(p) >= 2]
+        itens = [i for i in itens if all(p in _sem_acento(i["fornecedor"] or "") for p in pal)]
+    if uf:
+        itens = [i for i in itens if (i["uf"] or "").upper() == uf.upper()]
+    if anos:
+        itens = [i for i in itens if i["ano"] is None or i["ano"] in anos]
+    return {"total": dados.get("total") or len(itens), "pagina": pagina, "itens": itens, "tem_mais": len(brutos) >= 30}
 
 
 def resultado(banco: Banco, controle: str, buscar=None) -> dict:

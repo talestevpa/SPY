@@ -118,6 +118,22 @@ class TesteAcompanhamento(unittest.TestCase):
         self.assertIn("modalidades=6%7C7", urls[0])
         self.assertEqual([i["id"] for i in r["itens"]], ["2"])
 
+    def test_passadas_ganhador(self):
+        urls = []
+        itens = [{"numero_controle_pncp": "1", "fornecedor_nome": "EMKO CONSTRUTORA EIRELI", "fornecedor_ni": "24233779000153",
+                  "orgao_cnpj": "08348971000139", "ano": 2024, "numero_sequencial": "93", "valor_global": 10.0},
+                 {"numero_controle_pncp": "2", "fornecedor_nome": "ADHEMAR EMKE", "fornecedor_ni": "12193003815"}]
+        def f(url):
+            urls.append(url)
+            return {"total": 2, "items": itens}
+        r = passadas.ganhador("Emko", buscar=f)
+        self.assertIn("tipos_documento=contrato", urls[0])
+        self.assertEqual([i["id"] for i in r["itens"]], ["1"])
+        self.assertEqual(r["itens"][0]["link"], "https://pncp.gov.br/app/contratos/08348971000139/2024/93")
+        r = passadas.ganhador("24.233.779/0001-53", buscar=f)
+        self.assertIn("q=24233779000153", urls[1])
+        self.assertEqual(len(r["itens"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
