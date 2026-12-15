@@ -423,6 +423,7 @@ button.kpi[aria-pressed="true"]{border-color:var(--primary);box-shadow:0 0 0 2px
 html[data-tema="escuro"] .k-a_expirar b{color:var(--amber)}
 .ctr-filtro{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 14px;margin-bottom:12px}
 .ctr-filtro .pills{display:flex;flex-wrap:wrap;gap:6px}
+.cart-busca{display:flex;gap:8px;flex-wrap:wrap;width:100%}.cart-busca #fbusca{flex:1 1 220px;min-width:0}.cart-busca #fordem{flex:0 1 auto;width:auto}
 .ctr-filtro .chk-l{display:flex;align-items:center;gap:8px;margin:0;font-size:.85rem;font-weight:600}
 .ctr-filtro select{width:auto}
 .ctr-filtro input{flex:1;min-width:200px}
@@ -1281,7 +1282,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <div class="vh-acoes"><button class="btn" type="button" id="bsel" aria-pressed="false">☑️ Selecionar</button><button class="btn" type="button" id="bbol">📰 Boletim da semana</button><button class="btn" type="button" id="bexpf">Baixar Excel</button></div></div>
   <div class="panel ctr-filtro">
     <div class="pills" id="fetapas" role="group" aria-label="Filtrar por etapa"></div>
-    <input class="ctl" id="fbusca" type="search" placeholder="Buscar na carteira por objeto, órgão ou cidade" aria-label="Buscar na carteira">
+    <div class="cart-busca"><input class="ctl" id="fbusca" type="search" placeholder="Buscar na carteira por objeto, órgão ou cidade" aria-label="Buscar na carteira"><select class="ctl" id="fordem" aria-label="Ordenar a carteira"><option value="data">Ordenar: data de abertura</option><option value="maior">Ordenar: maior valor</option><option value="menor">Ordenar: menor valor</option></select></div>
   </div>
   <div class="venc-bar panel" id="vbar" hidden><label class="chk-l"><input type="checkbox" id="vtodas"> Selecionar todas</label><span class="muted" id="vinfo"></span><select class="ctl" id="vmover" aria-label="Mover as selecionadas para a etapa" disabled></select><button class="btn perigo" type="button" id="vapagar" disabled>Apagar selecionadas</button></div>
   <div class="cards" id="slist"></div>
@@ -1804,8 +1805,10 @@ function desenhaFunil(){
   var l=salvos.filter(function(x){return(FETAPA==="vencidas"?x.vencida:!x.vencida&&(FETAPA==="todas"||(x.etapa||"analisando")===FETAPA))&&(!q||semAcentoF([x.objeto,x.orgao_nome,x.municipio,x.uf,x.responsavel,x.nota].join(" ")).indexOf(q)>-1)});
   l.sort(function(a,b){var pa=!a.data_sessao||a.data_sessao<agora,pb=!b.data_sessao||b.data_sessao<agora;if(pa!==pb)return pa?1:-1;return(a.data_sessao||"").localeCompare(b.data_sessao||"")*(pa?-1:1)});
   if(FETAPA==="vencidas")l.sort(function(a,b){return(b.data_sessao||"").localeCompare(a.data_sessao||"")});
+  var ord=$("fordem").value;if(ord!=="data")l.sort(function(a,b){var va=a.valor_estimado||0,vb=b.valor_estimado||0;if(!va!==!vb)return va?-1:1;return ord==="maior"?vb-va:va-vb});
   VISIVEIS=l.map(function(x){return x.id});Object.keys(VSEL).forEach(function(k){if(VISIVEIS.indexOf(k)<0)delete VSEL[k]});atualizaVbar();
   $("slist").innerHTML=l.length?l.map(funilCard).join(""):"<div class=\"panel empty\"><b>"+(FETAPA==="vencidas"?"Nenhuma licitação vencida":"Nada nessa etapa")+"</b>"+(FETAPA==="vencidas"?"Quando a abertura de uma licitação da carteira passar, ela aparece aqui.":"Escolha outra etapa acima.")+"</div>"}
+$("fordem").value=lerPref("spy_ordem_carteira","data");$("fordem").addEventListener("change",function(){gravarPref("spy_ordem_carteira",this.value);desenhaFunil()});
 function semAcentoF(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase()}
 document.addEventListener("click",function(e){var b=e.target.closest("button[data-fet]");if(!b)return;FETAPA=b.dataset.fet;desenhaFunil()});
 $("fbusca").addEventListener("input",function(){clearTimeout(window._ft);window._ft=setTimeout(desenhaFunil,200)});
