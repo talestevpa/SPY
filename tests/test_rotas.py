@@ -49,6 +49,24 @@ class TesteRotas(unittest.TestCase):
         self.assertEqual(c["email"], "eu@empresa.com")
         self.assertFalse(c["whatsapp_automatico"])
 
+    def test_agenda_ics(self):
+        m = self.m
+        m.salvar(m.NovoSalvo(licitacao_id=self.lic, nota=None, etapa=None), self.u)
+        with mock.patch.object(config, "SITE_URL", "https://spylicita.com.br"):
+            l = m.assinatura_agenda(self.u, None)
+            self.assertTrue(l["webcal"].startswith("webcal://spylicita.com.br/agenda.ics?t="))
+            self.assertIn("calendar.google.com", l["google"])
+            self.assertEqual(m.assinatura_agenda(self.u, None)["url"], l["url"])   # o mesmo link sempre
+            token = l["url"].split("t=")[1]
+            ics = m.agenda_ics(token).body
+            ics = ics.decode() if isinstance(ics, bytes) else ics
+            self.assertIn("BEGIN:VCALENDAR", ics)
+            self.assertIn("Abertura: Merenda escolar", ics)
+            novo = m.nova_assinatura_agenda(self.u, None)
+            self.assertNotEqual(novo["url"], l["url"])
+            with self.assertRaises(self.H()):
+                m.agenda_ics(token)                                           # o antigo para de funcionar
+
     def test_etapa_em_lote(self):
         m = self.m
         outro = "12345678000190-1-000002/2026"

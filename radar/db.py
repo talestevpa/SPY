@@ -451,6 +451,8 @@ class Banco:
                           ("trocar_senha", "INTEGER NOT NULL DEFAULT 0"), ("cargo", "TEXT")):
             if col not in ucols:
                 c.execute(f"ALTER TABLE usuarios ADD COLUMN {col} {tipo}")
+        if "agenda_token" not in ucols:
+            c.execute("ALTER TABLE usuarios ADD COLUMN agenda_token TEXT")
         if "certidoes_auto" not in ucols:
             c.execute("ALTER TABLE usuarios ADD COLUMN certidoes_auto INTEGER NOT NULL DEFAULT 1")
         c.execute("UPDATE usuarios SET email=lower(trim(email)) WHERE email IS NOT NULL AND email<>lower(trim(email))")

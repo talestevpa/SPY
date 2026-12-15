@@ -1293,7 +1293,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 <div id="v-age" class="single" hidden>
   <div class="vh"><div><h2 class="section-h">Agenda</h2>
   <p class="section-p">Seus eventos, as aberturas das licitações da carteira e o vencimento dos documentos. Os lembretes chegam no app e no WhatsApp.</p></div>
-  <button class="btn-primary" type="button" id="bnovo-ev">+ Novo evento</button></div>
+  <div class="vh-acoes"><button class="btn" type="button" id="bsync-ag">📲 Google Agenda / celular</button><button class="btn-primary" type="button" id="bnovo-ev">+ Novo evento</button></div></div>
   <form class="panel evform" id="evform" hidden novalidate>
     <input type="hidden" id="ev-id">
     <div class="g2"><div><label for="ev-tit">O que é</label><input class="ctl" id="ev-tit" placeholder="Ex.: Visita técnica – Prefeitura de Sobral" maxlength="200"></div>
@@ -2146,6 +2146,20 @@ function novoEvento(dia){$("ev-id").value="";$("ev-tit").value="";$("ev-desc").v
 function editarEvento(x){$("ev-id").value=x.id;$("ev-tit").value=x.titulo;$("ev-desc").value=x.descricao||"";$("ev-dia").value=(x.quando||x.inicio).slice(0,10);$("ev-hora").value=(x.quando||x.inicio).slice(11,16);$("everr").textContent="";
   pillsEvento(x.lembretes||[],x.contato_ids||[],x.avisar_eu!==false);$("evform").hidden=false;window.scrollTo(0,0);$("ev-tit").focus()}
 $("bnovo-ev").onclick=function(){novoEvento(calSel)};
+function modalSync(l){
+  abrirModal("Agenda no Google ou no celular",
+    "<p class=\"meta\">Adicione uma vez e pronto: os eventos, as aberturas das licitações da carteira e os vencimentos de documentos aparecem sozinhos no seu calendário, e o que mudar no Spy é atualizado lá.</p>"+
+    "<h4 style=\"margin:16px 0 6px\">iPhone ou iPad</h4><a class=\"btn-primary\" style=\"display:inline-block;text-decoration:none\" href=\""+esc(l.webcal)+"\">Adicionar ao Calendário do iPhone</a>"+
+    "<p class=\"meta\" style=\"margin-top:6px\">Toque em <b>Assinar</b> na tela que abrir.</p>"+
+    "<h4 style=\"margin:16px 0 6px\">Google Agenda (Android e computador)</h4><a class=\"btn-primary\" style=\"display:inline-block;text-decoration:none\" href=\""+esc(l.google)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Adicionar ao Google Agenda</a>"+
+    "<p class=\"meta\" style=\"margin-top:6px\">Abre o Google Agenda; confirme em <b>Adicionar</b>. No celular Android, a agenda aparece no app depois de alguns minutos. O Google atualiza a cada poucas horas.</p>"+
+    "<h4 style=\"margin:16px 0 6px\">Outlook ou outro aplicativo</h4><div class=\"reset\"><input class=\"ctl\" id=\"sync-url\" readonly value=\""+esc(l.url)+"\"><button class=\"btn\" type=\"button\" id=\"sync-cp\">Copiar</button></div>"+
+    "<p class=\"meta\" style=\"margin-top:6px\">Use a opção “assinar calendário pela internet” e cole o link.</p>"+
+    "<p class=\"meta\" style=\"margin-top:16px\">🔒 Esse link é só seu: quem tiver ele vê a sua agenda. <button class=\"link\" type=\"button\" id=\"sync-novo\">Gerar um link novo</button> (o antigo para de funcionar).</p>");
+  $("sync-cp").onclick=function(){var b=this,inp=$("sync-url");(navigator.clipboard?navigator.clipboard.writeText(inp.value):Promise.reject()).then(function(){b.textContent="Copiado ✓"}).catch(function(){inp.select();document.execCommand("copy");b.textContent="Copiado ✓"})};
+  $("sync-novo").onclick=function(){var b=this;if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: o link antigo deixa de funcionar";return}
+    api("POST","/agenda/assinatura/nova").then(function(n){modalSync(n);toast("Link novo criado. Adicione de novo no calendário.",5000)}).catch(erro)}}
+$("bsync-ag").onclick=function(){var b=this;b.disabled=true;api("GET","/agenda/assinatura").then(modalSync).catch(function(x){toast(x.message,5000)}).then(function(){b.disabled=false})};
 $("ev-cancel").onclick=function(){$("evform").hidden=true};
 $("evform").addEventListener("submit",function(e){
   e.preventDefault();var t=$("ev-tit").value.trim(),dia=$("ev-dia").value,hora=$("ev-hora").value||"09:00";

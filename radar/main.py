@@ -1232,6 +1232,31 @@ def _evento(eid: int, uid: int) -> dict:
     return e
 
 
+def _itens_agenda(uid: int, de: str, ate: str) -> list[dict]:
+    itens = []
+    with banco().conexao() as con:
+        for r in con.execute("SELECT * FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+1 day') "
+                             "ORDER BY inicio", (uid, de, ate)):
+            e = dict(r)
+            itens.append({"tipo": "evento", "id": e["id"], "titulo": e["titulo"], "quando": e["inicio"],
+                          "descricao": e["descricao"], "licitacao_id": e["licitacao_id"],
+                          "lembretes": avisos.lista_json(e["lembretes"]), "contato_ids": avisos.lista_json(e["contato_ids"]),
+                          "avisar_eu": bool(e["avisar_eu"])})
+        for r in con.execute("SELECT l.id, l.objeto, l.data_sessao, l.orgao_nome, l.municipio, l.uf, l.link_pncp, l.link_origem, "
+                             "s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? AND l.data_sessao >= ? "
+                             "AND l.data_sessao < date(?, '+1 day')", (uid, de, ate)):
+            itens.append({"tipo": "abertura", "licitacao_id": r["id"], "titulo": r["objeto"], "quando": r["data_sessao"],
+                          "descricao": r["orgao_nome"], "etapa": r["etapa"],
+                          "local": " / ".join(x for x in (r["municipio"], r["uf"]) if x),
+                          "link": r["link_pncp"] or (r["link_origem"] if (r["link_origem"] or "").startswith("http") else None)})
+        for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND validade >= ? AND validade <= ?",
+                             (uid, de, ate)):
+            itens.append({"tipo": "documento", "id": r["id"], "titulo": f"Vence: {r['nome']}",
+                          "quando": r["validade"] + " 00:00:00", "descricao": r["observacao"]})
+    itens.sort(key=lambda x: x["quando"])
+    return itens
+
+
 @app.get("/agenda", tags=["agenda"])
 def ver_agenda(u: Usuario, de: str | None = None, ate: str | None = None):
     """Eventos, aberturas das licitações salvas e vencimento de documentos no período."""
@@ -1239,26 +1264,128 @@ def ver_agenda(u: Usuario, de: str | None = None, ate: str | None = None):
     hoje = agenda.agora_br().date()
     de = de or (hoje.replace(day=1)).isoformat()
     ate = ate or (hoje.replace(day=28) + timedelta(days=40)).isoformat()
-    itens = []
+    return {"de": de, "ate": ate, "itens": _itens_agenda(u["uid"], de, ate)}
+
+
+# ---------------------------------------------------------------- agenda no Google Agenda / calendário do celular
+
+
+def _link_agenda(token: str, request: Request | None = None) -> dict:
+    base = config.SITE_URL
+    if not base and request is not None:
+        base = str(request.base_url).rstrip("/")
+    https = f"{base}/agenda.ics?t={token}"
+    webcal = re.sub(r"^https?://", "webcal://", https)
+    return {"url": https, "webcal": webcal,
+            "google": "https://calendar.google.com/calendar/r?cid=" + urllib.parse.quote(webcal, safe="")}
+
+
+@app.get("/agenda/assinatura", tags=["agenda"])
+def assinatura_agenda(u: Usuario, request: Request):
+    """Link secreto para assinar a agenda do Spy no Google Agenda, no iPhone ou no Outlook (atualiza sozinho)."""
+    _exige(u, "agenda")
     with banco().conexao() as con:
-        for r in con.execute("SELECT * FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+1 day') "
-                             "ORDER BY inicio", (u["uid"], de, ate)):
-            e = dict(r)
-            itens.append({"tipo": "evento", "id": e["id"], "titulo": e["titulo"], "quando": e["inicio"],
-                          "descricao": e["descricao"], "licitacao_id": e["licitacao_id"],
-                          "lembretes": avisos.lista_json(e["lembretes"]), "contato_ids": avisos.lista_json(e["contato_ids"]),
-                          "avisar_eu": bool(e["avisar_eu"])})
-        for r in con.execute("SELECT l.id, l.objeto, l.data_sessao, l.orgao_nome, s.etapa FROM salvos s "
-                             "JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? AND l.data_sessao >= ? "
-                             "AND l.data_sessao < date(?, '+1 day')", (u["uid"], de, ate)):
-            itens.append({"tipo": "abertura", "licitacao_id": r["id"], "titulo": r["objeto"], "quando": r["data_sessao"],
-                          "descricao": r["orgao_nome"], "etapa": r["etapa"]})
-        for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND validade >= ? AND validade <= ?",
-                             (u["uid"], de, ate)):
-            itens.append({"tipo": "documento", "id": r["id"], "titulo": f"Vence: {r['nome']}",
-                          "quando": r["validade"] + " 00:00:00", "descricao": r["observacao"]})
-    itens.sort(key=lambda x: x["quando"])
-    return {"de": de, "ate": ate, "itens": itens}
+        r = con.execute("SELECT agenda_token FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    token = r["agenda_token"] if r else None
+    if not token:
+        token = secrets.token_urlsafe(24)
+        with banco().escrita() as con:
+            con.execute("UPDATE usuarios SET agenda_token=? WHERE id=?", (token, u["uid"]))
+    return _link_agenda(token, request)
+
+
+@app.post("/agenda/assinatura/nova", tags=["agenda"])
+def nova_assinatura_agenda(u: Usuario, request: Request):
+    """Troca o link (o antigo para de funcionar). Use se ele foi compartilhado com quem não devia."""
+    _exige(u, "agenda")
+    token = secrets.token_urlsafe(24)
+    with banco().escrita() as con:
+        con.execute("UPDATE usuarios SET agenda_token=? WHERE id=?", (token, u["uid"]))
+    return _link_agenda(token, request)
+
+
+def _ics_txt(t) -> str:
+    t = str(t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r", "").replace("\n", "\\n")
+    return t
+
+
+def _ics_dobrar(linha: str) -> str:
+    """Linhas do iCalendar têm no máximo 75 bytes; o resto continua na linha seguinte começando com espaço."""
+    out, atual = [], b""
+    for ch in linha:
+        c = ch.encode()
+        if len(atual) + len(c) > 74:
+            out.append(atual.decode())
+            atual = b" "
+        atual += c
+    out.append(atual.decode())
+    return "\r\n".join(out)
+
+
+def _utc(quando: str) -> str:
+    """Horário de Brasília (UTC-3, sem horário de verão) para UTC no formato do iCalendar."""
+    from datetime import datetime as _dt
+    d = _dt.strptime(quando[:16], "%Y-%m-%d %H:%M") + timedelta(hours=3)
+    return d.strftime("%Y%m%dT%H%M%SZ")
+
+
+def gerar_ics(itens: list[dict], agora_utc: str) -> str:
+    linhas = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Spy//Agenda//PT-BR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+              "X-WR-CALNAME:Spy – licitações", "X-WR-TIMEZONE:America/Fortaleza", "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+              "X-PUBLISHED-TTL:PT1H"]
+    for x in itens:
+        quando = x.get("quando") or ""
+        if len(quando) < 10:
+            continue
+        uid = {"evento": f"spy-evento-{x.get('id')}", "documento": f"spy-doc-{x.get('id')}"}.get(
+            x["tipo"], "spy-abertura-" + re.sub(r"[^\w-]", "-", str(x.get("licitacao_id"))))
+        titulo = {"abertura": "Abertura: ", "evento": ""}.get(x["tipo"], "") + (x.get("titulo") or "")
+        desc = [x.get("descricao") or ""]
+        if x["tipo"] == "abertura":
+            desc = [x.get("descricao") or "", x.get("local") or "", x.get("link") or "", "Licitação da sua carteira no Spy"]
+        ev = ["BEGIN:VEVENT", f"UID:{uid}@spylicita", f"DTSTAMP:{agora_utc}", "SUMMARY:" + _ics_txt(titulo[:250])]
+        if x["tipo"] == "documento":
+            dia = quando[:10].replace("-", "")
+            from datetime import date as _d
+            seg = (_d.fromisoformat(quando[:10]) + timedelta(days=1)).strftime("%Y%m%d")
+            ev += [f"DTSTART;VALUE=DATE:{dia}", f"DTEND;VALUE=DATE:{seg}", "TRANSP:TRANSPARENT"]
+            alarmes = [7 * 1440]
+        else:
+            ini = _utc(quando if len(quando) >= 16 else quando[:10] + " 09:00")
+            from datetime import datetime as _dt
+            fim = (_dt.strptime(ini, "%Y%m%dT%H%M%SZ") + timedelta(hours=1)).strftime("%Y%m%dT%H%M%SZ")
+            ev += [f"DTSTART:{ini}", f"DTEND:{fim}"]
+            alarmes = x.get("lembretes") or ([1440, 60] if x["tipo"] == "abertura" else [])
+        if x.get("local"):
+            ev.append("LOCATION:" + _ics_txt(x["local"]))
+        if x.get("link"):
+            ev.append("URL:" + x["link"])
+        texto = "\n".join(d for d in desc if d)
+        if texto:
+            ev.append("DESCRIPTION:" + _ics_txt(texto[:1500]))
+        for m in sorted({int(m) for m in alarmes if int(m) >= 0}, reverse=True)[:3]:
+            ev += ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + _ics_txt(titulo[:120]), f"TRIGGER:-PT{m}M", "END:VALARM"]
+        ev.append("END:VEVENT")
+        linhas += ev
+    linhas.append("END:VCALENDAR")
+    return "\r\n".join(_ics_dobrar(l) for l in linhas) + "\r\n"
+
+
+@app.get("/agenda.ics", include_in_schema=False)
+def agenda_ics(t: str = ""):
+    """O arquivo que o Google Agenda / iPhone buscam sozinhos. Sem login: o link secreto é a chave."""
+    if len(t) < 20:
+        raise HTTPException(404, "Agenda não encontrada")
+    with banco().conexao() as con:
+        r = con.execute("SELECT id, admin, modulos, ativo FROM usuarios WHERE agenda_token=?", (t,)).fetchone()
+    if not r or not r["ativo"] or "agenda" not in auth.modulos_de(r):
+        raise HTTPException(404, "Agenda não encontrada")
+    hoje = agenda.agora_br().date()
+    itens = _itens_agenda(r["id"], (hoje - timedelta(days=60)).isoformat(), (hoje + timedelta(days=400)).isoformat())
+    from datetime import datetime as _dt, timezone as _tz
+    corpo = gerar_ics(itens, _dt.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"))
+    return Response(corpo, media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": 'inline; filename="spy-agenda.ics"', "Cache-Control": "no-cache"})
 
 
 @app.post("/eventos", tags=["agenda"], status_code=201)
