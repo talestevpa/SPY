@@ -349,6 +349,25 @@ class TesteAparelhosPlanosChat(TesteVenda):
         m.assinar(u, m.EscolhaPlano(ciclo="anual", faixa="u10"))
         self.assertIn(("PUT", "/subscriptions/sub_1", {"value": 3990.0, "updatePendingPayments": True}), self.asaas.chamadas)
 
+    def test_consorcio(self):
+        m = self.m
+        u = m.usuario_atual(self.req("/x"), self.cred(self.uid))
+        with self.b.escrita() as con:
+            con.execute("INSERT INTO licitacoes (id, objeto, informacao, fonte) VALUES ('1-1-1/2026', 'Obra', "
+                        "'É vedada a participação de empresas reunidas em consórcio.', 'pncp')")
+            con.execute("INSERT INTO licitacoes (id, objeto, fonte) VALUES ('2-1-1/2026', 'Manutenção predial', 'pncp')")
+        self.assertEqual(m.busca.obter(self.b, "1-1-1/2026")["consorcio"], "vedado")      # direto do aviso
+        self.assertIsNone(m.busca.obter(self.b, "2-1-1/2026").get("consorcio"))
+        antes = m.ia.obter_texto
+        m.ia.obter_texto = lambda lic: ("7.3. Será permitida a participação de empresas reunidas em consórcio, limitado a 3 empresas.",
+                                        "Edital: edital.pdf", None)
+        try:
+            r = m.consultar_consorcio("2-1-1/2026", u)
+        finally:
+            m.ia.obter_texto = antes
+        self.assertEqual((r["consorcio"], r["fonte"]), ("permitido", "edital"))
+        self.assertEqual(m.busca.obter(self.b, "2-1-1/2026")["consorcio"], "permitido")   # gravado para os próximos
+
     def test_chat(self):
         m = self.m
         u = m.usuario_atual(self.req("/x"), self.cred(self.uid))

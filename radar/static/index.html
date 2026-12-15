@@ -143,6 +143,27 @@ input.ctl:focus,select.ctl:focus{border-color:var(--primary);outline:none;box-sh
 .tag.orig.o-federal{background:#e8f0fe;color:#1a56b8}
 .tag.orig.o-estadual{background:#f3ecfd;color:#6b3fb5}
 .tag.orig.o-emprestimo{background:var(--green-soft);color:var(--teal)}
+.tag.cons{border-color:transparent;font-weight:700}
+.tag.cons.ok{background:var(--green-soft);color:var(--teal)}
+.tag.cons.nao{background:var(--red-soft);color:var(--red)}
+.tag.cons.ni,.tag.cons.ver{background:var(--bg);color:var(--muted);font-weight:600}
+button.tag.cons{cursor:pointer;font:inherit;font-size:inherit}
+.ia-acervo{width:100%;border-collapse:collapse;font-size:.88rem;margin:4px 0 8px}
+.ia-acervo th{text-align:left;font-size:.74rem;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line)}
+.ia-acervo td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.ia-acervo td.q{white-space:nowrap;font-weight:700}
+.ia-acervo .rel{display:inline-block;font-size:.7rem;font-weight:700;color:var(--amber);margin-left:6px}
+.ia-sub{font-size:.8rem;color:var(--muted);margin:10px 0 2px;font-weight:700}
+.wa-dest{position:relative}
+.wa-dest>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-width:120px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-dest>summary::-webkit-details-marker{display:none}
+.wa-dest>summary::after{content:"▾";margin-left:auto;color:var(--muted)}
+.wa-pop{position:absolute;right:0;bottom:calc(100% + 6px);z-index:40;min-width:230px;max-height:300px;overflow:auto;background:var(--surface);border:1px solid var(--line2);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.3);padding:6px}
+.wa-pop label{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:.88rem}
+.wa-pop label:hover{background:var(--bg)}
+.wa-pop label.todos{font-weight:700;border-bottom:1px solid var(--line);border-radius:8px 8px 0 0;margin-bottom:4px}
+.wa-links{display:flex;flex-direction:column;gap:8px}
+.wa-links a{justify-content:space-between}
 .tag.orig.vazio{color:var(--muted);border:1px dashed var(--line2);background:transparent}
 button.tag.orig{cursor:pointer;font:inherit;font-size:.74rem;font-weight:600}
 button.tag.orig:hover{border-color:var(--primary);color:var(--primary)}
@@ -2147,6 +2168,23 @@ function tagOrigem(x){
   var txt=o.map(function(k){return k==="emprestimo"&&fin.length?"Empréstimo · "+fin.join(", ")+(x.financiamento_tipo?" ("+x.financiamento_tipo+")":""):ORIG[k]||k}).join(" + ");
   if(x.origem_detalhe&&o.indexOf("emprestimo")<0&&x.origem_fonte!=="pncp")txt+=" · "+x.origem_detalhe.split(";")[0].slice(0,40);
   return"<span class=\"tag orig o-"+o[0]+"\" title=\""+esc((PROV[x.origem_fonte]||"")+(x.origem_detalhe?" – "+x.origem_detalhe:""))+"\">💰 "+esc(txt)+(x.origem_fonte==="pncp"?" ✓":"")+"</span>"}
+function tagConsorcio(x){var c=x.consorcio,tr=x.consorcio_trecho?" – "+x.consorcio_trecho:"",fx={aviso:"Pelo aviso",edital:"Pelo edital",ia:"Pela análise com IA"}[x.consorcio_fonte]||"";
+  if(c==="permitido")return"<span class=\"tag cons ok\" title=\""+esc(fx+tr)+"\">🤝 Aceita consórcio</span>";
+  if(c==="vedado")return"<span class=\"tag cons nao\" title=\""+esc(fx+tr)+"\">🚫 Não aceita consórcio</span>";
+  if(c==="nao_informado")return"<span class=\"tag cons ni\" title=\"O edital não fala de consórcio. Pela Lei 14.133 (art. 15) é permitido, salvo vedação justificada: confirme com o órgão.\">🤝 Consórcio: edital não diz</span>";
+  return x.fonte==="pncp"?"<button type=\"button\" class=\"tag cons ver\" data-cons=\"1\" title=\"Ler o edital e ver se aceita empresas em consórcio\">🤝 Aceita consórcio? ver</button>":""}
+function consultarConsorcio(id,btn,quieto){if(btn){btn.disabled=true;btn.textContent="🤝 Lendo o edital…"}
+  return api("POST","/licitacoes/"+idPath(id)+"/consorcio").then(function(r){
+    [results,salvos].forEach(function(l){l.forEach(function(x){if(x.id===id){x.consorcio=r.consorcio;x.consorcio_trecho=r.trecho;x.consorcio_fonte=r.fonte}})});
+    if(!r.consorcio){if(btn){btn.disabled=false;btn.textContent="🤝 Edital ainda não publicado"}if(!quieto&&r.aviso)toast(r.aviso,3500);return}
+    [].forEach.call(document.querySelectorAll("[data-id]"),function(card){if(card.dataset.id!==id)return;var b=card.querySelector("[data-cons]");if(b){var t=document.createElement("div");t.innerHTML=tagConsorcio(acharLic(id)||{consorcio:r.consorcio,consorcio_trecho:r.trecho,consorcio_fonte:r.fonte});b.replaceWith(t.firstChild)}})})
+  .catch(function(e){if(btn){btn.disabled=false;btn.textContent="🤝 Tentar de novo"}if(!quieto)toast(e.message,4000)})}
+/* na Carteira, confere sozinho (um de cada vez) as salvas que ainda não dizem se aceitam consórcio */
+var CONS_FILA=[],CONS_VISTO={},CONS_RODANDO=false;
+function consorcioCarteira(){salvos.forEach(function(x){if(!x.consorcio&&!x.vencida&&x.fonte==="pncp"&&!CONS_VISTO[x.id]){CONS_VISTO[x.id]=1;CONS_FILA.push(x.id)}});proximoConsorcio()}
+function proximoConsorcio(){if(CONS_RODANDO||!CONS_FILA.length)return;CONS_RODANDO=true;var id=CONS_FILA.shift();
+  var card=null;[].forEach.call(document.querySelectorAll("#slist [data-id]"),function(c){if(c.dataset.id===id)card=c});
+  consultarConsorcio(id,card?card.querySelector("[data-cons]"):null,true).then(function(){CONS_RODANDO=false;setTimeout(proximoConsorcio,400)})}
 function consultarOrigem(id,btn){
   btn.disabled=true;btn.textContent="💰 Consultando…";
   api("GET","/licitacoes/"+idPath(id)+"/recursos").then(function(r){
@@ -2165,6 +2203,7 @@ function card(x){
   if(x.srp)t.push("<span class=\"tag srp\">Registro de preços</span>");
   if(x.estatal)t.push("<span class=\"tag est\">Estatal</span>");
   if(x.fonte&&x.fonte!=="pncp")t.push("<span class=\"tag fon\">"+(FONTES[x.fonte]||esc(x.fonte))+"</span>");
+  t.push(tagConsorcio(x));
   t.push(tagOrigem(x));
   return"<article class=\"panel card\" data-id=\""+esc(x.id)+"\">"+
   "<div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao_nome||"Órgão não informado")+"</div><h3 class=\"c-tit\">"+esc(x.objeto)+"</h3></div>"+
@@ -2185,7 +2224,22 @@ function card(x){
   sendUI()+"</div></article>"}
 function sendUI(){
   if(!contacts.length)return"<button type=\"button\" class=\"btn\" data-v=\"con\" style=\"margin-left:auto\">"+IC.wa+"Cadastrar contato</button>";
-  return"<span class=\"send\"><select class=\"ctl\" aria-label=\"Enviar para\">"+contacts.map(function(c){return"<option value=\""+c.id+"\">"+esc(c.nome)+"</option>"}).join("")+"</select><button type=\"button\" class=\"btn wa\" data-send=\"1\">"+IC.wa+"Enviar</button></span>"}
+  var sel=waSel();
+  return"<span class=\"send\"><details class=\"wa-dest\"><summary class=\"ctl\" aria-label=\"Enviar para\">"+esc(waRotulo(sel))+"</summary><div class=\"wa-pop\">"+
+    (contacts.length>1?"<label class=\"todos\"><input type=\"checkbox\" data-watodos=\"1\""+(sel.length===contacts.length?" checked":"")+"> Todos os contatos</label>":"")+
+    contacts.map(function(c){return"<label><input type=\"checkbox\" data-wac=\""+c.id+"\""+(sel.indexOf(c.id)>-1?" checked":"")+"> "+esc(c.nome)+"</label>"}).join("")+
+    "</div></details><button type=\"button\" class=\"btn wa\" data-send=\"1\">"+IC.wa+"Enviar</button></span>"}
+/* destinatários do WhatsApp: vários de uma vez; a última escolha fica lembrada */
+function waSel(){var ids=contacts.map(function(c){return c.id}),l=[];try{l=JSON.parse(localStorage.getItem("spy_wa_sel")||"[]")}catch(e){}
+  l=l.filter(function(i){return ids.indexOf(i)>-1});return l.length?l:ids.slice(0,1)}
+function waRotulo(l){if(!l.length)return"Escolher contatos";if(l.length===contacts.length&&l.length>1)return"Todos ("+l.length+")";
+  var c=contacts.filter(function(x){return x.id===l[0]})[0];return(c?c.nome:"?")+(l.length>1?" +"+(l.length-1):"")}
+function waLidos(box){return[].map.call(box.querySelectorAll("[data-wac]:checked"),function(i){return+i.dataset.wac})}
+document.addEventListener("change",function(e){var t=e.target;if(!t.matches("[data-wac],[data-watodos]"))return;var box=t.closest(".send");
+  if(t.dataset.watodos)[].forEach.call(box.querySelectorAll("[data-wac]"),function(i){i.checked=t.checked});
+  var l=waLidos(box),td=box.querySelector("[data-watodos]");if(td)td.checked=l.length===contacts.length;
+  box.querySelector("summary").textContent=waRotulo(l);try{localStorage.setItem("spy_wa_sel",JSON.stringify(l))}catch(x){}});
+document.addEventListener("click",function(e){[].forEach.call(document.querySelectorAll(".wa-dest[open]"),function(d){if(!d.contains(e.target))d.open=false})});
 
 /* ---------- funil (licitações salvas) ---------- */
 var ETAPAS=[["analisando","Analisando"],["participar","Vou participar"],["proposta","Proposta enviada"],["ganhou","Ganhei"],["perdeu","Perdi"],["desistiu","Desisti"]];
@@ -2194,6 +2248,7 @@ function funilCard(x){
   var local=[x.municipio,x.uf].filter(Boolean).join(" / "),t=[prazo(x)];
   if(x.modalidade)t.push("<span class=\"tag\">"+esc(x.modalidade)+"</span>");
   if(x.srp)t.push("<span class=\"tag srp\">Registro de preços</span>");
+  t.push(tagConsorcio(x));
   t.push(tagOrigem(x));
   t.push(tagSpy(x));
   if(x.vencida)t.unshift("<span class=\"tag venc\">Vencida</span>");
@@ -2229,7 +2284,7 @@ function desenhaFunil(){
   if(FETAPA==="vencidas")l.sort(function(a,b){return(b.data_sessao||"").localeCompare(a.data_sessao||"")});
   var ord=$("fordem").value;if(ord!=="data")l.sort(function(a,b){var va=a.valor_estimado||0,vb=b.valor_estimado||0;if(!va!==!vb)return va?-1:1;return ord==="maior"?vb-va:va-vb});
   VISIVEIS=l.map(function(x){return x.id});Object.keys(VSEL).forEach(function(k){if(VISIVEIS.indexOf(k)<0)delete VSEL[k]});atualizaVbar();
-  $("slist").innerHTML=l.length?l.map(funilCard).join(""):"<div class=\"panel empty\"><b>"+(FETAPA==="vencidas"?"Nenhuma licitação vencida":"Nada nessa etapa")+"</b>"+(FETAPA==="vencidas"?"Quando a abertura de uma licitação da carteira passar, ela aparece aqui.":"Escolha outra etapa acima.")+"</div>"}
+  $("slist").innerHTML=l.length?l.map(funilCard).join(""):"<div class=\"panel empty\"><b>"+(FETAPA==="vencidas"?"Nenhuma licitação vencida":"Nada nessa etapa")+"</b>"+(FETAPA==="vencidas"?"Quando a abertura de uma licitação da carteira passar, ela aparece aqui.":"Escolha outra etapa acima.")+"</div>";consorcioCarteira()}
 $("fordem").value=lerPref("spy_ordem_carteira","data");$("fordem").addEventListener("change",function(){gravarPref("spy_ordem_carteira",this.value);desenhaFunil()});
 function semAcentoF(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase()}
 document.addEventListener("click",function(e){var b=e.target.closest("button[data-fet]");if(!b)return;FETAPA=b.dataset.fet;desenhaFunil()});
@@ -2270,9 +2325,16 @@ function edital(id,box,btn){
 
 /* ---------- whatsapp ---------- */
 function enviar(id,box,btn){
-  var sel=box.querySelector("select");if(!sel)return;
+  var ids=waLidos(box);if(!ids.length){var d=box.querySelector(".wa-dest");if(d)d.open=true;toast("Escolha pelo menos um contato.",3000);return}
+  var dd=box.querySelector(".wa-dest");if(dd)dd.open=false;
   btn.disabled=true;
-  api("POST","/licitacoes/"+idPath(id)+"/enviar",{contato_ids:[+sel.value]}).then(function(r){
+  api("POST","/licitacoes/"+idPath(id)+"/enviar",{contato_ids:ids}).then(function(r){
+    var links=r.resultados.filter(function(x){return x.link&&x.status!=="enviado"});
+    if(r.resultados.length>1){var ok=r.resultados.filter(function(x){return x.status==="enviado"});
+      if(!links.length){toast("Enviado para "+ok.length+" contatos: "+ok.map(function(x){return x.nome}).join(", ")+".",6000);return}
+      abrirModal("Enviar pelo WhatsApp",(ok.length?"<p class=\"meta\">Enviado automaticamente para "+esc(ok.map(function(x){return x.nome}).join(", "))+".</p>":"")+
+        "<p class=\"meta\">O navegador só abre uma conversa por vez. Toque em cada contato para abrir o WhatsApp com a mensagem pronta:</p><div class=\"wa-links\">"+
+        links.map(function(x){return"<a class=\"btn wa\" href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\" onclick=\"this.style.opacity=.55;this.querySelector('small').textContent='aberto ✓'\"><span>"+IC.wa+esc(x.nome)+"</span><small>abrir</small></a>"}).join("")+"</div>");return}
     var m=document.createElement("span");
     r.resultados.forEach(function(x){
       if(x.status==="enviado"){m.appendChild(document.createTextNode("Enviado para "+x.nome+". "));return}
@@ -2381,6 +2443,7 @@ document.addEventListener("click",function(e){
   else if(d.lemb&&id)lembreteLicitacao(id,b);
   else if(d.ia&&id)abrirAnalise(id,false);
   else if(d.orig&&id)consultarOrigem(id,b);
+  else if(d.cons&&id)consultarConsorcio(id,b);
   else if(d.decl&&id)abrirDeclaracoes(id);
   else if(d.itens&&id)verItens(id);
   else if(d.iare)abrirAnalise(d.iare,true);
@@ -3377,18 +3440,30 @@ function renderAnalise(r,id){
   var a=r.analise||{},hab=a.habilitacao||{},cat={};(catalogoDecl||[]).forEach(function(c){cat[c.chave]=c.titulo});
   var fatos=[["Número",a.numero],["Processo",a.processo],["Modalidade",a.modalidade],["Critério",a.criterio_julgamento],["Abertura",a.data_abertura?dtBr(String(a.data_abertura).replace(" ","T")):null],
     ["Onde disputa",a.plataforma],["Valor estimado",a.valor_estimado],["ME/EPP",a.participacao_me_epp],["Registro de preços",a.registro_de_precos===true?"Sim":a.registro_de_precos===false?"Não":null],
-    ["Origem dos recursos",(function(fr){if(!fr)return null;var o=(fr.origens||[]).map(function(k){return ORIG[k]||k}).join(" + ");return[o,fr.financiador,fr.programa].filter(Boolean).join(" · ")||null})(a.fonte_recursos)],["Entrega/execução",a.prazo_entrega_execucao],["Vigência",a.vigencia],["Garantia",a.garantia],["Visita técnica",a.visita_tecnica],["Amostra",a.amostra]].filter(function(f){return f[1]});
+    ["Origem dos recursos",(function(fr){if(!fr)return null;var o=(fr.origens||[]).map(function(k){return ORIG[k]||k}).join(" + ");return[o,fr.financiador,fr.programa].filter(Boolean).join(" · ")||null})(a.fonte_recursos)],["Entrega/execução",a.prazo_entrega_execucao],["Vigência",a.vigencia],["Garantia",a.garantia],["Consórcio",(function(c){if(!c)return null;var t=c.permitido===true?"Aceita":c.permitido===false?"Não aceita":"Edital não diz";return c.detalhe?t+" · "+c.detalhe:t})(a.consorcio)],["Visita técnica",a.visita_tecnica],["Amostra",a.amostra]].filter(function(f){return f[1]});
   var cruz=cruzarDocumentos(hab);
   return"<div class=\"ia-res\"><p class=\"ia-resumo\">"+esc(a.resumo||"")+"</p>"+
   "<div class=\"fatos\">"+fatos.map(function(f){return"<div><small>"+f[0]+"</small><b>"+esc(String(f[1]))+"</b></div>"}).join("")+"</div>"+
   ((a.pontos_de_atencao||[]).length?"<h4 class=\"atencao\">⚠ Pontos de atenção</h4>"+li(a.pontos_de_atencao):"")+
   ((a.prazos_importantes||[]).length?"<h4>Prazos importantes</h4>"+li(a.prazos_importantes):"")+
+  acervoIA(a)+
   "<h4>Checklist de habilitação</h4>"+checklistHab(hab,id)+
   (cruz.length?"<h4>Suas certidões</h4><ul class=\"cruz\">"+cruz.map(function(c){var d=c.doc,st=!d?["urg","não cadastrada"]:d.dias_restantes<0?["urg","vencida"]:d.dias_restantes<=7?["breve","vence em "+d.dias_restantes+" dias"]:["ok","válida até "+dtBr(d.validade).split(" ")[0]];
     return"<li><span class=\"prazo "+st[0]+"\">"+st[1]+"</span> "+esc(c.nome)+(d?" – "+esc(d.nome):"")+"</li>"}).join("")+"</ul>":"")+
   "<h4>Declarações exigidas</h4>"+li((a.declaracoes_exigidas||[]).map(function(k){return cat[k]||k}).concat(a.outras_declaracoes||[]))+
   "<div class=\"row-end\"><button type=\"button\" class=\"btn\" data-iare=\""+esc(id)+"\">Refazer análise</button><button type=\"button\" class=\"btn-primary\" data-dclic=\""+esc(id)+"\">Gerar declarações</button></div>"+
   "<p class=\"meta\" style=\"margin-top:10px\">Fonte: "+esc(r.fonte||"")+". A IA pode errar: confira sempre no edital antes de participar.</p></div>"}
+function acervoIA(a){var q=a.qualificacao_tecnica;
+  if(!q)return"<h4>🏗 Acervo e atestados técnicos</h4><p class=\"meta\">Esta análise foi feita antes de o Spy separar o acervo técnico. Toque em <b>Refazer análise</b> para ver os atestados e CATs exigidos.</p>";
+  var emp=q.atestados_empresa||[],pro=q.acervo_profissional||[],out=q.outras_exigencias||[];
+  if(!emp.length&&!pro.length&&!q.registro_conselho&&!q.vinculo_profissional&&!out.length)return"<h4>🏗 Acervo e atestados técnicos</h4><p class=\"meta\">O edital não pede atestado de capacidade técnica nem acervo (CAT).</p>";
+  function tab(l,prof){return l.length?"<table class=\"ia-acervo\"><thead><tr><th>O que comprovar</th>"+(prof?"<th>Profissional</th>":"")+"<th>Mínimo</th></tr></thead><tbody>"+l.map(function(x){
+    return"<tr><td>"+esc(x.servico||"")+(x.parcela_relevante?"<span class=\"rel\">PARCELA RELEVANTE</span>":"")+"</td>"+(prof?"<td>"+esc(x.profissional||"—")+"</td>":"")+"<td class=\"q\">"+esc(x.quantidade_minima||"—")+"</td></tr>"}).join("")+"</tbody></table>":"<p class=\"meta\">Não exigido.</p>"}
+  return"<h4>🏗 Acervo e atestados técnicos</h4>"+
+    "<div class=\"ia-sub\">Atestados da empresa (capacidade técnico-operacional)</div>"+tab(emp,false)+
+    "<div class=\"ia-sub\">Acervo do profissional – CAT (capacidade técnico-profissional)</div>"+tab(pro,true)+
+    (q.registro_conselho||q.vinculo_profissional?"<div class=\"fatos\">"+(q.registro_conselho?"<div><small>Registro no conselho</small><b>"+esc(q.registro_conselho)+"</b></div>":"")+(q.vinculo_profissional?"<div><small>Vínculo do responsável técnico</small><b>"+esc(q.vinculo_profissional)+"</b></div>":"")+"</div>":"")+
+    (out.length?"<div class=\"ia-sub\">Outras exigências técnicas</div>"+li(out):"")}
 var catalogoDecl=null;
 function garantirCatalogo(){return catalogoDecl?Promise.resolve(catalogoDecl):api("GET","/declaracoes/modelos").then(function(c){catalogoDecl=c;return c})}
 function abrirAnalise(id,refazer){

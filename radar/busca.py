@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import segmentos
+from . import consorcio
 from .db import Banco
 
 ORDENS = {
@@ -179,6 +180,8 @@ def formatar(r: dict) -> dict:
     r.pop("origem_verificada", None)
     r["segmentos"] = [x for x in (r.pop("segmento", None) or "").split(",") if x]
     r["financiamento"] = r["financiamento"].split(",") if r.get("financiamento") else []
+    if not r.get("consorcio") and (sit := consorcio.do_aviso(r)):   # o próprio aviso já diz se aceita consórcio
+        r["consorcio"], r["consorcio_fonte"] = sit, "aviso"
     return r
 
 

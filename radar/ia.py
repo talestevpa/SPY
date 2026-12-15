@@ -163,6 +163,19 @@ Leia o material abaixo e responda SOMENTE com um JSON válido, sem texto antes o
  "outras_declaracoes": ["declarações exigidas que não estão na lista acima"],
  "pontos_de_atencao": ["riscos, exigências incomuns, prazos curtos, penalidades relevantes"],
  "prazos_importantes": ["impugnação até ..., esclarecimentos até ..., envio de proposta até ..."],
+ "consorcio": {"permitido": true se o edital permite empresas reunidas em consórcio, false se veda, null se não diz,
+               "detalhe": "regra do edital sobre consórcio, em poucas palavras (limite de empresas, líder, acréscimo de habilitação) ou null"},
+ "qualificacao_tecnica": {
+   "atestados_empresa": [{"servico": "serviço/obra que o atestado da EMPRESA (capacidade técnico-operacional) precisa comprovar",
+                          "quantidade_minima": "quantitativo mínimo exigido, com unidade (ex.: 2.000 m², 50%% do item, 12 meses) ou null",
+                          "parcela_relevante": true ou false}],
+   "acervo_profissional": [{"servico": "serviço que a CAT / acervo técnico do PROFISSIONAL (capacidade técnico-profissional) precisa comprovar",
+                            "profissional": "profissional exigido (ex.: engenheiro civil, engenheiro eletricista, arquiteto) ou null",
+                            "quantidade_minima": "quantitativo mínimo, se houver, ou null"}],
+   "registro_conselho": "registro exigido da empresa e/ou do profissional (CREA, CAU, CRA, CRQ...) ou null",
+   "vinculo_profissional": "como comprovar o vínculo do responsável técnico (CTPS, contrato, sócio, declaração de contratação futura) ou null",
+   "outras_exigencias": ["outras exigências técnicas: equipe mínima, equipamentos, certificações, declaração de disponibilidade"]
+ },
  "fonte_recursos": {
    "origens": ["use somente: proprio (recursos do próprio órgão/ente), federal (transferência da União: convênio, fundo a fundo, FNDE, SUS, emenda), estadual (transferência do Estado), emprestimo (operação de crédito: BID, BIRD, CAF, BNDES etc.)"],
    "financiador": "banco ou organismo financiador, se houver (ou null)",
@@ -170,13 +183,14 @@ Leia o material abaixo e responda SOMENTE com um JSON válido, sem texto antes o
    "detalhe": "trecho curto da dotação orçamentária/fonte de recursos do edital (ou null)"
  }
 }
+Em "qualificacao_tecnica", copie com fidelidade os serviços e quantitativos das parcelas de maior relevância exigidos nos atestados e nas CATs; não misture o atestado da empresa com o acervo do profissional.
 Se uma informação não estiver no material, use null ou lista vazia. Não invente."""
 
 
 def _chamar(conteudo: list[dict]) -> str:
     if not configurada():
         raise SemChave("A análise com IA ainda não foi configurada no servidor")
-    corpo = {"model": config.ANTHROPIC_MODELO, "max_tokens": 4000,
+    corpo = {"model": config.ANTHROPIC_MODELO, "max_tokens": 6000,
              "messages": [{"role": "user", "content": conteudo}]}
     req = urllib.request.Request(
         "https://api.anthropic.com/v1/messages", data=json.dumps(corpo).encode(), method="POST",

@@ -26,7 +26,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import acompanhamento, agenda, assinaturas, chat, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, assinaturas, chat, consorcio, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -2631,11 +2631,40 @@ def analisar_edital(lic_id: str, dados: PedidoAnalise, u: Usuario):
     with banco().escrita() as con:
         con.execute("INSERT OR REPLACE INTO analises (licitacao_id, dados, modelo, fonte_texto) VALUES (?, ?, ?, ?)",
                     (lic_id, json.dumps(analise, ensure_ascii=False), config.ANTHROPIC_MODELO, fonte))
+    if (c := consorcio.da_analise(analise)) and (c[0] != consorcio.NAO_INFORMADO or not lic.get("consorcio")):
+        _gravar_consorcio(lic_id, c[0], c[1], "ia")
     try:
         recursos.da_analise(banco(), lic, analise)
     except Exception as e:  # a análise vale mesmo se a origem não puder ser gravada
         log.warning("Origem dos recursos da IA não gravada: %s", e)
     return _analise_salva(lic_id)
+
+
+def _gravar_consorcio(lic_id: str, sit: str, trecho: str | None, fonte: str):
+    with banco().escrita() as con:
+        con.execute("UPDATE licitacoes SET consorcio=?, consorcio_trecho=?, consorcio_fonte=? WHERE id=?",
+                    (sit, (trecho or "")[:600] or None, fonte, lic_id))
+
+
+@app.post("/licitacoes/{lic_id:path}/consorcio", tags=["licitações"])
+def consultar_consorcio(lic_id: str, u: Usuario):
+    """Lê o edital (sem IA) e diz se a licitação aceita empresas reunidas em consórcio."""
+    _exige(u, "licitacoes")
+    lic = _licitacao(lic_id)
+    if lic.get("consorcio") and lic.get("consorcio_fonte") != "aviso":
+        return {"consorcio": lic["consorcio"], "trecho": lic.get("consorcio_trecho"), "fonte": lic.get("consorcio_fonte")}
+    try:
+        texto, origem, _pdf = ia.obter_texto(lic)
+    except Exception as e:
+        log.info("Edital de %s indisponível para consórcio: %s", lic_id, e)
+        raise HTTPException(502, "Não consegui abrir o edital agora. Tente de novo em instantes.")
+    sit, trecho = consorcio.detectar(texto)
+    leu_edital = origem.startswith("Edital")
+    if sit == consorcio.NAO_INFORMADO and not leu_edital:
+        return {"consorcio": None, "trecho": None, "fonte": None,
+                "aviso": "O edital ainda não está disponível para leitura no PNCP"}
+    _gravar_consorcio(lic_id, sit, trecho, "edital" if leu_edital else "aviso")
+    return {"consorcio": sit, "trecho": trecho, "fonte": "edital" if leu_edital else "aviso"}
 
 
 @app.get("/licitacoes/{lic_id:path}/itens", tags=["licitações"])
