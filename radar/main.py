@@ -1625,6 +1625,16 @@ def enviar_mensagem(dados: MensagemChat, u: Usuario):
         raise HTTPException(422, str(e))
 
 
+class ApagarMensagens(BaseModel):
+    ids: list[int]
+
+
+@app.post("/chat/mensagens/apagar", tags=["chat"])
+def apagar_mensagens(dados: ApagarMensagens, u: Usuario):
+    ok = chat.apagar_varias(banco(), _chave_empresa(u["uid"]), dados.ids, u["uid"], bool(u.get("gestor") or u.get("adm")))
+    return {"ok": True, "apagadas": ok}
+
+
 @app.delete("/chat/mensagens/{mid}", tags=["chat"])
 def apagar_mensagem(mid: int, u: Usuario):
     if not chat.apagar(banco(), _chave_empresa(u["uid"]), mid, u["uid"], bool(u.get("gestor") or u.get("adm"))):

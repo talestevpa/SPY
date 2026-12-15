@@ -380,3 +380,11 @@ class TesteAparelhosPlanosChat(TesteVenda):
             m.apagar_mensagem(mid, ana)
         m.apagar_mensagem(mid, u)
         self.assertTrue(m.mensagens_do_chat(u)["mensagens"][0]["apagada"])
+        # apagar várias de uma vez: quem não é gestor só apaga as próprias; outra empresa não apaga nada
+        a1 = m.enviar_mensagem(m.MensagemChat(texto="um"), ana)["id"]
+        a2 = m.enviar_mensagem(m.MensagemChat(texto="dois"), ana)["id"]
+        g1 = m.enviar_mensagem(m.MensagemChat(texto="do gestor"), u)["id"]
+        self.assertEqual(m.apagar_mensagens(m.ApagarMensagens(ids=[a1, a2, g1]), outra)["apagadas"], [])
+        self.assertEqual(m.apagar_mensagens(m.ApagarMensagens(ids=[a1, g1]), ana)["apagadas"], [a1])
+        self.assertEqual(sorted(m.apagar_mensagens(m.ApagarMensagens(ids=[a2, g1]), u)["apagadas"]), [a2, g1])
+        self.assertTrue(all(x["apagada"] for x in m.mensagens_do_chat(u)["mensagens"]))

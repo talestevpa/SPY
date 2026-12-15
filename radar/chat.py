@@ -99,6 +99,21 @@ def apagar(banco: Banco, empresa: str, mid: int, uid: int, pode_tudo: bool) -> b
     return True
 
 
+def apagar_varias(banco: Banco, empresa: str, ids: list[int], uid: int, pode_tudo: bool) -> list[int]:
+    """Apaga de uma vez as mensagens escolhidas. Quem não é gestor só apaga as próprias. Devolve os ids apagados."""
+    ids = sorted({int(i) for i in ids if int(i) > 0})[:500]
+    if not ids:
+        return []
+    marcas = ",".join("?" * len(ids))
+    with banco.escrita() as con:
+        rs = con.execute(f"SELECT id, usuario_id FROM chat_mensagens WHERE empresa=? AND apagada=0 AND id IN ({marcas})",
+                         (empresa, *ids)).fetchall()
+        ok = [r[0] for r in rs if pode_tudo or r[1] == uid]
+        if ok:
+            con.execute(f"UPDATE chat_mensagens SET apagada=1, texto='' WHERE id IN ({','.join('?' * len(ok))})", ok)
+    return ok
+
+
 def canais(banco: Banco, empresa: str, uid: int) -> list[dict]:
     """Canal geral + licitações que já têm conversa, com a última mensagem e quantas não foram lidas."""
     with banco.conexao() as con:

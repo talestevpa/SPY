@@ -707,6 +707,19 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 .chat-cab{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .chat-cab-t{min-width:0}.chat-cab-t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat-cab-t small{color:var(--muted);font-size:.8rem}
 .chat-voltar{display:none}
+.chat-cab-t{flex:1}
+.chat-acoes{display:flex;gap:6px;flex-shrink:0}
+.chat-acoes .btn{padding:6px 11px;font-size:.8rem}
+.chat-selbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--primary-soft);font-size:.85rem}
+.chat-selbar label{display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer}
+.chat-selbar .n{color:var(--muted);flex:1}
+.chat-selbar .btn.perigo{background:var(--red-soft);color:var(--red)}
+.chat-m .autor{font-weight:700;color:var(--ink)}
+.chat-m .ck{display:none;width:18px;height:18px;margin:0 6px;vertical-align:middle;cursor:pointer}
+.chat.selecionando .chat-m .ck{display:inline-block}
+.chat.selecionando .chat-m{cursor:pointer}
+.chat.selecionando .chat-m.marcada .bolha{outline:2px solid var(--red);outline-offset:2px}
+.chat.selecionando .chat-m .apg{display:none}
 .chat-msgs{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .chat-dia{align-self:center;font-size:.74rem;color:var(--muted);background:var(--bg);border-radius:999px;padding:2px 10px;margin:6px 0}
 .chat-m{max-width:78%;align-self:flex-start}
@@ -721,7 +734,7 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 .chat-form textarea{flex:1;resize:none;max-height:110px;min-height:42px}
 .chat-cont{font-size:.78rem;font-weight:700;color:var(--muted);min-width:28px;text-align:right;padding-bottom:12px}
 .chat-cont.pouco{color:var(--amber)}.chat-cont.zero{color:var(--red)}
-@media (max-width:900px){#v-cht .section-p{display:none}.chat{grid-template-columns:1fr;height:calc(100dvh - 330px);min-height:360px}.chat .chat-conv{display:none}.chat.em-conv .chat-conv{display:flex}.chat.em-conv .chat-canais{display:none}.chat-voltar{display:inline}}
+@media (max-width:900px){#v-cht .section-p{display:none}.chat-cab{flex-wrap:wrap}.chat-acoes{width:100%;justify-content:flex-end}.chat{grid-template-columns:1fr;height:calc(100dvh - 330px);min-height:360px}.chat .chat-conv{display:none}.chat.em-conv .chat-conv{display:flex}.chat.em-conv .chat-canais{display:none}.chat-voltar{display:inline}}
 .ini-ass{border-left:4px solid var(--primary)}.ini-ass .ini-ass-t{margin:0;padding:0 18px}.ini-ass .ass-acts{padding:0 18px 18px}
 .e-ciclo{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.07);margin:0 0 10px}
 .e-ciclo button{border:0;background:none;color:#b4c5d6;font:inherit;font-size:.84rem;font-weight:700;padding:6px 14px;border-radius:999px;cursor:pointer}
@@ -1838,7 +1851,12 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <div class="chat" id="cht">
     <aside class="panel chat-canais" id="cht-canais" aria-label="Canais"></aside>
     <section class="panel chat-conv" aria-label="Conversa">
-      <header class="chat-cab"><button type="button" class="link chat-voltar" id="cht-voltar">← Canais</button><div class="chat-cab-t"><b id="cht-tit">Geral da equipe</b><small id="cht-sub"></small></div></header>
+      <header class="chat-cab"><button type="button" class="link chat-voltar" id="cht-voltar">← Canais</button><div class="chat-cab-t"><b id="cht-tit">Geral da equipe</b><small id="cht-sub"></small></div>
+        <div class="chat-acoes"><button type="button" class="btn" id="cht-ord" title="Inverter a ordem das mensagens">↓ Antigas primeiro</button><button type="button" class="btn" id="cht-sel">Selecionar</button></div></header>
+      <div class="chat-selbar" id="cht-selbar" hidden>
+        <label><input type="checkbox" id="cht-todas"> Selecionar todas</label><span class="n" id="cht-nsel">Nenhuma selecionada</span>
+        <button type="button" class="btn perigo" id="cht-apgsel" disabled>🗑 Apagar</button><button type="button" class="link" id="cht-cancel">Cancelar</button>
+      </div>
       <div class="chat-msgs" id="cht-msgs" aria-live="polite"></div>
       <form class="chat-form" id="cht-form" novalidate>
         <textarea class="ctl" id="cht-txt" rows="1" maxlength="140" placeholder="Escreva para a equipe…" aria-label="Mensagem"></textarea>
@@ -3748,51 +3766,81 @@ $("ven-nova").onclick=function(){
     .catch(function(x){$("vn-err").textContent=x.message;b.disabled=false})})};
 
 /* ---------- chat da equipe ---------- */
-var CHT={canal:"geral",ult:0,prim:0,timer:null,canais:[],lim:140,meu:true};
+var CHT={canal:"geral",ult:0,timer:null,canais:[],lim:140,msgs:[],sel:{},selecionando:false,recentes:false};
+try{CHT.recentes=localStorage.getItem("spy_chat_ordem")==="recentes"}catch(e){}
 function atualizarChatBadge(){if(!token)return;api("GET","/chat/nao-lidas").then(function(r){var n=r.nao_lidas||0;$("ncht").textContent=n>99?"99+":n;$("ncht").hidden=!n}).catch(function(){})}
 function horaCurta(v){var d=new Date(String(v).replace(" ","T")+"Z");return("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)}
 function diaChat(v){var d=new Date(String(v).replace(" ","T")+"Z"),h=new Date(),o=new Date(h.getTime()-864e5);
   var igual=function(a,b){return a.toDateString()===b.toDateString()};return igual(d,h)?"Hoje":igual(d,o)?"Ontem":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long"})}
-function iniciarChat(){carregarCanais().then(function(){abrirCanal(CHT.canal,true)});clearInterval(CHT.timer);CHT.timer=setInterval(function(){if($("v-cht").hidden){pararChat();return}novasMensagens();},6000)}
-function pararChat(){clearInterval(CHT.timer);CHT.timer=null}
+function iniciarChat(){botaoOrdem();carregarCanais().then(function(){abrirCanal(CHT.canal,true)});clearInterval(CHT.timer);CHT.timer=setInterval(function(){if($("v-cht").hidden){pararChat();return}novasMensagens();},6000)}
+function pararChat(){clearInterval(CHT.timer);CHT.timer=null;sairSelecao()}
 function carregarCanais(){return api("GET","/chat/canais").then(function(r){CHT.canais=r.canais;CHT.lim=r.limite||140;desenhaCanais()}).catch(function(x){$("cht-canais").innerHTML="<p class=\"meta\" style=\"padding:10px\">"+esc(x.message)+"</p>"})}
 function desenhaCanais(){var l=CHT.canais.slice();if(!l.some(function(c){return c.canal===CHT.canal}))l.splice(1,0,{canal:CHT.canal,titulo:CHT.titulo||"Licitação",nao_lidas:0,ultima:null});
   $("cht-canais").innerHTML="<div class=\"vc-sec\" style=\"margin:6px 10px\">Canais</div>"+l.map(function(c){var u=c.ultima;
     return"<button type=\"button\" class=\"chat-canal\" data-canal=\""+esc(c.canal)+"\" aria-current=\""+(c.canal===CHT.canal)+"\"><b><span aria-hidden=\"true\">"+(c.canal==="geral"?"#":"📄")+"</span><span class=\"t\">"+esc(c.titulo||c.canal)+"</span>"+(c.nao_lidas?"<span class=\"badge vermelho\">"+c.nao_lidas+"</span>":"")+"</b>"+
       "<small>"+(u?esc((u.autor||"").split(" ")[0])+": "+(u.texto==null?"mensagem apagada":esc(u.texto)):(c.canal==="geral"?"Conversa de toda a equipe":"Sem mensagens ainda"))+"</small></button>"}).join("")+
     "<p class=\"meta\" style=\"padding:6px 12px;font-size:.78rem\">Para conversar sobre uma licitação, toque em 💬 Chat no cartão dela.</p>"}
-function abrirCanal(canal,inicio){CHT.canal=canal;CHT.ult=0;CHT.prim=0;$("cht").classList.toggle("em-conv",!inicio||canal!=="geral"||!matchMedia("(max-width:900px)").matches);
-  if(inicio&&canal==="geral"&&matchMedia("(max-width:900px)").matches)$("cht").classList.remove("em-conv");
+function abrirCanal(canal,inicio){sairSelecao();CHT.canal=canal;CHT.ult=0;CHT.msgs=[];var cel=matchMedia("(max-width:900px)").matches;
+  $("cht").classList.toggle("em-conv",!(inicio&&canal==="geral"&&cel));
   [].forEach.call(document.querySelectorAll("[data-canal]"),function(b){b.setAttribute("aria-current",b.dataset.canal===canal?"true":"false")});
   $("cht-msgs").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span></div>";
   return api("GET","/chat/mensagens?canal="+encodeURIComponent(canal)).then(function(r){CHT.titulo=r.titulo;$("cht-tit").textContent=r.titulo;$("cht-sub").textContent=canal==="geral"?"Toda a equipe da empresa":"Licitação · só a sua empresa vê";
-    $("cht-msgs").innerHTML="";desenhaMsgs(r.mensagens,false);if(!r.mensagens.length)$("cht-msgs").innerHTML="<div class=\"chat-vazio\">💬<br>Nenhuma mensagem ainda.<br>Comece a conversa"+(canal==="geral"?" com a equipe.":" sobre esta licitação.")+"</div>";
+    juntarMsgs(r.mensagens);desenhaMsgs(true);
     var c=CHT.canais.filter(function(x){return x.canal===canal})[0];if(c&&c.nao_lidas){c.nao_lidas=0;desenhaCanais()}atualizarChatBadge();
-    if(!matchMedia("(max-width:900px)").matches||$("cht").classList.contains("em-conv"))$("cht-txt").focus()})
+    if(!cel||$("cht").classList.contains("em-conv"))$("cht-txt").focus()})
   .catch(function(x){$("cht-msgs").innerHTML="<div class=\"chat-vazio\">"+esc(x.message)+"</div>"})}
-function desenhaMsgs(l,novas){var box=$("cht-msgs"),embaixo=box.scrollHeight-box.scrollTop-box.clientHeight<80,h="";
-  if(l.length&&box.querySelector(".chat-vazio"))box.innerHTML="";
-  var ultDia=box.dataset.dia||"";if(!novas)ultDia="";
-  l.forEach(function(m){if(m.id<=CHT.ult&&novas)return;var d=diaChat(m.criada_em);if(d!==ultDia){h+="<div class=\"chat-dia\">"+d+"</div>";ultDia=d}
-    var pode=m.minha||(me&&(me.gestor||me.admin));
-    h+="<div class=\"chat-m"+(m.minha?" minha":"")+(m.apagada?" apagada":"")+"\" data-mid=\""+m.id+"\">"+(m.minha?"":"<small><b>"+esc(m.autor||"")+"</b></small>")+
-      "<span class=\"bolha\">"+(m.apagada?"mensagem apagada":esc(m.texto))+"</span><small>"+horaCurta(m.criada_em)+(pode&&!m.apagada?"<button type=\"button\" class=\"apg\" data-apg=\""+m.id+"\">apagar</button>":"")+"</small></div>";
-    CHT.ult=Math.max(CHT.ult,m.id)});
-  box.dataset.dia=ultDia;box.insertAdjacentHTML("beforeend",h);if(!novas||embaixo)box.scrollTop=box.scrollHeight}
+function juntarMsgs(l){var ids={};CHT.msgs.forEach(function(m){ids[m.id]=1});l.forEach(function(m){if(!ids[m.id])CHT.msgs.push(m);CHT.ult=Math.max(CHT.ult,m.id)});CHT.msgs.sort(function(a,b){return a.id-b.id})}
+function podeApagar(m){return!m.apagada&&(m.minha||!!(me&&(me.gestor||me.admin)))}
+function desenhaMsgs(rolar){var box=$("cht-msgs"),l=CHT.msgs.slice(),h="",ultDia="";
+  if(!l.length){box.innerHTML="<div class=\"chat-vazio\">💬<br>Nenhuma mensagem ainda.<br>Comece a conversa"+(CHT.canal==="geral"?" com a equipe.":" sobre esta licitação.")+"</div>";contaSel();return}
+  if(CHT.recentes)l.reverse();
+  var topo=box.scrollTop,fundo=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  l.forEach(function(m){var d=diaChat(m.criada_em);if(d!==ultDia){h+="<div class=\"chat-dia\">"+d+"</div>";ultDia=d}
+    var pode=podeApagar(m),marc=!!CHT.sel[m.id];
+    h+="<div class=\"chat-m"+(m.minha?" minha":"")+(m.apagada?" apagada":"")+(marc?" marcada":"")+"\" data-mid=\""+m.id+"\">"+
+      "<small>"+(m.minha?"":(pode?"<input type=\"checkbox\" class=\"ck\" data-ck=\""+m.id+"\""+(marc?" checked":"")+" aria-label=\"Selecionar mensagem\">":""))+"<span class=\"autor\">"+(m.minha?esc(m.autor||"Você")+" <span style=\"font-weight:400\">(você)</span>":esc(m.autor||"Ex-integrante"))+"</span>"+(m.minha&&pode?"<input type=\"checkbox\" class=\"ck\" data-ck=\""+m.id+"\""+(marc?" checked":"")+" aria-label=\"Selecionar mensagem\">":"")+"</small>"+
+      "<span class=\"bolha\">"+(m.apagada?"mensagem apagada":esc(m.texto))+"</span><small>"+horaCurta(m.criada_em)+(pode?"<button type=\"button\" class=\"apg\" data-apg=\""+m.id+"\">apagar</button>":"")+"</small></div>"});
+  box.innerHTML=h;
+  if(rolar)box.scrollTop=CHT.recentes?0:box.scrollHeight;else if(!CHT.recentes&&fundo)box.scrollTop=box.scrollHeight;else if(CHT.recentes&&topo<80)box.scrollTop=0;else box.scrollTop=topo;
+  contaSel()}
 function novasMensagens(){if(!CHT.ult&&$("cht-msgs").querySelector(".carregando"))return;
-  api("GET","/chat/mensagens?canal="+encodeURIComponent(CHT.canal)+"&depois="+CHT.ult).then(function(r){if(r.mensagens.length)desenhaMsgs(r.mensagens,true)}).catch(function(){});
+  api("GET","/chat/mensagens?canal="+encodeURIComponent(CHT.canal)+"&depois="+CHT.ult).then(function(r){if(r.mensagens.length){juntarMsgs(r.mensagens);desenhaMsgs(false)}}).catch(function(){});
   carregarCanais()}
+function botaoOrdem(){$("cht-ord").textContent=CHT.recentes?"↑ Recentes primeiro":"↓ Antigas primeiro";$("cht-ord").setAttribute("aria-pressed",CHT.recentes)}
+$("cht-ord").onclick=function(){CHT.recentes=!CHT.recentes;try{localStorage.setItem("spy_chat_ordem",CHT.recentes?"recentes":"antigas")}catch(e){}botaoOrdem();desenhaMsgs(true)};
+/* seleção de várias mensagens para apagar */
+function apagaveis(){return CHT.msgs.filter(podeApagar)}
+function contaSel(){var n=Object.keys(CHT.sel).length,tot=apagaveis().length;
+  $("cht-nsel").textContent=n?n+(n>1?" selecionadas":" selecionada"):(tot?"Nenhuma selecionada":"Nenhuma mensagem que você possa apagar");
+  $("cht-apgsel").disabled=!n;$("cht-apgsel").textContent=n?"🗑 Apagar "+n:"🗑 Apagar";
+  $("cht-todas").checked=!!tot&&n===tot;$("cht-todas").indeterminate=n>0&&n<tot;$("cht-todas").disabled=!tot}
+function entrarSelecao(){CHT.selecionando=true;CHT.sel={};$("cht").classList.add("selecionando");$("cht-selbar").hidden=false;$("cht-sel").hidden=true;desenhaMsgs(false)}
+function sairSelecao(){if(!CHT.selecionando)return;CHT.selecionando=false;CHT.sel={};$("cht").classList.remove("selecionando");$("cht-selbar").hidden=true;$("cht-sel").hidden=false;
+  [].forEach.call(document.querySelectorAll("#cht-msgs .marcada"),function(e){e.classList.remove("marcada")});[].forEach.call(document.querySelectorAll("#cht-msgs .ck"),function(e){e.checked=false})}
+function marcar(id,v){if(v)CHT.sel[id]=1;else delete CHT.sel[id];var el=document.querySelector("#cht-msgs [data-mid=\""+id+"\"]");if(el){el.classList.toggle("marcada",!!v);var c=el.querySelector(".ck");if(c)c.checked=!!v}contaSel()}
+$("cht-sel").onclick=entrarSelecao;$("cht-cancel").onclick=sairSelecao;
+$("cht-todas").onchange=function(){var v=this.checked;apagaveis().forEach(function(m){marcar(m.id,v)})};
+$("cht-apgsel").onclick=function(){var ids=Object.keys(CHT.sel).map(Number),b=this;if(!ids.length)return;
+  if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: apagar "+ids.length+"?";setTimeout(function(){delete b.dataset.conf;contaSel()},4000);return}
+  delete b.dataset.conf;b.disabled=true;
+  api("POST","/chat/mensagens/apagar",{ids:ids}).then(function(r){var ok={};(r.apagadas||[]).forEach(function(i){ok[i]=1});
+    CHT.msgs.forEach(function(m){if(ok[m.id]){m.apagada=true;m.texto=null}});var n=(r.apagadas||[]).length;
+    sairSelecao();desenhaMsgs(false);carregarCanais();toast(n+(n===1?" mensagem apagada":" mensagens apagadas"),3000)})
+  .catch(function(x){toast(x.message,5000);contaSel()})};
+$("cht-msgs").addEventListener("click",function(e){if(!CHT.selecionando)return;var el=e.target.closest(".chat-m");if(!el)return;var id=+el.dataset.mid;
+  if(!apagaveis().some(function(m){return m.id===id}))return;if(e.target.classList.contains("ck")){marcar(id,e.target.checked);return}marcar(id,!CHT.sel[id])});
 function contaChat(){var t=$("cht-txt"),n=CHT.lim-t.value.length,c=$("cht-cont");c.textContent=n;c.classList.toggle("pouco",n<=20&&n>0);c.classList.toggle("zero",n<=0);
   $("cht-env").disabled=!t.value.trim();t.style.height="auto";t.style.height=Math.min(110,t.scrollHeight)+"px"}
 $("cht-txt").addEventListener("input",contaChat);
 $("cht-txt").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("cht-form").requestSubmit?$("cht-form").requestSubmit():$("cht-form").dispatchEvent(new Event("submit",{cancelable:true}))}});
 $("cht-form").addEventListener("submit",function(e){e.preventDefault();var t=$("cht-txt"),txt=t.value.trim();if(!txt)return;var b=$("cht-env");b.disabled=true;
-  api("POST","/chat/mensagens",{canal:CHT.canal,texto:txt}).then(function(m){t.value="";contaChat();desenhaMsgs([m],true);$("cht-msgs").scrollTop=$("cht-msgs").scrollHeight;carregarCanais();t.focus()})
+  api("POST","/chat/mensagens",{canal:CHT.canal,texto:txt}).then(function(m){t.value="";contaChat();juntarMsgs([m]);desenhaMsgs(true);carregarCanais();t.focus()})
   .catch(function(x){toast(x.message,5000);b.disabled=false})});
-$("cht-voltar").onclick=function(){$("cht").classList.remove("em-conv");carregarCanais()};
+$("cht-voltar").onclick=function(){sairSelecao();$("cht").classList.remove("em-conv");carregarCanais()};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&CHT.selecionando)sairSelecao()});
 document.addEventListener("click",function(e){var c=e.target.closest("[data-canal]");if(c){abrirCanal(c.dataset.canal);return}
   var a=e.target.closest("[data-apg]");if(a){if(!a.dataset.conf){a.dataset.conf="1";a.textContent="confirmar?";setTimeout(function(){if(a.isConnected){delete a.dataset.conf;a.textContent="apagar"}},3000);return}
-    api("DELETE","/chat/mensagens/"+a.dataset.apg).then(function(){var el=document.querySelector("[data-mid=\""+a.dataset.apg+"\"]");if(el){el.classList.add("apagada");el.querySelector(".bolha").textContent="mensagem apagada";a.remove()}}).catch(function(x){toast(x.message,4000)});return}
+    api("DELETE","/chat/mensagens/"+a.dataset.apg).then(function(){var id=+a.dataset.apg;CHT.msgs.forEach(function(m){if(m.id===id){m.apagada=true;m.texto=null}});desenhaMsgs(false);carregarCanais()}).catch(function(x){toast(x.message,4000)});return}
   var l=e.target.closest("[data-chatlic]");if(l){var card=l.closest("[data-id]");if(!card)return;var obj=card.querySelector(".c-tit");CHT.canal=card.dataset.id;CHT.titulo=obj?obj.textContent:"Licitação";show("cht")}});
 contaChat();
 /* ---------- licitações passadas ---------- */
