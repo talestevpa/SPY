@@ -1340,6 +1340,28 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   .cr-main{grid-area:m}.cr-val{grid-area:v}.cr-vig{grid-area:g;flex-direction:row;align-items:center;gap:8px}
   .kpis.fin-kpis{grid-template-columns:repeat(2,1fr)}
 }
+/* ---------- acertos de alinhamento e espaçamento ---------- */
+.aviso-topo a{white-space:nowrap}
+.ini-bh{gap:12px}.ini-bh .link{white-space:nowrap;flex-shrink:0}
+.ini-grade .ini-ass{grid-column:1/-1}
+.k-ini small{min-height:2.7em;line-height:1.35}
+.who .amb-nome{order:0;flex-basis:100%;max-width:100%;text-align:center}
+.c-act .send{align-items:center}
+.wa-dest>summary.ctl{height:36px;padding:0 12px;border-radius:999px;font-size:.85rem;font-weight:600}
+.c-act .btn.perigo{margin-left:auto}
+button.tag.cons{font-family:inherit;font-size:.74rem;font-weight:600;line-height:inherit;color:var(--muted)}
+.row-end .btn,.row-end .btn-primary,.ass-acts .btn,.ass-acts .btn-primary{white-space:nowrap}
+.panel>h3:first-child{margin-top:0}
+.pre-form{grid-template-columns:minmax(0,1fr) 150px 160px auto}
+.pre-form .ctl{min-width:0}
+@media (max-width:700px){
+  .seg3.doc-abas{flex-wrap:wrap;border-radius:18px;overflow:visible}
+  .pre-form{grid-template-columns:1fr 1fr}.pre-form #pq,.pre-form #fq{grid-column:1/-1}
+  .c-act .btn.perigo{margin-left:0}
+}
+@media (min-width:901px){.who .nm{flex-basis:calc(100% - 44px)}.who .sino-wrap{margin-left:auto}}
+.wa-dest>summary.ctl{background:rgba(0,0,0,.05);border:0}
+html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
 </style>
 </head>
 <body>
@@ -3464,23 +3486,23 @@ function renderAnalise(r,id){
   "<h4>Declarações exigidas</h4>"+li((a.declaracoes_exigidas||[]).map(function(k){return cat[k]||k}).concat(a.outras_declaracoes||[]))+
   "<div class=\"row-end\"><button type=\"button\" class=\"btn\" data-iare=\""+esc(id)+"\">Refazer análise</button><button type=\"button\" class=\"btn-primary\" data-dclic=\""+esc(id)+"\">Gerar declarações</button></div>"+
   "<p class=\"meta\" style=\"margin-top:10px\">Fonte: "+esc(r.fonte||"")+". A IA pode errar: confira sempre no edital antes de participar.</p></div>"}
-function selo(x){return x.conferido?"<span class=\"selo ok\" title=\"A frase foi encontrada no edital. Confira lendo o trecho.\">📄 encontrado no edital</span>":"<span class=\"selo conf\" title=\""+esc(x.motivo||"")+"\">🔎 consultar manualmente</span>"}
+function seloConf(x){return x.conferido?"<span class=\"selo ok\" title=\"A frase foi encontrada no edital. Confira lendo o trecho.\">📄 encontrado no edital</span>":"<span class=\"selo conf\" title=\""+esc(x.motivo||"")+"\">🔎 consultar manualmente</span>"}
 function citacao(x){return x.trecho_literal||x.trecho?"<details class=\"cit\"><summary>"+(x.item?"Item "+esc(x.item)+" · ":"")+"ver no edital</summary><q>"+esc(x.trecho_literal||x.trecho)+"</q></details>":""}
 function acervoIA(a){var v=a.verificacao;
   if(!v)return"<h4>🏗 Consórcio, atestados e acervo</h4><p class=\"meta\">Esta análise é de antes da conferência no edital. Toque em <b>Refazer análise</b> para ver consórcio, atestados e CATs conferidos trecho a trecho.</p>";
   var h="<h4>🏗 Consórcio, atestados e acervo</h4><p class=\"aviso-leitura\">ℹ️ "+AVISO_LEITURA+" Onde aparecer 🔎, o Spy não achou com segurança: consulte manualmente.</p>";
   if(v.escaneado||!v.leu_edital)return h+"<p class=\"aviso-conf\">⚠ "+(v.escaneado?"O edital é uma imagem escaneada e o Spy não consegue ler o texto com segurança. 🔎 Consulte manualmente no PDF a regra de consórcio e a qualificação técnica (atestados e CAT).":"O edital não estava disponível no PNCP. 🔎 Consulte manualmente consórcio e qualificação técnica quando for publicado.")+"</p>";
   var c=v.consorcio||{};
-  h+="<div class=\"conf-cons\"><b>Consórcio:</b> "+({permitido:"o edital indica que aceita empresas em consórcio",vedado:"o edital indica que não aceita consórcio",nao_informado:"regra não encontrada no edital: consulte manualmente ou peça esclarecimento ao órgão",conferir:"o Spy não achou uma regra clara: consulte manualmente"}[c.situacao]||"consulte manualmente")+" "+selo(c)+citacao(c)+
+  h+="<div class=\"conf-cons\"><b>Consórcio:</b> "+({permitido:"o edital indica que aceita empresas em consórcio",vedado:"o edital indica que não aceita consórcio",nao_informado:"regra não encontrada no edital: consulte manualmente ou peça esclarecimento ao órgão",conferir:"o Spy não achou uma regra clara: consulte manualmente"}[c.situacao]||"consulte manualmente")+" "+seloConf(c)+citacao(c)+
     (c.outro_trecho?"<details class=\"cit\"><summary>outro trecho que diz diferente (consulte manualmente)</summary><q>"+esc(c.outro_trecho)+"</q></details>":"")+"</div>";
   function tab(l,prof){return"<table class=\"ia-acervo\"><thead><tr><th>O que comprovar</th>"+(prof?"<th>Profissional</th>":"")+"<th>Mínimo</th><th></th></tr></thead><tbody>"+l.map(function(x){
-    return"<tr class=\""+(x.conferido?"":"nconf")+"\"><td>"+esc(x.servico||"")+(x.parcela_relevante?"<span class=\"rel\">PARCELA RELEVANTE</span>":"")+citacao(x)+"</td>"+(prof?"<td>"+esc(x.profissional||"—")+"</td>":"")+"<td class=\"q\">"+esc(x.quantidade_minima||"—")+"</td><td>"+selo(x)+"</td></tr>"}).join("")+"</tbody></table>"}
+    return"<tr class=\""+(x.conferido?"":"nconf")+"\"><td>"+esc(x.servico||"")+(x.parcela_relevante?"<span class=\"rel\">PARCELA RELEVANTE</span>":"")+citacao(x)+"</td>"+(prof?"<td>"+esc(x.profissional||"—")+"</td>":"")+"<td class=\"q\">"+esc(x.quantidade_minima||"—")+"</td><td>"+seloConf(x)+"</td></tr>"}).join("")+"</tbody></table>"}
   var emp=v.atestados_empresa||[],pro=v.acervo_profissional||[];
   if(v.falhou)h+="<p class=\"aviso-conf\">🔎 A leitura do acervo não terminou ("+esc(v.falhou)+"). Consulte manualmente ou toque em Refazer análise.</p>";
   else if(!emp.length&&!pro.length)h+=v.menciona_acervo?"<p class=\"aviso-conf\">🔎 O edital fala de qualificação técnica, mas o Spy não conseguiu separar as exigências com segurança. Consulte manualmente.</p>":"<p class=\"aviso-conf\">🔎 O Spy não encontrou exigência de atestado, acervo ou CAT nos arquivos lidos. Consulte manualmente a seção de qualificação técnica antes de concluir que não é exigido.</p>";
   else{h+="<div class=\"ia-sub\">Atestados da empresa (capacidade técnico-operacional)</div>"+(emp.length?tab(emp,false):"<p class=\"meta\">Não encontrado. 🔎 Consulte manualmente.</p>")+
     "<div class=\"ia-sub\">Acervo do profissional – CAT (capacidade técnico-profissional)</div>"+(pro.length?tab(pro,true):"<p class=\"meta\">Não encontrado. 🔎 Consulte manualmente.</p>")}
-  ["registro_conselho","vinculo_profissional"].forEach(function(k){var x=v[k];if(x)h+="<div class=\"conf-cons\"><b>"+(k==="registro_conselho"?"Registro no conselho":"Vínculo do responsável técnico")+":</b> "+esc(x.texto)+" "+selo(x)+citacao(x)+"</div>"});
+  ["registro_conselho","vinculo_profissional"].forEach(function(k){var x=v[k];if(x)h+="<div class=\"conf-cons\"><b>"+(k==="registro_conselho"?"Registro no conselho":"Vínculo do responsável técnico")+":</b> "+esc(x.texto)+" "+seloConf(x)+citacao(x)+"</div>"});
   if((v.contradicoes||[]).length)h+="<p class=\"aviso-conf\">🔎 <b>O edital parece se contradizer, consulte manualmente:</b></p>"+li(v.contradicoes);
   if(v.cortou)h+="<p class=\"aviso-conf\">🔎 O edital é muito longo e parte dele ficou fora da leitura. Consulte manualmente a seção de qualificação técnica.</p>";
   return h}
@@ -3665,7 +3687,7 @@ function htmlAssinatura(r){
     var muda=(ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa);
     var troca=r.tem_assinatura&&muda;
     esc_pl=htmlPlanos(r);
-    var nomePl=(fsel.nome?"plano "+fsel.nome:"plano")+" "+(c==="anual"?"anual":"mensal");
+    var nomePl=(fsel.nome?(/^plano\b/i.test(fsel.nome)?fsel.nome:"plano "+fsel.nome):"plano")+" "+(c==="anual"?"anual":"mensal");
     if(troca)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Trocar para o "+esc(nomePl)+"</button>");
     else if(r.pendente&&r.pendente.link){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · Pix, boleto ou cartão</a>");
       acts.push("<button type=\"button\" class=\"btn\" data-ass=\"conferir\">Já paguei, conferir</button>")}
@@ -3675,7 +3697,7 @@ function htmlAssinatura(r){
   if(r.gestor&&!r.cobranca_ligada&&!s.libera)info="<p class=\"meta\">O pagamento online está sendo ligado. Fale com o Spy para liberar o seu acesso.</p>";
   var anual=(r.ciclo||"mensal")==="anual";
   var h="<div class=\"panel ass-card\"><div class=\"ass-top\"><div><small>"+esc(r.faixa_nome||"Plano Spy")+" · "+(anual?"anual":"mensal")+"</small><b>"+(r.valor?brl(r.valor)+"<span class=\"muted\" style=\"font-size:.95rem;font-weight:500\">"+(anual?"/ano":"/mês")+"</span>":"—")+"</b></div>"+tagSit(s)+"</div>"+
-    "<p class=\"ass-msg\">"+esc(s.mensagem||"")+"</p>"+(e.razao_social||e.cnpj?"<p class=\"meta\">"+esc(e.razao_social||"")+(e.cnpj?" · CNPJ "+cnpjFmt(e.cnpj):"")+(r.max_usuarios?" · "+r.usuarios+" de "+r.max_usuarios+" usuários":"")+"</p>":"")+
+    "<p class=\"ass-msg\">"+esc(s.mensagem||"")+"</p>"+(e.razao_social||e.cnpj?"<p class=\"meta\">"+[esc(e.razao_social||""),e.cnpj?"CNPJ "+cnpjFmt(e.cnpj):"",r.max_usuarios?r.usuarios+" de "+r.max_usuarios+" usuários":""].filter(Boolean).join(" · ")+"</p>":"")+
     info+esc_pl+(acts.length?"<div class=\"ass-acts\">"+acts.join("")+"</div>":"")+"<p class=\"err\" id=\"ass-err\" role=\"alert\"></p></div>";
   var pags=(r.pagamentos||[]);
   if(pags.length)h+="<div class=\"panel pag-l\"><h3>Pagamentos e notas fiscais</h3>"+pags.map(function(p){return linhaPag(p,false)}).join("")+"</div>";
