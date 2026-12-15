@@ -722,6 +722,17 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 .chat-cont{font-size:.78rem;font-weight:700;color:var(--muted);min-width:28px;text-align:right;padding-bottom:12px}
 .chat-cont.pouco{color:var(--amber)}.chat-cont.zero{color:var(--red)}
 @media (max-width:900px){#v-cht .section-p{display:none}.chat{grid-template-columns:1fr;height:calc(100dvh - 330px);min-height:360px}.chat .chat-conv{display:none}.chat.em-conv .chat-conv{display:flex}.chat.em-conv .chat-canais{display:none}.chat-voltar{display:inline}}
+.ini-ass{border-left:4px solid var(--primary)}.ini-ass .ini-ass-t{margin:0;padding:0 18px}.ini-ass .ass-acts{padding:0 18px 18px}
+.e-ciclo{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.07);margin:0 0 10px}
+.e-ciclo button{border:0;background:none;color:#b4c5d6;font:inherit;font-size:.84rem;font-weight:700;padding:6px 14px;border-radius:999px;cursor:pointer}
+.e-ciclo button[aria-pressed="true"]{background:#fff;color:#0b1d30}
+.e-ciclo em{font-style:normal;color:#5fd4bd;font-size:.74rem;margin-left:4px}
+.e-ciclo button[aria-pressed="true"] em{color:#0f8a72}
+.e-plano .e-assinar{display:block;width:100%;margin-top:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-weight:700;font-size:.88rem;padding:8px 10px;border-radius:999px;cursor:pointer}
+.e-plano.destaque .e-assinar{background:#5fd4bd;border-color:#5fd4bd;color:#06211c}
+.e-plano .e-assinar:disabled{opacity:.4;cursor:not-allowed}
+.cad-plano{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--primary-soft);color:var(--ink);font-size:.88rem}
+.cad-plano b{color:var(--primary)}.cad-plano .link{white-space:nowrap}
 .amb-nome{font-size:.76rem;font-weight:700;padding:5px 11px;border-radius:999px;background:var(--primary-soft);color:var(--primary);max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:760px){.amb-nome{display:none}}
 .ini-amb{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font-size:.86rem;font-weight:600;color:var(--muted)}
@@ -1325,7 +1336,8 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
     </form>
       <form id="cadform" novalidate hidden>
         <div class="cad-passos" aria-hidden="true"><span class="on" id="cad-p1">1 · Empresa</span><span id="cad-p2">2 · Responsável</span></div>
-        <h1>Teste o Spy de graça</h1>
+        <div class="cad-plano" id="cad-plano" hidden></div>
+        <h1 id="cad-h1">Teste o Spy de graça</h1>
         <p class="s" id="cad-c-sub">Sem cartão. Depois do teste, assine com Pix, boleto ou cartão.</p>
         <div id="cad-e1">
           <label for="cad-c-cnpj">CNPJ da empresa</label><input id="cad-c-cnpj" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" maxlength="18" required>
@@ -1342,7 +1354,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
           <label for="cad-c-senha">Crie uma senha (mínimo 8 caracteres)</label><input id="cad-c-senha" type="password" autocomplete="new-password" minlength="8" required>
           <label class="lembrar c-aceite"><input type="checkbox" id="cad-c-aceite"> <span>Li e aceito os <a href="/termos" target="_blank" rel="noopener">termos de uso</a> e a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</span></label>
           <p class="err" id="cad-cerr" role="alert"></p>
-          <button class="btn-primary" type="submit">Começar meu teste grátis</button>
+          <button class="btn-primary" type="submit" id="cad-enviar">Começar meu teste grátis</button>
           <p class="l-troca"><button type="button" class="link" id="cad-voltar">← Trocar o CNPJ</button></p>
         </div>
         <p class="l-troca">Já tem conta? <button type="button" class="link" id="cad-c-entrar">Entrar</button></p>
@@ -1942,15 +1954,28 @@ function carregarPlano(){api("GET","/publico/plano").then(function(p){PLANO=p;va
   $("l-criar").textContent=d?"Testar grátis por "+d+" dias":"Criar conta";
   var menor=(pl.faixas||[]).filter(function(f){return f.mensal>0})[0];
   $("cad-c-sub").textContent=(d?d+" dias grátis, sem cartão. ":"")+(menor?"Depois, planos a partir de "+brl(menor.mensal)+" por mês, no Pix, boleto ou cartão. ":"")+"Cancele quando quiser.";
-  var fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),box=$("e-preco");
-  if(fs.length){box.hidden=false;box.className="e-planos n"+Math.min(fs.length,3);var mid=fs.length>2?1:fs.length-1;
-    box.innerHTML=fs.map(function(f,i){return"<div class=\"e-plano"+(i===mid&&fs.length>1?" destaque":"")+"\"><small>"+esc(f.nome)+(f.desconto_anual?" <em>anual -"+f.desconto_anual+"%</em>":"")+"</small><b>"+brl(f.mensal)+"<span style=\"font-size:.8rem;font-weight:500\">/mês</span></b>"+
-      "<span class=\"u\">"+(f.usuarios===1?"1 usuário":"até "+f.usuarios+" usuários")+"</span>"+(f.anual?"<span class=\"an\">ou "+brl(f.anual)+"/ano ("+brl(f.anual_por_mes)+"/mês)</span>":"")+"</div>"}).join("")+
-      "<div class=\"e-plano-cta\"><span>"+(d?d+" dias grátis com todos os recursos · ":"")+"sem cartão · cancele quando quiser</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Testar grátis</button></div>"}}).catch(function(){})}
+  desenhaVitrine()}).catch(function(){})}
+var ECICLO="mensal",CADPLANO=null;
+function desenhaVitrine(){var p=PLANO;if(!p)return;var pl=p.planos||{},d=p.dias_teste||0,fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),box=$("e-preco"),an=ECICLO==="anual";
+  if(!fs.length){box.hidden=true;return}
+  box.hidden=false;box.className="e-planos n"+Math.min(fs.length,3);var mid=fs.length>2?1:fs.length-1,maxd=Math.max.apply(null,fs.map(function(f){return f.desconto_anual||0}));
+  box.innerHTML=(pl.tem_anual?"<div style=\"grid-column:1/-1\"><div class=\"e-ciclo\" role=\"group\" aria-label=\"Cobrança\"><button type=\"button\" data-eciclo=\"mensal\" aria-pressed=\""+!an+"\">Mensal</button><button type=\"button\" data-eciclo=\"anual\" aria-pressed=\""+an+"\">Anual"+(maxd?"<em>até -"+maxd+"%</em>":"")+"</button></div></div>":"")+
+    fs.map(function(f,i){var ok=!an||f.anual>0,v=an?f.anual:f.mensal;
+      return"<div class=\"e-plano"+(i===mid&&fs.length>1?" destaque":"")+"\"><small>"+esc(f.nome)+(an&&f.desconto_anual?" <em>-"+f.desconto_anual+"%</em>":"")+"</small><b>"+(ok?brl(v):"—")+"<span style=\"font-size:.8rem;font-weight:500\">"+(ok?(an?"/ano":"/mês"):"")+"</span></b>"+
+        "<span class=\"u\">"+(f.usuarios===1?"1 usuário":"até "+f.usuarios+" usuários")+"</span><span class=\"an\">"+(an?(ok?brl(f.anual_por_mes)+"/mês no anual":"Sem plano anual"):(f.anual?"ou "+brl(f.anual)+"/ano":"&nbsp;"))+"</span>"+
+        "<button type=\"button\" class=\"e-assinar\" data-eplano=\""+esc(f.id)+"\""+(ok?"":" disabled")+">Assinar "+esc(f.nome)+"</button></div>"}).join("")+
+    "<div class=\"e-plano-cta\"><span>"+(d?"Assinando, a 1ª cobrança vem só depois dos "+d+" dias grátis · ":"")+"Pix, boleto ou cartão · cancele quando quiser</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Só testar grátis</button></div>"}
+function mostraPlanoEscolhido(){var c=$("cad-plano"),f=CADPLANO&&((PLANO.planos.faixas||[]).filter(function(x){return x.id===CADPLANO.faixa})[0]);
+  if(!f){c.hidden=true;$("cad-enviar").textContent="Começar meu teste grátis";$("cad-h1").textContent="Teste o Spy de graça";return}
+  $("cad-h1").textContent="Assine o Spy";
+  var an=CADPLANO.ciclo==="anual";c.hidden=false;c.innerHTML="<span>Plano escolhido: <b>"+esc(f.nome)+" · "+(an?brl(f.anual)+"/ano":brl(f.mensal)+"/mês")+"</b></span><button type=\"button\" class=\"link\" id=\"cad-sem-plano\">só testar</button>";
+  $("cad-enviar").textContent="Criar conta e assinar";$("cad-sem-plano").onclick=function(){CADPLANO=null;mostraPlanoEscolhido()}}
+document.addEventListener("click",function(e){var c=e.target.closest("[data-eciclo]");if(c){ECICLO=c.dataset.eciclo;desenhaVitrine();return}
+  var b=e.target.closest("[data-eplano]");if(b&&!b.disabled){CADPLANO={faixa:b.dataset.eplano,ciclo:ECICLO};mostraPlanoEscolhido();telaCadastro(true)}});
 function cadEtapa(n){$("cad-e1").hidden=n!==1;$("cad-e2").hidden=n!==2;$("cad-p1").classList.toggle("on",n===1);$("cad-p2").classList.toggle("on",n===2);
   (n===1?$("cad-c-cnpj"):$("cad-c-nome")).focus()}
 function telaCadastro(on){$("lform").hidden=on;$("cadform").hidden=!on;if(on){cadEtapa(CADEMP?2:1);var c=document.querySelector(".e-cartao");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"})}else $("lu").focus()}
-document.addEventListener("click",function(e){if(e.target.closest("[data-cadastro]")){e.preventDefault();telaCadastro(true)}});
+document.addEventListener("click",function(e){if(e.target.closest("[data-cadastro]")){e.preventDefault();CADPLANO=null;if(PLANO)mostraPlanoEscolhido();telaCadastro(true)}});
 $("cad-c-entrar").onclick=function(){telaCadastro(false)};
 $("cad-voltar").onclick=function(){CADEMP=null;$("cad-emp").hidden=true;cadEtapa(1)};
 $("cad-c-cnpj").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();$("cad-continuar").click()}});
@@ -1974,9 +1999,13 @@ $("cadform").addEventListener("submit",function(e){e.preventDefault();$("cad-cer
   api("POST","/cadastro/empresa",{nome:$("cad-c-nome").value.trim(),email:$("cad-c-email").value.trim(),telefone:$("cad-c-tel").value.trim(),cpf:$("cad-c-cpf").value.trim(),
     cnpj:$("cad-c-cnpj").value.trim(),senha:$("cad-c-senha").value,aceite:true})
   .then(function(r){token=r.token;try{localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("cad-c-email").value.trim())}catch(x){}
-    try{sessionStorage.removeItem("spy_saiu")}catch(x){}$("cad-c-senha").value="";CADEMP=null;telaCadastro(false);iniciar();
-    setTimeout(function(){toast("Pronto! O ambiente da sua empresa está criado e o teste grátis começou.",6000)},800)})
-  .catch(function(x){$("cad-cerr").textContent=x.message}).then(function(){b.disabled=false;b.textContent="Começar meu teste grátis"})});
+    try{sessionStorage.removeItem("spy_saiu")}catch(x){}$("cad-c-senha").value="";CADEMP=null;telaCadastro(false);var plano=CADPLANO;CADPLANO=null;
+    if(!plano){iniciar();setTimeout(function(){toast("Pronto! O ambiente da sua empresa está criado e o teste grátis começou.",6000)},800);return}
+    return api("POST","/assinatura/assinar",plano).then(function(a){iniciar();setTimeout(function(){show("ass")},700);
+        if(a.link){toast("Conta criada! Abrindo o pagamento. Você pode pagar agora ou até o fim do teste grátis.",8000);abrirPagamento(a.link)}
+        else toast("Conta criada e assinatura feita. A cobrança aparece em Assinatura.",7000)})
+      .catch(function(er){iniciar();setTimeout(function(){show("ass")},700);toast("Conta criada e teste grátis liberado. A assinatura não foi concluída agora ("+er.message+"). Termine em Assinatura.",9000)})})
+  .catch(function(x){$("cad-cerr").textContent=x.message}).then(function(){b.disabled=false;mostraPlanoEscolhido()})});
 if(/(^|[#&])(cadastro|teste)/.test(location.hash||""))setTimeout(function(){if(!token)telaCadastro(true)},300);
 carregarPlano();
 
@@ -2930,6 +2959,10 @@ function carregarPainel(){
       return linhaIni(mot,(x.numero?"Contrato "+x.numero+" · ":"")+x.objeto,x.orgao||"","data-ctr=\""+x.id+"\"",x.situacao==="vencido"||x.nfs_vencidas?"urg":"breve")}).join(""):vazioIni("Tudo em dia com os contratos.","Novo contrato","ctr")))}
     if(p.certidoes){cards.push(bloco("Documentação da empresa","doc","Ver documentação",p.certidoes.atencao.length?p.certidoes.atencao.map(function(x){return linhaIni(x.dias<0?"Vencida":x.dias===0?"Vence hoje":"Vence em "+x.dias+" dia"+(x.dias>1?"s":""),x.nome,"Validade "+dBr(x.validade),"data-v=\"doc\"",x.dias<=1?"urg":"breve")}).join(""):vazioIni("Nenhuma certidão vencendo.","Ver documentação","doc")))}
     if(p.agenda){cards.push(bloco("Agenda dos próximos dias","age","Ver agenda",p.agenda.length?p.agenda.map(function(x){return linhaIni(dtBr(x.inicio),x.titulo,"","data-v=\"age\"","")}).join(""):vazioIni("Nada marcado para os próximos 7 dias.","Abrir agenda","age")))}
+    var A=me&&me.assinatura;
+    if(A&&me.gestor&&["teste","atrasada","cancelada"].indexOf(A.status)>-1)cards.unshift("<section class=\"panel ini-bloco ini-ass\"><div class=\"ini-bh\"><h3>💳 Assinatura do Spy</h3>"+tagSit(A)+"</div>"+
+      "<p class=\"ini-ass-t\">"+esc(A.mensagem||"")+(A.status==="teste"?" Assine agora e só pague no fim do teste.":"")+"</p><div class=\"ass-acts\"><button type=\"button\" class=\"btn-primary\" data-v=\"ass\">"+
+      (A.status==="atrasada"?"Pagar agora":A.status==="cancelada"?"Assinar de novo":"Escolher plano e assinar")+"</button></div></section>");
     $("ini-grade").innerHTML=cards.join("")||"<div class=\"panel empty\"><b>Bem-vindo ao Spy</b>Peça ao administrador para liberar os módulos que você vai usar.</div>";
   }).catch(function(x){toast(x.message,5000)})}
 function prazoCls(d){if(!d)return"";var h=(new Date(d.replace(" ","T"))-new Date())/864e5;return h<2?"urg":h<7?"breve":""}
