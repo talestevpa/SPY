@@ -180,8 +180,10 @@ def formatar(r: dict) -> dict:
     r.pop("origem_verificada", None)
     r["segmentos"] = [x for x in (r.pop("segmento", None) or "").split(",") if x]
     r["financiamento"] = r["financiamento"].split(",") if r.get("financiamento") else []
-    if not r.get("consorcio") and (sit := consorcio.do_aviso(r)):   # o próprio aviso já diz se aceita consórcio
-        r["consorcio"], r["consorcio_fonte"] = sit, "aviso"
+    if not r.get("consorcio"):   # o próprio aviso já diz se aceita consórcio (só quando é claro)
+        a = consorcio.analisar_texto(f"{r.get('objeto') or ''}\n{r.get('informacao') or ''}")
+        if a["situacao"] in (consorcio.PERMITIDO, consorcio.VEDADO):
+            r["consorcio"], r["consorcio_trecho"], r["consorcio_fonte"] = a["situacao"], a["trecho"], "aviso"
     return r
 
 
