@@ -14,6 +14,9 @@ echo "$(date '+%d/%m/%Y %H:%M') nova versão $NOVA (antes $ANTES)" >> "$LOG"
 $GIT checkout -q -f -B main origin/main
 cd "$PASTA"
 if docker compose up -d --build >> "$LOG" 2>&1; then
+  # aplica mudanças do Caddyfile sem derrubar o site (se houver erro no arquivo, o Caddy mantém o anterior)
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >> "$LOG" 2>&1 || \
+    echo "$(date '+%d/%m/%Y %H:%M') aviso: Caddyfile não recarregado (o anterior continua valendo)" >> "$LOG"
   echo "$(date '+%d/%m/%Y %H:%M') atualizado com sucesso" >> "$LOG"
 else
   echo "$(date '+%d/%m/%Y %H:%M') ERRO ao reconstruir; o Spy anterior continua no ar se possível" >> "$LOG"
