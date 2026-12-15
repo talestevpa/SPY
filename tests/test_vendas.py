@@ -69,6 +69,12 @@ class TesteSituacao(unittest.TestCase):
         self.assertTrue(s({"status": "cancelada", "pago_ate": "2026-12-31"}, HOJE)["libera"])
         self.assertFalse(s({"status": "cancelada", "pago_ate": "2026-12-14"}, HOJE)["libera"])
         self.assertEqual(assinaturas.mais_um_mes(date(2027, 1, 31)), date(2027, 2, 28))
+        # cancelou durante o teste: o teste vai até o fim
+        c = s({"status": "cancelada", "teste_ate": "2026-12-20"}, HOJE)
+        self.assertEqual((c["status"], c["libera"]), ("cancelada", True))
+        self.assertFalse(s({"status": "cancelada", "teste_ate": "2026-12-14"}, HOJE)["libera"])
+        # cancelou com o ano pago: vale até o fim do ano
+        self.assertTrue(s({"status": "cancelada", "ciclo": "anual", "pago_ate": "2027-11-30"}, HOJE)["libera"])
 
 
 @unittest.skipIf(REAL, "rodando com FastAPI de verdade")
@@ -132,7 +138,13 @@ class TesteVenda(unittest.TestCase):
             r = m.assinar(u)
         self.assertEqual((r["assinatura"], r["link"]), ("sub_1", "https://asaas.com/i/pay_1"))
         sub = [c for c in self.asaas.chamadas if c[1] == "/subscriptions"][0][2]
-        self.assertEqual((sub["value"], sub["cycle"], sub["billingType"], sub["nextDueDate"]), (149.9, "MONTHLY", "UNDEFINED", "2026-12-23"))
+        self.assertEqual((sub["value"], sub["cycle"], sub["billingType"], sub["nextDueDate"]), (149.9, "MONTHLY", "PIX", "2026-12-23"))
+        # sem boleto: só Pix ou cartão; trocar para cartão atualiza a assinatura e as cobranças em aberto
+        with self.assertRaises(m.HTTPException):
+            m.assinar(u, m.EscolhaPlano(ciclo="mensal", forma="BOLETO"))
+        m.assinar(u, m.EscolhaPlano(ciclo="mensal", forma="CREDIT_CARD"))
+        self.assertIn(("PUT", "/subscriptions/sub_1", {"billingType": "CREDIT_CARD", "updatePendingPayments": True}), self.asaas.chamadas)
+        self.assertEqual(assinaturas.resumo(self.b, CNPJ, HOJE)["forma"], "CREDIT_CARD")
 
         # aviso do Asaas: pagamento recebido libera um mês
         with self.assertRaises(m.HTTPException):

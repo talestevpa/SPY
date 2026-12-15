@@ -1459,14 +1459,16 @@ def minha_assinatura(u: Usuario):
 class EscolhaPlano(BaseModel):
     ciclo: str = "mensal"   # mensal ou anual
     faixa: str | None = None   # plano por quantidade de usuários
+    forma: str | None = None   # PIX ou CREDIT_CARD (sem boleto)
 
 
 @app.post("/assinatura/assinar", tags=["venda"])
 def assinar(u: Usuario, dados: EscolhaPlano | None = None):
-    """Liga a cobrança (mensal ou anual; Pix, boleto ou cartão) e devolve o link para pagar."""
+    """Liga a cobrança (mensal ou anual; Pix ou cartão de crédito) e devolve o link para pagar."""
     cnpj = _gestor(u)
     try:
-        return assinaturas.assinar(banco(), cnpj, _hoje(), ciclo=(dados.ciclo if dados else None), faixa=(dados.faixa if dados else None))
+        return assinaturas.assinar(banco(), cnpj, _hoje(), ciclo=(dados.ciclo if dados else None), faixa=(dados.faixa if dados else None),
+                                   forma=(getattr(dados, "forma", None) if dados else None))
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
 
@@ -1864,7 +1866,7 @@ def assinar_pelo_admin(cnpj: str, adm: Admin, dados: EscolhaPlano | None = None)
     """Liga a cobrança da empresa (mensal ou anual) e devolve o link para mandar ao cliente."""
     try:
         return assinaturas.assinar(banco(), _cnpj_cliente(cnpj), _hoje(), ciclo=(dados.ciclo if dados else None),
-                                   faixa=(dados.faixa if dados else None))
+                                   faixa=(dados.faixa if dados else None), forma=(getattr(dados, "forma", None) if dados else None))
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
 

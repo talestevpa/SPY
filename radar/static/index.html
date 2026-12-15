@@ -1362,6 +1362,9 @@ button.tag.cons{font-family:inherit;font-size:.74rem;font-weight:600;line-height
 @media (min-width:901px){.who .nm{flex-basis:calc(100% - 44px)}.who .sino-wrap{margin-left:auto}}
 .wa-dest>summary.ctl{background:rgba(0,0,0,.05);border:0}
 html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
+.ass-formas{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0 4px}
+.forma-esc{grid-template-columns:repeat(2,auto)}
+.ass-ciclo{font-size:.82rem;margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -1413,7 +1416,7 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
         <div class="cad-passos" aria-hidden="true"><span class="on" id="cad-p1">1 · Empresa</span><span id="cad-p2">2 · Responsável</span></div>
         <div class="cad-plano" id="cad-plano" hidden></div>
         <h1 id="cad-h1">Teste o Spy de graça</h1>
-        <p class="s" id="cad-c-sub">Sem cartão. Depois do teste, assine com Pix, boleto ou cartão.</p>
+        <p class="s" id="cad-c-sub">Sem cartão. Depois do teste, assine com Pix ou cartão de crédito.</p>
         <div id="cad-e1">
           <label for="cad-c-cnpj">CNPJ da empresa</label><input id="cad-c-cnpj" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" maxlength="18" required>
           <small class="cad-dica">Cada CNPJ tem o seu próprio ambiente no Spy, com carteira, contratos e documentos da empresa.</small>
@@ -2033,7 +2036,7 @@ mascara($("cad-c-cnpj"),"cnpj");mascara($("cad-c-cpf"),"cpf");mascara($("cad-c-t
 function carregarPlano(){api("GET","/publico/plano").then(function(p){PLANO=p;var d=p.dias_teste||0,pl=p.planos||{};
   $("l-criar").textContent=d?"Testar grátis por "+d+" dias":"Criar conta";
   var menor=(pl.faixas||[]).filter(function(f){return f.mensal>0})[0];
-  $("cad-c-sub").textContent=(d?d+" dias grátis, sem cartão. ":"")+(menor?"Depois, planos a partir de "+brl(menor.mensal)+" por mês, no Pix, boleto ou cartão. ":"")+"Cancele quando quiser.";
+  $("cad-c-sub").textContent=(d?d+" dias grátis, sem cartão. ":"")+(menor?"Depois, planos a partir de "+brl(menor.mensal)+" por mês, no Pix ou cartão de crédito. ":"")+"Sem fidelidade além do ciclo: o mês ou o ano pago vale até o fim.";
   desenhaVitrine()}).catch(function(){})}
 var ECICLO="mensal",CADPLANO=null;
 function desenhaVitrine(){var p=PLANO;if(!p)return;var pl=p.planos||{},d=p.dias_teste||0,fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),box=$("e-preco"),an=ECICLO==="anual";
@@ -2044,7 +2047,7 @@ function desenhaVitrine(){var p=PLANO;if(!p)return;var pl=p.planos||{},d=p.dias_
       return"<div class=\"e-plano"+(i===mid&&fs.length>1?" destaque":"")+"\"><small>"+esc(f.nome)+(an&&f.desconto_anual?" <em>-"+f.desconto_anual+"%</em>":"")+"</small><b>"+(ok?brl(v):"—")+"<span style=\"font-size:.8rem;font-weight:500\">"+(ok?(an?"/ano":"/mês"):"")+"</span></b>"+
         "<span class=\"u\">"+(f.usuarios===1?"1 usuário":"até "+f.usuarios+" usuários")+"</span><span class=\"an\">"+(an?(ok?brl(f.anual_por_mes)+"/mês no anual":"Sem plano anual"):(f.anual?"ou "+brl(f.anual)+"/ano":"&nbsp;"))+"</span>"+
         "<button type=\"button\" class=\"e-assinar\" data-eplano=\""+esc(f.id)+"\""+(ok?"":" disabled")+">Assinar "+esc(f.nome)+"</button></div>"}).join("")+
-    "<div class=\"e-plano-cta\"><span>"+(d?"Assinando, a 1ª cobrança vem só depois dos "+d+" dias grátis · ":"")+"Pix, boleto ou cartão · cancele quando quiser</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Só testar grátis</button></div>"}
+    "<div class=\"e-plano-cta\"><span>"+(d?"Assinando, a 1ª cobrança vem só depois dos "+d+" dias grátis · ":"")+"Pix ou cartão · o plano vale até o fim do ciclo</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Só testar grátis</button></div>"}
 function mostraPlanoEscolhido(){var c=$("cad-plano"),f=CADPLANO&&((PLANO.planos.faixas||[]).filter(function(x){return x.id===CADPLANO.faixa})[0]);
   if(!f){c.hidden=true;$("cad-enviar").textContent="Começar meu teste grátis";$("cad-h1").textContent="Teste o Spy de graça";return}
   $("cad-h1").textContent="Assine o Spy";
@@ -3673,7 +3676,11 @@ function linhaPag(p,admin){
   return"<div class=\"pag-r\"><div><b>"+brl(p.valor)+" <span class=\"tag "+(p.pago?"fin":p.status==="OVERDUE"?"alerta":"")+"\">"+esc(p.status_nome)+"</span></b><small>"+
     (p.vencimento?"Vence "+dBr(p.vencimento):"")+(p.pago_em?" · pago em "+dBr(p.pago_em):"")+(p.forma_nome?" · "+esc(p.forma_nome):"")+(p.descricao&&admin?" · "+esc(p.descricao):"")+
     (p.nota_erro?" · <span style=\"color:var(--red)\">Nota: "+esc(p.nota_erro)+"</span>":p.nota_numero?" · NFS-e nº "+esc(p.nota_numero):"")+"</small></div><div class=\"acts\">"+acts.join("")+"</div></div>"}
-var ASSCICLO=null,ASSFAIXA=null;
+var ASSCICLO=null,ASSFAIXA=null,ASSFORMA=null;
+var FORMAS={PIX:"Pix",CREDIT_CARD:"Cartão de crédito"};
+function htmlFormas(r){var f=ASSFORMA||r.forma||"PIX";return"<div class=\"ass-formas\"><span class=\"meta\">Forma de pagamento</span><div class=\"seg3 forma-esc\" role=\"group\" aria-label=\"Forma de pagamento\">"+
+  Object.keys(FORMAS).map(function(k){return"<button type=\"button\" data-forma=\""+k+"\" aria-pressed=\""+(f===k)+"\">"+(k==="PIX"?"◈ ":"💳 ")+FORMAS[k]+"</button>"}).join("")+"</div>"+
+  "<span class=\"meta\" style=\"font-size:.78rem\">"+(f==="PIX"?"A cada vencimento chega o Pix para pagar.":"Você informa o cartão na 1ª cobrança e as próximas são debitadas sozinhas.")+"</span></div>"}
 function htmlPlanos(r){var pl=r.planos||{},fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),c=ASSCICLO||r.ciclo||"mensal",fx=ASSFAIXA||pl.faixa;
   if(fs.length<2&&!pl.tem_anual)return"";
   var h=pl.tem_anual?"<div class=\"seg3 ciclo-esc\" role=\"group\" aria-label=\"Cobrança\"><button type=\"button\" data-ciclo=\"mensal\" aria-pressed=\""+(c==="mensal")+"\">Mensal</button><button type=\"button\" data-ciclo=\"anual\" aria-pressed=\""+(c==="anual")+"\">Anual"+(fs.some(function(f){return f.desconto_anual})?" <em>economize</em>":"")+"</button></div>":"";
@@ -3684,15 +3691,17 @@ function htmlAssinatura(r){
   var s=r.situacao,e=r.empresa||{},acts=[],esc_pl="",pl=r.planos||{},c=ASSCICLO||r.ciclo||"mensal",fx=ASSFAIXA||pl.faixa;
   var fsel=(pl.faixas||[]).filter(function(f){return f.id===fx})[0]||{};
   if(r.gestor&&s.status!=="cortesia"&&s.status!=="bloqueada"){
-    var muda=(ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa);
+    var mudaForma=!!(ASSFORMA&&ASSFORMA!==(r.forma||"PIX"));
+    var muda=(ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa)||mudaForma;
     var troca=r.tem_assinatura&&muda;
-    esc_pl=htmlPlanos(r);
+    esc_pl=htmlPlanos(r)+htmlFormas(r)+"<p class=\"meta ass-ciclo\">📅 O plano vale pelo ciclo inteiro: o mês ou o ano pago vai até o fim. Trocar de plano ou cancelar passa a valer no próximo ciclo, sem reembolso proporcional.</p>";
     var nomePl=(fsel.nome?(/^plano\b/i.test(fsel.nome)?fsel.nome:"plano "+fsel.nome):"plano")+" "+(c==="anual"?"anual":"mensal");
-    if(troca)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Trocar para o "+esc(nomePl)+"</button>");
-    else if(r.pendente&&r.pendente.link){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · Pix, boleto ou cartão</a>");
+    var soForma=mudaForma&&!((ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa));
+    if(troca)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">"+(soForma?"Passar a pagar no "+esc(FORMAS[ASSFORMA]):"Trocar para o "+esc(nomePl)+(mudaForma?" no "+esc(FORMAS[ASSFORMA]):""))+"</button>");
+    else if(r.pendente&&r.pendente.link){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · "+esc(FORMAS[r.forma||"PIX"]||"Pix ou cartão")+"</a>");
       acts.push("<button type=\"button\" class=\"btn\" data-ass=\"conferir\">Já paguei, conferir</button>")}
-    else if(!r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Assinar o "+esc(nomePl)+(s.status==="teste"?" · cobra só no fim do teste":"")+"</button>");
-    if(r.tem_assinatura&&!troca)acts.push("<button type=\"button\" class=\"btn perigo\" data-ass=\"cancelar\">Cancelar assinatura</button>")}
+    else if(!r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Assinar o "+esc(nomePl)+" no "+esc(FORMAS[ASSFORMA||r.forma||"PIX"])+(s.status==="teste"?" · cobra só no fim do teste":"")+"</button>");
+    if(r.tem_assinatura&&!troca)acts.push("<button type=\"button\" class=\"btn perigo\" data-ass=\"cancelar\">Cancelar renovação</button>")}
   var info=r.gestor?"":"<p class=\"meta\">Quem cuida da conta da sua empresa no Spy é quem assina e paga.</p>";
   if(r.gestor&&!r.cobranca_ligada&&!s.libera)info="<p class=\"meta\">O pagamento online está sendo ligado. Fale com o Spy para liberar o seu acesso.</p>";
   var anual=(r.ciclo||"mensal")==="anual";
@@ -3709,13 +3718,13 @@ function abrirPagamento(link){var w=null;try{w=window.open(link,"_blank","noopen
 document.addEventListener("click",function(e){var b=e.target.closest("[data-ass]");if(!b||b.disabled)return;var a=b.dataset.ass,err=document.querySelectorAll("#ass-err");
   var falha=function(x){b.disabled=false;[].forEach.call(err,function(el){el.textContent=x.message})};
   if(a==="assinar"){b.disabled=true;b.textContent="Preparando o pagamento…";
-    api("POST","/assinatura/assinar",{ciclo:ASSCICLO||(ASS&&ASS.ciclo)||"mensal",faixa:ASSFAIXA||(ASS&&ASS.planos&&ASS.planos.faixa)||null}).then(function(r){ASSCICLO=null;ASSFAIXA=null;carregarAssinatura();if(r.link===undefined)toast("Plano trocado.",4000);if(r.link){toast("Abrindo a página de pagamento do Asaas…",4000);abrirPagamento(r.link)}else toast("Assinatura criada. A cobrança aparece aqui na data do vencimento.",6000)}).catch(falha)}
+    api("POST","/assinatura/assinar",{ciclo:ASSCICLO||(ASS&&ASS.ciclo)||"mensal",faixa:ASSFAIXA||(ASS&&ASS.planos&&ASS.planos.faixa)||null,forma:ASSFORMA||(ASS&&ASS.forma)||"PIX"}).then(function(r){ASSCICLO=null;ASSFAIXA=null;ASSFORMA=null;carregarAssinatura();if(r.link===undefined)toast("Plano trocado.",4000);if(r.link){toast("Abrindo a página de pagamento do Asaas…",4000);abrirPagamento(r.link)}else toast("Assinatura criada. A cobrança aparece aqui na data do vencimento.",6000)}).catch(falha)}
   else if(a==="conferir"){b.disabled=true;b.textContent="Conferindo…";
     api("POST","/assinatura/atualizar").then(function(r){ASS=r;if(r.situacao.libera&&$("tbloq")){$("tbloq").remove();toast("Pagamento confirmado. Acesso liberado!",5000);iniciar();return}
-      carregarAssinatura();toast(r.situacao.status==="ativa"?"Pagamento confirmado. Obrigado!":"O pagamento ainda não caiu. Pix leva alguns minutos; boleto, até 3 dias úteis.",6000)}).catch(falha)}
-  else if(a==="cancelar"){if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar cancelamento";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Cancelar assinatura"}},4000);return}
-    b.disabled=true;api("POST","/assinatura/cancelar").then(function(){toast("Assinatura cancelada. O acesso continua até o fim do período pago.",6000);carregarAssinatura();iniciarPerfil().then(avisoAssinatura)}).catch(falha)}});
-document.addEventListener("click",function(e){var b=e.target.closest("[data-plano],[data-ciclo]");if(!b||!ASS||b.disabled)return;if(b.dataset.ciclo)ASSCICLO=b.dataset.ciclo;else ASSFAIXA=b.dataset.plano;var h=htmlAssinatura(ASS);
+      carregarAssinatura();toast(r.situacao.status==="ativa"?"Pagamento confirmado. Obrigado!":"O pagamento ainda não caiu. Pix e cartão costumam confirmar em alguns minutos.",6000)}).catch(falha)}
+  else if(a==="cancelar"){if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: não renovar";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Cancelar renovação"}},4000);return}
+    b.disabled=true;api("POST","/assinatura/cancelar").then(function(){toast("Renovação cancelada. O ciclo já pago vai até o fim e não haverá novas cobranças.",7000);carregarAssinatura();iniciarPerfil().then(avisoAssinatura)}).catch(falha)}});
+document.addEventListener("click",function(e){var b=e.target.closest("[data-plano],[data-ciclo],[data-forma]");if(!b||!ASS||b.disabled)return;if(b.dataset.forma)ASSFORMA=b.dataset.forma;else if(b.dataset.ciclo)ASSCICLO=b.dataset.ciclo;else ASSFAIXA=b.dataset.plano;var h=htmlAssinatura(ASS);
   $("ass-corpo").innerHTML=h;var tb=$("tbloq-ass");if(tb)tb.innerHTML=h});
 function mostrarBloqueio(msg){if(me&&me.admin)return;var d=$("tbloq");
   if(!d){d=document.createElement("div");d.className="senha-tela";d.id="tbloq";
@@ -3845,8 +3854,8 @@ function vcForm(html,enviar){var x=$("vc-extra");x.innerHTML="<form class=\"vc-f
   f.addEventListener("submit",function(e){e.preventDefault();var b=f.querySelector("button[type=submit]");b.disabled=true;$("vc-err").textContent="";
     enviar().then(function(r){if(r&&r.empresa){abrirCliente(VENC,r);carregarVendas()}}).catch(function(er){$("vc-err").textContent=er.message;b.disabled=false})})}
 function vcEditar(campos){return api("PUT","/admin/vendas/empresas/"+VENC,campos)}
-function mostrarLink(link){$("vc-extra").innerHTML="<div class=\"vc-form\"><div class=\"full\"><label>Link para o cliente pagar (Pix, boleto ou cartão)</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(link)+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(link)+"\">Copiar</button></div></div>"+
-  "<div class=\"acts\"><a class=\"btn\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Segue o link para pagar a assinatura do Spy (Pix, boleto ou cartão): "+link)+"\" target=\"_blank\" rel=\"noopener\">Enviar pelo WhatsApp</a><a class=\"btn\" href=\""+esc(link)+"\" target=\"_blank\" rel=\"noopener\">Abrir</a></div></div>"}
+function mostrarLink(link){$("vc-extra").innerHTML="<div class=\"vc-form\"><div class=\"full\"><label>Link para o cliente pagar (Pix ou cartão)</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(link)+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(link)+"\">Copiar</button></div></div>"+
+  "<div class=\"acts\"><a class=\"btn\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Segue o link para pagar a assinatura do Spy (Pix ou cartão): "+link)+"\" target=\"_blank\" rel=\"noopener\">Enviar pelo WhatsApp</a><a class=\"btn\" href=\""+esc(link)+"\" target=\"_blank\" rel=\"noopener\">Abrir</a></div></div>"}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-vc]");if(!b||b.disabled)return;var a=b.dataset.vc,c=VENC,hoje=iso(0);
   var refaz=function(r){abrirCliente(c,r&&r.empresa?r:null);carregarVendas()},falha=function(x){b.disabled=false;toast(x.message,7000)};
   if(a==="link"){var fsl=(VEN.faixas||[]).filter(function(f){return f.mensal>0}),xc=(VEN.empresas.filter(function(z){return z.cnpj===c})[0])||{};

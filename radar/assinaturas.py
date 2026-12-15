@@ -89,7 +89,7 @@ NOMES_STATUS_PAG = {"PENDING": "Aguardando pagamento", "RECEIVED": "Pago", "CONF
                     "REFUND_REQUESTED": "Estorno pedido", "CHARGEBACK_REQUESTED": "Contestado no cartão",
                     "CHARGEBACK_DISPUTE": "Contestado no cartão", "DUNNING_REQUESTED": "Em negativação",
                     "DUNNING_RECEIVED": "Pago (negativação)", "AWAITING_RISK_ANALYSIS": "Em análise", "DELETED": "Cancelado"}
-FORMAS = {"PIX": "Pix", "BOLETO": "Boleto", "CREDIT_CARD": "Cartão", "DEBIT_CARD": "Débito", "UNDEFINED": "Pix, boleto ou cartão",
+FORMAS = {"PIX": "Pix", "BOLETO": "Boleto", "CREDIT_CARD": "Cartão", "DEBIT_CARD": "Débito", "UNDEFINED": "Pix ou cartão",
           "MANUAL": "Registrado à mão", "TRANSFER": "Transferência", "DEPOSIT": "Depósito"}
 
 # configurações da venda (ficam no banco, mudadas pela tela de Administração)
@@ -120,7 +120,7 @@ def preparar(con):
         con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:assinantes', datetime('now'))")
     acols = {r[1] for r in con.execute("PRAGMA table_info(assinantes)")}
     for col, tipo in (("ciclo", "TEXT NOT NULL DEFAULT 'mensal'"), ("nome_fantasia", "TEXT"), ("cidade", "TEXT"), ("uf", "TEXT"),
-                      ("faixa", "TEXT")):
+                      ("faixa", "TEXT"), ("forma_pagto", "TEXT NOT NULL DEFAULT 'PIX'")):
         if col not in acols:
             con.execute(f"ALTER TABLE assinantes ADD COLUMN {col} {tipo}")
     if "meses" not in {r[1] for r in con.execute("PRAGMA table_info(pagamentos)")}:
@@ -225,6 +225,9 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
                 "mensagem": f"Assinatura {'anual' if anual else 'mensal'} em dia até {pago.strftime('%d/%m/%Y')}."}
     if teste and teste >= hoje and not pago:
         dias = (teste - hoje).days
+        if st == "cancelada":   # cancelou no teste: o teste vai até o fim, mas não vira cobrança
+            return {"status": "cancelada", "libera": True, "rotulo": "Cancelada", "dias": dias,
+                    "mensagem": f"Assinatura cancelada. O teste grátis continua até {teste.strftime('%d/%m/%Y')}."}
         return {"status": "teste", "libera": True, "rotulo": "Teste grátis", "dias": dias,
                 "mensagem": ("Seu teste grátis acaba hoje." if dias == 0 else
                              f"Seu teste grátis acaba em {dias} dia{'s' if dias > 1 else ''} ({teste.strftime('%d/%m/%Y')}).")}
@@ -242,6 +245,18 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
 
 
 CICLOS = {"mensal": ("MONTHLY", 1), "anual": ("YEARLY", 12)}
+# formas aceitas na assinatura do Spy: só Pix e cartão (sem boleto)
+FORMAS_ASSINATURA = {"PIX": "Pix", "CREDIT_CARD": "Cartão de crédito"}
+
+
+def forma_valida(forma: str | None, padrao: str = "PIX") -> str:
+    f = (forma or "").strip().upper()
+    f = {"CARTAO": "CREDIT_CARD", "CARTÃO": "CREDIT_CARD", "CREDITO": "CREDIT_CARD", "CARD": "CREDIT_CARD"}.get(f, f)
+    if not f:
+        return padrao if padrao in FORMAS_ASSINATURA else "PIX"
+    if f not in FORMAS_ASSINATURA:
+        raise ErroCobranca("Forma de pagamento inválida: escolha Pix ou cartão de crédito")
+    return f
 
 
 def faixas(aj: dict) -> list[dict]:
@@ -424,14 +439,19 @@ def guardar_pagamento(con, p: dict, cnpj: str | None = None) -> str | None:
     return cnpj
 
 
-def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None = None, faixa: str | None = None) -> dict:
-    """Cria (ou reaproveita) a assinatura no Asaas, mensal ou anual, e devolve o link da próxima cobrança."""
+def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None = None, faixa: str | None = None,
+            forma: str | None = None) -> dict:
+    """Cria (ou reaproveita) a assinatura no Asaas, mensal ou anual, paga por Pix ou cartão, e devolve o link da próxima cobrança.
+
+    Ciclo fechado: o que já foi pago vale até o fim (mês ou ano). Troca de mensal para anual (ou o contrário)
+    começa depois do período pago; cancelar não corta o acesso antes do fim do ciclo."""
     aj = ajustes(banco)
     with banco.conexao() as con:
         r = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
     if not r:
         raise ErroCobranca("Empresa não encontrada")
     a = dict(r)
+    forma = forma_valida(forma, a.get("forma_pagto") or "PIX")
     ciclo = ciclo or a.get("ciclo") or "mensal"
     if ciclo not in CICLOS:
         raise ErroCobranca("Plano inválido: escolha mensal ou anual")
@@ -461,6 +481,13 @@ def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None =
             con.execute("UPDATE assinantes SET faixa=?, atualizado_em=datetime('now') WHERE cnpj=?", (faixa, cnpj))
             evento(con, cnpj, "plano", f"Plano trocado de {antes} para {fs[faixa]['nome']} (R$ {valor:.2f})")
         a["faixa"] = faixa
+    if ativa and (a.get("forma_pagto") or "PIX") != forma and (a.get("ciclo") or "mensal") == ciclo:
+        # só troca a forma de pagamento da assinatura (e das cobranças em aberto)
+        chamar(aj, "PUT", f"/subscriptions/{a['asaas_assinatura']}", {"billingType": forma, "updatePendingPayments": True}, abrir)
+        with banco.escrita() as con:
+            con.execute("UPDATE assinantes SET forma_pagto=?, atualizado_em=datetime('now') WHERE cnpj=?", (forma, cnpj))
+            evento(con, cnpj, "plano", f"Forma de pagamento trocada para {FORMAS_ASSINATURA[forma]}")
+        a["forma_pagto"] = forma
     trocar = bool(ativa and (a.get("ciclo") or "mensal") != ciclo)
     if trocar:   # troca de plano: encerra a assinatura antiga (o que já foi pago continua valendo)
         try:
@@ -482,16 +509,16 @@ def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None =
             pago = _d(a.get("pago_ate"))
             primeiro = max(hoje, teste) if teste and not pago else (max(hoje, pago) if pago else hoje)
             s = chamar(aj, "POST", "/subscriptions", {
-                "customer": a["asaas_cliente"], "billingType": "UNDEFINED", "value": valor, "cycle": CICLOS[ciclo][0],
+                "customer": a["asaas_cliente"], "billingType": forma, "value": valor, "cycle": CICLOS[ciclo][0],
                 "nextDueDate": primeiro.isoformat(), "description": f"{aj['descricao']} ({'plano anual' if ciclo == 'anual' else 'plano mensal'})",
                 "externalReference": cnpj}, abrir)
             sub_id = s["id"]
             st = "teste" if a["status"] == "teste" else ("ativa" if a.get("pago_ate") else a["status"])
             if st == "cancelada":
                 st = "ativa" if a.get("pago_ate") else "teste"
-            con.execute("UPDATE assinantes SET asaas_assinatura=?, status=?, ciclo=?, faixa=?, cancelado_em=NULL, atualizado_em=datetime('now') "
-                        "WHERE cnpj=?", (sub_id, st, ciclo, faixa, cnpj))
-            evento(con, cnpj, "assinou", f"Assinatura {ciclo} do plano {fs[faixa]['nome']} criada no Asaas "
+            con.execute("UPDATE assinantes SET asaas_assinatura=?, status=?, ciclo=?, faixa=?, forma_pagto=?, cancelado_em=NULL, "
+                        "atualizado_em=datetime('now') WHERE cnpj=?", (sub_id, st, ciclo, faixa, forma, cnpj))
+            evento(con, cnpj, "assinou", f"Assinatura {ciclo} do plano {fs[faixa]['nome']} no {FORMAS_ASSINATURA[forma]} criada no Asaas "
                                          f"(R$ {valor:.2f}, 1º vencimento {primeiro.strftime('%d/%m/%Y')})")
     link = proxima_cobranca(banco, cnpj, sub_id, abrir)
     return {"assinatura": sub_id, "link": link, "ciclo": ciclo, "faixa": faixa}
@@ -523,7 +550,7 @@ def cancelar(banco: Banco, cnpj: str, abrir=None):
         con.execute("UPDATE assinantes SET status='cancelada', cancelado_em=datetime('now'), atualizado_em=datetime('now') "
                     "WHERE cnpj=?", (cnpj,))
         con.execute("DELETE FROM pagamentos WHERE cnpj=? AND status='PENDING' AND assinatura IS NOT NULL", (cnpj,))
-        evento(con, cnpj, "cancelou", "Assinatura cancelada")
+        evento(con, cnpj, "cancelou", "Assinatura cancelada: não renova; o acesso segue até o fim do ciclo já pago")
 
 
 def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, descricao: str, abrir=None, meses: int = 0) -> dict:
@@ -537,7 +564,8 @@ def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, des
     a = dict(r)
     with banco.escrita() as con:
         garantir_cliente(con, aj, a, abrir)
-        p = chamar(aj, "POST", "/payments", {"customer": a["asaas_cliente"], "billingType": "UNDEFINED", "value": round(valor, 2),
+        p = chamar(aj, "POST", "/payments", {"customer": a["asaas_cliente"], "billingType": forma_valida(a.get("forma_pagto")),
+                                             "value": round(valor, 2),
                                              "dueDate": vencimento.isoformat(), "description": descricao or aj["descricao"],
                                              "externalReference": cnpj}, abrir)
         guardar_pagamento(con, p, cnpj)
@@ -682,6 +710,7 @@ def resumo(banco: Banco, cnpj: str, hoje: date) -> dict:
     pend.sort(key=lambda p: p.get("vencimento") or "")
     return {"situacao": s, "empresa": a, "valor": valor_da(a or {}, aj), "dias_teste": int(aj["dias_teste"]),
             "ciclo": (a or {}).get("ciclo") or "mensal", "planos": planos(aj, a),
+            "forma": (a or {}).get("forma_pagto") or "PIX", "formas": FORMAS_ASSINATURA,
             "pagamentos": pags, "pendente": pend[0] if pend else None, "usuarios": usuarios, "usuarios_ativos": ativos,
             "max_usuarios": limite_usuarios(a, aj), "faixa_nome": faixa_da(a, aj)["nome"], "cobranca_ligada": configurado(),
             "tem_assinatura": bool(a and a.get("asaas_assinatura") and a.get("status") != "cancelada")}
