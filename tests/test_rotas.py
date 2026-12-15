@@ -49,6 +49,18 @@ class TesteRotas(unittest.TestCase):
         self.assertEqual(c["email"], "eu@empresa.com")
         self.assertFalse(c["whatsapp_automatico"])
 
+    def test_etapa_em_lote(self):
+        m = self.m
+        outro = "12345678000190-1-000002/2026"
+        for i in (self.lic, outro):
+            m.salvar(m.NovoSalvo(licitacao_id=i, nota=None, etapa=None), self.u)
+        r = m.mudar_etapa_varias(m.MudarEtapa(ids=[self.lic, outro, "nao-existe"], etapa="desistiu"), self.u)
+        self.assertEqual(r["alteradas"], 2)
+        self.assertEqual({s["etapa"] for s in m.listar_salvos(self.u)}, {"desistiu"})
+        with self.assertRaises(self.H()):
+            m.mudar_etapa_varias(m.MudarEtapa(ids=[self.lic], etapa="vencida"), self.u)
+        self.assertEqual(m.remover_varias(m.Remover(ids=[self.lic, outro]), self.u)["removidas"], 2)
+
     def test_funil(self):
         m = self.m
         m.salvar(m.NovoSalvo(licitacao_id=self.lic, nota=None, etapa=None), self.u)

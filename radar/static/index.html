@@ -983,7 +983,8 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .vsel{position:absolute;top:18px;left:14px;display:flex}
 .vsel input{width:18px;height:18px;cursor:pointer}
 #slist.modo-venc .fc{padding-left:44px}
-.venc-bar{display:flex;align-items:center;gap:14px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap}.venc-bar .chk-l{margin:0}.venc-bar #vapagar{margin-left:auto}
+.venc-bar{display:flex;align-items:center;gap:10px 14px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap}.venc-bar .chk-l{margin:0}.venc-bar #vmover{margin-left:auto;width:auto;min-width:170px}
+#bsel[aria-pressed="true"]{background:var(--primary);color:#fff}
 .tit-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.tit-link:hover{color:var(--primary);text-decoration:underline}
 .btn.pasta .badge{position:static;margin-left:2px}
 .bol{padding:16px 18px;margin-bottom:14px}
@@ -1277,12 +1278,12 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
   <div id="scart">
   <div class="vh"><div><h2 class="section-h">Carteira de licitações</h2>
   <p class="section-p">Acompanhe cada licitação escolhendo a etapa no cartão; filtre pelas etapas acima da lista. As que já abriram vão para <b>Vencidas</b>.</p></div>
-  <div class="vh-acoes"><button class="btn" type="button" id="bbol">📰 Boletim da semana</button><button class="btn" type="button" id="bexpf">Baixar Excel</button></div></div>
+  <div class="vh-acoes"><button class="btn" type="button" id="bsel" aria-pressed="false">☑️ Selecionar</button><button class="btn" type="button" id="bbol">📰 Boletim da semana</button><button class="btn" type="button" id="bexpf">Baixar Excel</button></div></div>
   <div class="panel ctr-filtro">
     <div class="pills" id="fetapas" role="group" aria-label="Filtrar por etapa"></div>
     <input class="ctl" id="fbusca" type="search" placeholder="Buscar na carteira por objeto, órgão ou cidade" aria-label="Buscar na carteira">
   </div>
-  <div class="venc-bar panel" id="vbar" hidden><label class="chk-l"><input type="checkbox" id="vtodas"> Selecionar todas</label><span class="muted" id="vinfo"></span><button class="btn perigo" type="button" id="vapagar" disabled>Apagar selecionadas</button></div>
+  <div class="venc-bar panel" id="vbar" hidden><label class="chk-l"><input type="checkbox" id="vtodas"> Selecionar todas</label><span class="muted" id="vinfo"></span><select class="ctl" id="vmover" aria-label="Mover as selecionadas para a etapa" disabled></select><button class="btn perigo" type="button" id="vapagar" disabled>Apagar selecionadas</button></div>
   <div class="cards" id="slist"></div>
   </div>
   <div id="sdet" hidden></div>
@@ -1764,7 +1765,7 @@ function funilCard(x){
   t.push(tagSpy(x));
   if(x.vencida)t.unshift("<span class=\"tag venc\">Vencida</span>");
   return"<article class=\"panel card fc et-"+esc(x.etapa||"analisando")+(x.vencida?" vencida":"")+"\" data-id=\""+esc(x.id)+"\">"+
-  (FETAPA==="vencidas"?"<label class=\"vsel\"><input type=\"checkbox\" data-vsel=\""+esc(x.id)+"\""+(VSEL[x.id]?" checked":"")+" aria-label=\"Selecionar para apagar\"></label>":"")+
+  (MODOSEL()?"<label class=\"vsel\"><input type=\"checkbox\" data-vsel=\""+esc(x.id)+"\""+(VSEL[x.id]?" checked":"")+" aria-label=\"Selecionar\"></label>":"")+
   "<div class=\"c-top\"><div><div class=\"c-org\">"+esc(x.orgao_nome||"Órgão não informado")+"</div><h3 class=\"c-tit\"><button type=\"button\" class=\"tit-link\" data-abrir=\"1\">"+esc(x.objeto)+"</button></h3></div>"+
   "<div class=\"c-val\">"+(x.valor_estimado?"<b>"+fmt.format(x.valor_estimado)+"</b><small>valor estimado</small>":"<small>valor sigiloso ou<br>não informado</small>")+"</div></div>"+
   "<div class=\"c-meta\">"+(local?"<span>"+IC.pin+esc(local)+"</span>":"")+"<span>"+IC.cal+"Abertura: "+dtBr(x.data_sessao)+"</span></div>"+
@@ -1785,7 +1786,7 @@ function desenhaFunil(){
   var ativas=salvos.filter(function(x){return!x.vencida}),venc=salvos.filter(function(x){return x.vencida});
   var cont={todas:ativas.length,vencidas:venc.length};ETAPAS.forEach(function(e){cont[e[0]]=ativas.filter(function(x){return(x.etapa||"analisando")===e[0]}).length});
   $("fetapas").innerHTML=[["todas","A acontecer"]].concat(ETAPAS).concat([["vencidas","Vencidas"]]).map(function(e){return"<button type=\"button\" class=\"pill"+(e[0]==="vencidas"?" p-venc":"")+"\" data-fet=\""+e[0]+"\" aria-pressed=\""+(FETAPA===e[0])+"\">"+e[1]+" ("+(cont[e[0]]||0)+")</button>"}).join("");
-  $("vbar").hidden=FETAPA!=="vencidas"||!venc.length;$("slist").classList.toggle("modo-venc",FETAPA==="vencidas");
+  $("vbar").hidden=!MODOSEL();$("slist").classList.toggle("modo-venc",MODOSEL());$("bsel").setAttribute("aria-pressed",String(SELON));$("bsel").textContent=SELON?"✕ Sair da seleção":"☑️ Selecionar";
   if(!salvos.length){$("slist").innerHTML="<div class=\"panel empty\"><b>Sua carteira está vazia</b>Toque em Salvar numa licitação do Buscar para começar a acompanhar.</div>";return}
   var q=semAcentoF($("fbusca").value.trim()),agora=new Date().toISOString().slice(0,16).replace("T"," ");
   var l=salvos.filter(function(x){return(FETAPA==="vencidas"?x.vencida:!x.vencida&&(FETAPA==="todas"||(x.etapa||"analisando")===FETAPA))&&(!q||semAcentoF([x.objeto,x.orgao_nome,x.municipio,x.uf,x.responsavel,x.nota].join(" ")).indexOf(q)>-1)});
@@ -2697,13 +2698,19 @@ function tagSpy(x){
   var hoje=new Date().toDateString()===d.toDateString(),ont=new Date(Date.now()-864e5).toDateString()===d.toDateString();
   var q=hoje?"hoje":ont?"ontem":"em "+("0"+d.getDate()).slice(-2)+"/"+("0"+(d.getMonth()+1)).slice(-2);
   return"<span class=\"tag spy"+(h<48?" nova":"")+"\" title=\"Encontrada pelo Spy "+q+" às "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+"\">"+SPYIC+(h<48?"<b>Nova</b> · ":"")+"Spy encontrou "+q+"</span>"}
-var VSEL={},VISIVEIS=[];
-function atualizaVbar(){var n=Object.keys(VSEL).length,t=VISIVEIS.length;$("vinfo").textContent=n?n+" selecionada"+(n>1?"s":""):t+" vencida"+(t>1?"s":"")+". Marque as que você não participou para limpar.";
+var VSEL={},VISIVEIS=[],SELON=false;
+function MODOSEL(){return SELON||FETAPA==="vencidas"}
+$("bsel").onclick=function(){SELON=!SELON;if(!SELON)VSEL={};desenhaFunil()};
+$("vmover").innerHTML="<option value=\"\">Mover selecionadas para…</option>"+ETAPAS.map(function(e){return"<option value=\""+e[0]+"\">"+e[1]+"</option>"}).join("");
+$("vmover").addEventListener("change",function(){var el=this,et=el.value,ids=Object.keys(VSEL);if(!et||!ids.length)return;el.disabled=true;
+  var nome=el.options[el.selectedIndex].text;
+  api("POST","/salvos/etapa",{ids:ids,etapa:et}).then(function(r){VSEL={};toast(r.alteradas+" licitaç"+(r.alteradas>1?"ões movidas":"ão movida")+" para “"+nome+"”.",3500);return carregarSalvos()}).catch(erro).then(function(){el.value="";atualizaVbar()})});
+function atualizaVbar(){var n=Object.keys(VSEL).length,t=VISIVEIS.length;$("vinfo").textContent=n?n+" de "+t+" selecionada"+(n>1?"s":""):(FETAPA==="vencidas"?t+" vencida"+(t>1?"s":"")+". Marque as que você não participou para limpar.":"Marque as licitações ou use Selecionar todas.");$("vmover").disabled=!n;
   $("vapagar").disabled=!n;$("vapagar").textContent=n?"Apagar "+n+" selecionada"+(n>1?"s":""):"Apagar selecionadas";$("vtodas").checked=!!t&&n===t;$("vtodas").indeterminate=n>0&&n<t;delete $("vapagar").dataset.conf}
 document.addEventListener("change",function(e){var i=e.target.closest&&e.target.closest("input[data-vsel]");if(!i)return;if(i.checked)VSEL[i.dataset.vsel]=1;else delete VSEL[i.dataset.vsel];atualizaVbar()});
 $("vtodas").addEventListener("change",function(){var on=this.checked;VSEL={};if(on)VISIVEIS.forEach(function(k){VSEL[k]=1});document.querySelectorAll("input[data-vsel]").forEach(function(i){i.checked=on});atualizaVbar()});
 $("vapagar").onclick=function(){var b=this,ids=Object.keys(VSEL);if(!ids.length)return;
-  if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: apagar "+ids.length+" (com os arquivos)";setTimeout(function(){if(b.dataset.conf)atualizaVbar()},5000);return}
+  if(!b.dataset.conf){b.dataset.conf="1";b.textContent=(ids.length===VISIVEIS.length&&ids.length>1?"Confirmar: apagar TODAS as "+ids.length:"Confirmar: apagar "+ids.length)+" (com os arquivos)";setTimeout(function(){if(b.dataset.conf)atualizaVbar()},5000);return}
   b.disabled=true;api("POST","/salvos/remover",{ids:ids}).then(function(r){VSEL={};toast(r.removidas+" licitaç"+(r.removidas>1?"ões apagadas":"ão apagada")+" da carteira.",3500);return carregarSalvos()}).catch(erro).then(function(){atualizaVbar()})};
 /* boletim: botão que monta e manda no WhatsApp */
 var BOLSEM=null,BOL=null;

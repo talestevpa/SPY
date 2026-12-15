@@ -606,6 +606,27 @@ def remover_varias(dados: Remover, u: Usuario):
     return {"ok": True, "removidas": _apagar_da_carteira(u["uid"], [str(x) for x in dados.ids][:1000])}
 
 
+class MudarEtapa(BaseModel):
+    ids: list[str]
+    etapa: str
+
+
+@app.post("/salvos/etapa", tags=["salvos"])
+def mudar_etapa_varias(dados: MudarEtapa, u: Usuario):
+    """Move várias licitações da carteira para a mesma etapa (ex.: todas para "Desisti")."""
+    _exige(u, "licitacoes")
+    if dados.etapa not in agenda.ETAPAS:
+        raise HTTPException(422, "Etapa inválida")
+    ids = [str(x) for x in dados.ids][:1000]
+    if not ids:
+        return {"ok": True, "alteradas": 0}
+    ph = ",".join("?" * len(ids))
+    with banco().escrita() as con:
+        n = con.execute(f"UPDATE salvos SET etapa=?, atualizado_em=datetime('now') WHERE usuario_id=? AND licitacao_id IN ({ph})",
+                        [dados.etapa, u["uid"], *ids]).rowcount
+    return {"ok": True, "alteradas": n}
+
+
 # ---------------------------------------------------------------- carteira: boletim e arquivos
 
 
