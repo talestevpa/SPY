@@ -1037,7 +1037,7 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .drv-drop{border:2px dashed var(--line2);border-radius:12px;padding:18px;text-align:center;color:var(--muted);cursor:pointer;margin-bottom:12px;transition:.15s}
 .drv-drop:hover,.drv-drop.arrastando{border-color:var(--primary);background:var(--primary-soft);color:var(--primary)}
 .drv-drop b{display:block;color:var(--ink);font-size:.95rem}
-.ctr-drop{margin:0 0 14px;font-size:.84rem}.ctr-drop b{margin-bottom:4px}.ctr-drop.lendo{opacity:.7;cursor:progress}
+
 .drv-l{display:grid}
 .drv-f{display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:center;padding:9px 6px;border-top:1px solid var(--line)}
 .drv-f .ic{width:34px;height:40px;border-radius:6px;display:grid;place-items:center;font-size:.62rem;font-weight:800;color:#fff;background:#6b7c8f}
@@ -1098,6 +1098,28 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 #login .ghost:hover{background:rgba(255,255,255,.12)}
 #login .e-logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;letter-spacing:-.02em}
 @media (max-width:520px){.e-hero h2{font-size:1.9rem}.e-hero>p{margin-bottom:4px}.e-meio{gap:22px;padding-bottom:28px}.e-rodape{flex-direction:column;gap:4px}}
+
+/* contratos: tela organizada */
+.ctr-barra{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 12px}
+.ctr-barra .btn-primary{flex:0 0 auto}
+.ctr-drop{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;margin:0 0 14px;font-size:.84rem}
+.ctr-drop b{margin:0 0 2px}.ctr-drop small{display:block;color:var(--muted);font-size:.78rem}
+.ctr-drop-ic{font-size:1.5rem;line-height:1}
+.ctr-drop.lendo{opacity:.75;cursor:progress}
+.ctr-vis{margin-bottom:4px}
+.kpis.ctr-kpis{grid-template-columns:repeat(4,1fr) repeat(2,1.4fr)}
+#ctr-sit{display:none}
+@media (max-width:700px){
+  .ctr-barra .btn-primary{flex:1 1 100%}.ctr-barra .btn{flex:1;justify-content:center;text-align:center}
+  #ctr-lista .dica-arrastar{display:none}
+  .ctr-filtro{gap:8px}.ctr-filtro .chk-l{width:100%;justify-content:space-between;font-size:.8rem;color:var(--muted)}
+  .kpis.ctr-kpis{grid-template-columns:repeat(4,1fr);gap:8px}
+  .ctr-kpis .kpi{padding:9px 8px;align-items:center;text-align:center}
+  .ctr-kpis .kpi small{font-size:.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .ctr-kpis .kpi b{font-size:1.2rem}
+  .ctr-kpis .kv{grid-column:span 2;align-items:flex-start;text-align:left;padding:10px 12px}
+  .ctr-kpis .kv b{font-size:1.05rem}
+}
 </style>
 </head>
 <body>
@@ -1388,18 +1410,23 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 <!-- ---------- CONTRATOS ---------- -->
 <div id="v-ctr" class="single largo" hidden>
  <div id="ctr-lista">
-  <div class="vh"><div><h2 class="section-h">Contratos</h2>
-   <p class="section-p">Todos os contratos da empresa num lugar só: vigência, aditivos, planilha, financeiro, e-mails, notificações e documentos. O Spy avisa antes de vencer.</p></div>
-   <div class="acts"><button class="btn" type="button" id="ctr-imp" title="Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor">Importar do governo</button><button class="btn" type="button" id="ctr-xls">Exportar Excel</button><button class="btn" type="button" id="ctr-pdf" title="A IA lê o PDF do contrato e já cadastra">📄 Novo pelo PDF (IA)</button><button class="btn-primary" type="button" id="ctr-novo">+ Novo contrato</button></div></div>
-  <div class="seg3 ctr-vis" role="group" aria-label="Visão"><button type="button" data-ctrvis="lista" aria-pressed="true">Contratos</button><button type="button" data-ctrvis="fin" aria-pressed="false">Financeiro geral</button></div>
+  <h2 class="section-h">Contratos</h2>
+  <p class="section-p">Vigência, aditivos, financeiro e documentos de todos os contratos. O Spy avisa antes de vencer.</p>
+  <div class="ctr-barra">
+   <button class="btn-primary" type="button" id="ctr-novo">+ Novo contrato</button>
+   <button class="btn" type="button" id="ctr-imp" title="Busca no Compras.gov.br os contratos federais em que o CNPJ da empresa é o fornecedor">⬇ Importar do governo</button>
+   <button class="btn" type="button" id="ctr-xls" title="Baixa a lista de contratos em planilha">Excel</button>
+   <button class="btn" type="button" id="ctr-pdf" hidden>📄 Novo pelo PDF (IA)</button>
+  </div>
   <input type="file" id="ctr-pdf-arq" accept=".pdf,.doc,.docx" multiple hidden>
-  <div class="drv-drop ctr-drop" id="ctr-drop" tabindex="0" role="button" aria-label="Enviar o PDF de um contrato novo"><b>📄 Arraste o PDF do contrato aqui ou toque para escolher</b>A IA lê e já cadastra o contrato: órgão, objeto, valor, vigência, gestor e planilha, com o PDF anexado · vários de uma vez · PDF ou Word · até 25 MB</div>
+  <div class="drv-drop ctr-drop" id="ctr-drop" tabindex="0" role="button" aria-label="Enviar o PDF de um contrato novo"><span class="ctr-drop-ic" aria-hidden="true">📄</span><span><b>Enviar PDF do contrato</b><small>Arraste ou toque para escolher · a IA lê e cadastra sozinha</small></span></div>
+  <div class="seg3 ctr-vis" role="group" aria-label="Visão"><button type="button" data-ctrvis="lista" aria-pressed="true">Contratos</button><button type="button" data-ctrvis="fin" aria-pressed="false">Financeiro geral</button></div>
   <div id="ctr-fin" hidden></div>
-  <div class="kpis" id="ctr-kpis"></div>
+  <div class="kpis ctr-kpis" id="ctr-kpis"></div>
   <div class="panel ctr-filtro">
    <div class="pills" id="ctr-sit" role="group" aria-label="Situação"></div>
-   <label class="chk-l" for="ctr-dias">A expirar em <select class="ctl" id="ctr-dias"><option value="">prazo de cada contrato</option><option value="30">30 dias</option><option value="60">60 dias</option><option value="90">90 dias</option><option value="120">120 dias</option><option value="180">180 dias</option></select></label>
    <input class="ctl" id="ctr-q" type="search" placeholder="Buscar por número, órgão ou objeto" aria-label="Buscar contratos">
+   <label class="chk-l" for="ctr-dias">A expirar em <select class="ctl" id="ctr-dias"><option value="">prazo de cada contrato</option><option value="30">30 dias</option><option value="60">60 dias</option><option value="90">90 dias</option><option value="120">120 dias</option><option value="180">180 dias</option></select></label>
   </div>
   <div class="cards" id="ctr-list"></div>
   <p class="meta dica-arrastar">Dica: arraste um PDF do computador para cima de um contrato para anexá-lo.</p>
@@ -2300,7 +2327,7 @@ function desenhaContratos(){
   var r=CTR.lista,c=r.contagem,t=r.totais;
   $("ctr-kpis").innerHTML=[["vigente","Vigentes",c.vigente],["a_expirar","A expirar",c.a_expirar],["vencido","Vencidos",c.vencido],["encerrado","Encerrados",c.encerrado]].map(function(k){
     return"<button type=\"button\" class=\"panel kpi k-"+k[0]+"\" data-ctrsit=\""+k[0]+"\" aria-pressed=\""+(CTR.sit===k[0])+"\"><small>"+k[1]+"</small><b>"+k[2]+"</b></button>"}).join("")+
-    "<div class=\"panel kpi\"><small>Carteira (valor atual)</small><b>"+moedaCurta(Math.round(t.valor_atual))+"</b></div><div class=\"panel kpi\"><small>A receber</small><b>"+moedaCurta(Math.round(t.a_receber))+"</b></div>";
+    "<div class=\"panel kpi kv\"><small>Carteira (valor atual)</small><b>"+moedaCurta(Math.round(t.valor_atual))+"</b></div><div class=\"panel kpi kv\"><small>A receber</small><b>"+moedaCurta(Math.round(t.a_receber))+"</b></div>";
   $("ctr-sit").innerHTML=Object.keys(SITN).map(function(k){return"<button type=\"button\" class=\"pill\" data-ctrsit=\""+k+"\" aria-pressed=\""+(CTR.sit===k)+"\">"+SITN[k]+" ("+(c[k]||0)+")</button>"}).join("");
   $("ctr-list").innerHTML=r.itens.length?r.itens.map(function(x){
     var tags=[];if(x.n_aditivos)tags.push("<span class=\"tag\">"+x.n_aditivos+" aditivo"+(x.n_aditivos>1?"s":"")+"</span>");
@@ -2684,10 +2711,10 @@ function lerContratosPdf(files){[].forEach.call(files,function(f){
   if(!/\.(pdf|docx?)$/i.test(f.name)){toast(f.name+": envie em PDF ou Word.",4000);return}
   FILA_PDF.push(f)});if(!LENDO_PDF)proximoPdf()}
 function estadoDrop(t){var z=$("ctr-drop"),b=$("ctr-pdf");z.classList.toggle("lendo",!!t);b.disabled=!!t;
-  z.querySelector("b").textContent=t||"📄 Arraste o PDF do contrato aqui ou toque para escolher"}
+  z.querySelector("b").textContent=t||"Enviar PDF do contrato"}
 function proximoPdf(){var f=FILA_PDF.shift();
   if(!f){LENDO_PDF=false;estadoDrop(null);if(!CTR.atual)carregarContratos();return}
-  LENDO_PDF=true;estadoDrop("⏳ A IA está lendo "+f.name+(FILA_PDF.length?" (+"+FILA_PDF.length+" na fila)":"")+"…");
+  LENDO_PDF=true;estadoDrop("⏳ Lendo "+f.name+(FILA_PDF.length?" (+"+FILA_PDF.length+" na fila)":"")+"…");
   toastSpy("Spy está lendo o contrato com IA e cadastrando… (até 1 minuto)",60000);
   var arq;
   lerArquivo(f).then(function(c){arq={nome:f.name,conteudo:c};return api("POST","/contratos/ler-pdf",{arquivo:arq})}).then(function(r){
