@@ -432,8 +432,15 @@ class TesteAparelhosPlanosChat(TesteVenda):
         with self.b.escrita() as con:
             con.execute("UPDATE licitacoes SET data_sessao='2099-01-01 10:00:00' WHERE id=?", (lic,))
         self.assertEqual([c["canal"] for c in m.canais_do_chat(u)["canais"]], ["geral", lic])
-        # quem não é gestor só tira da própria lista; volta com mensagem nova
-        self.assertEqual(m.apagar_canais(m.ApagarCanais(canais=[lic, "geral"]), ana)["ocultos"], [lic])
+        # ocultar: só some da lista de quem ocultou; volta com mensagem nova; quem não é gestor não apaga
+        with self.assertRaises(m.HTTPException):
+            m.apagar_canais(m.ApagarCanais(canais=[lic]), ana)
+        self.assertEqual(m.ocultar_canais(m.ApagarCanais(canais=[lic, "geral"]), ana)["ocultos"], [lic, "geral"])
+        self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], [])
+        r = m.canais_do_chat(ana)
+        self.assertEqual(r["n_ocultos"], 2)
+        self.assertEqual(sorted(c["canal"] for c in m.canais_do_chat(ana, ocultos=True)["canais"]), sorted(["geral", lic]))
+        m.mostrar_canais(m.ApagarCanais(canais=["geral"]), ana)
         self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], ["geral"])
         self.assertEqual([c["canal"] for c in m.canais_do_chat(u)["canais"]], ["geral", lic])
         m.enviar_mensagem(m.MensagemChat(canal=lic, texto="Novidade"), u)

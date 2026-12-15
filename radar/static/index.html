@@ -732,7 +732,9 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 .chat-ch-sel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 6px 8px;padding:8px 10px;border-radius:12px;background:var(--primary-soft);font-size:.8rem}
 .chat-ch-sel label{display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;flex:1}
 .chat-ch-sel .btn.perigo{background:var(--red-soft);color:var(--red);padding:5px 10px;font-size:.78rem}
-.chat-ch-sel .n{width:100%;color:var(--muted);font-size:.74rem}
+.chat-ch-sel .n{width:100%;color:var(--muted);font-size:.74rem;line-height:1.35}
+.chat-ch-sel .acs{display:flex;gap:6px;width:100%}.chat-ch-sel .acs .btn{padding:5px 10px;font-size:.78rem}
+.ch-ord{padding:3px 6px;font-size:.74rem;height:auto;width:auto;max-width:130px}
 .chat-canal .ckc{width:17px;height:17px;flex-shrink:0;margin:0}
 .chat-canal.marcado{outline:2px solid var(--red);outline-offset:-2px}
 .chat-canal.fixo{opacity:.55}
@@ -3875,33 +3877,53 @@ function horaCurta(v){var d=new Date(String(v).replace(" ","T")+"Z");return("0"+
 function diaChat(v){var d=new Date(String(v).replace(" ","T")+"Z"),h=new Date(),o=new Date(h.getTime()-864e5);
   var igual=function(a,b){return a.toDateString()===b.toDateString()};return igual(d,h)?"Hoje":igual(d,o)?"Ontem":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"long"})}
 function iniciarChat(){botaoOrdem();carregarCanais().then(function(){abrirCanal(CHT.canal,true)});clearInterval(CHT.timer);CHT.timer=setInterval(function(){if($("v-cht").hidden){pararChat();return}novasMensagens();},6000)}
-function pararChat(){clearInterval(CHT.timer);CHT.timer=null;sairSelecao();CHT.selCanais=null}
-function carregarCanais(){return api("GET","/chat/canais").then(function(r){CHT.canais=r.canais;CHT.lim=r.limite||140;desenhaCanais()}).catch(function(x){$("cht-canais").innerHTML="<p class=\"meta\" style=\"padding:10px\">"+esc(x.message)+"</p>"})}
-function gestorChat(){return!!(me&&(me.gestor||me.admin))}
-function desenhaCanais(){var l=CHT.canais.slice(),sc=CHT.selCanais;if(!sc&&!l.some(function(c){return c.canal===CHT.canal}))l.splice(1,0,{canal:CHT.canal,titulo:CHT.titulo||"Licitação",nao_lidas:0,ultima:null,fora:true});
-  var lics=l.filter(function(c){return c.canal!=="geral"&&!c.fora}),n=sc?Object.keys(sc).length:0,g=gestorChat();
-  var cab="<div class=\"chat-ch-cab\"><span class=\"vc-sec\" style=\"margin:0\">Canais</span>"+(lics.length&&!sc?"<button type=\"button\" class=\"btn\" id=\"cht-chsel\">Selecionar</button>":"")+"</div>";
-  if(sc)cab+="<div class=\"chat-ch-sel\"><label><input type=\"checkbox\" id=\"cht-chtodas\""+(n&&n===lics.length?" checked":"")+"> Selecionar todas</label>"+
-    "<button type=\"button\" class=\"btn perigo\" id=\"cht-chapg\""+(n?"":" disabled")+">🗑 "+(g?"Apagar":"Tirar")+(n?" "+n:"")+"</button><button type=\"button\" class=\"link\" id=\"cht-chcancel\">Cancelar</button>"+
-    "<span class=\"n\">"+(g?"Apaga a conversa dessas licitações para toda a equipe. O canal geral fica.":"Tira da sua lista. Volta se alguém mandar mensagem nova.")+"</span></div>";
-  $("cht-canais").innerHTML=cab+l.map(function(c){var u=c.ultima,geral=c.canal==="geral",marc=sc&&sc[c.canal];
-    return"<button type=\"button\" class=\"chat-canal"+(marc?" marcado":"")+(sc&&(geral||c.fora)?" fixo":"")+"\" data-canal=\""+esc(c.canal)+"\" aria-current=\""+(!sc&&c.canal===CHT.canal)+"\"><b>"+
-      (sc&&!geral&&!c.fora?"<input type=\"checkbox\" class=\"ckc\" tabindex=\"-1\""+(marc?" checked":"")+" aria-label=\"Selecionar conversa\">":"<span aria-hidden=\"true\">"+(geral?"#":"📄")+"</span>")+
+function pararChat(){clearInterval(CHT.timer);CHT.timer=null;sairSelecao();CHT.selCanais=null;CHT.verOcultos=false}
+function carregarCanais(){return api("GET","/chat/canais"+(CHT.verOcultos?"?ocultos=1":"")).then(function(r){CHT.canais=r.canais;CHT.lim=r.limite||140;if(!CHT.verOcultos)CHT.nOcultos=r.n_ocultos||0;CHT.podeApagar=!!r.pode_apagar;desenhaCanais()}).catch(function(x){$("cht-canais").innerHTML="<p class=\"meta\" style=\"padding:10px\">"+esc(x.message)+"</p>"})}
+function gestorChat(){return!!CHT.podeApagar}
+try{CHT.ordCanais=localStorage.getItem("spy_chat_ordcanais")||"recentes"}catch(e){CHT.ordCanais="recentes"}
+function ordenarCanais(l){var o=CHT.ordCanais,dt=function(c){return c.ultima&&c.ultima.criada_em||""};
+  return l.sort(function(a,b){if(o==="abertura"){if((a.canal==="geral")!==(b.canal==="geral"))return a.canal==="geral"?-1:1;var x=a.data_sessao||"9999",y=b.data_sessao||"9999";return x.localeCompare(y)}
+    var r=dt(a).localeCompare(dt(b));if(!dt(a)!==!dt(b))return dt(a)?-1:1;return o==="antigas"?r:-r})}
+function desenhaCanais(){var sc=CHT.selCanais,vo=CHT.verOcultos,l=ordenarCanais(CHT.canais.slice());
+  if(!sc&&!vo&&CHT.canal&&!l.some(function(c){return c.canal===CHT.canal}))l.unshift({canal:CHT.canal,titulo:CHT.titulo||"Licitação",nao_lidas:0,ultima:null,fora:true});
+  var selec=l.filter(function(c){return!c.fora}),n=sc?Object.keys(sc).length:0,g=gestorChat();
+  var cab="<div class=\"chat-ch-cab\"><span class=\"vc-sec\" style=\"margin:0\">"+(vo?"Canais ocultos":"Canais")+"</span><span style=\"display:flex;gap:6px\">"+
+    (!sc?"<select class=\"ctl ch-ord\" id=\"cht-chord\" aria-label=\"Ordenar canais\"><option value=\"recentes\">↓ Recentes</option><option value=\"antigas\">↑ Antigas</option><option value=\"abertura\">📅 Abertura</option></select>":"")+
+    (selec.length&&!sc?"<button type=\"button\" class=\"btn\" id=\"cht-chsel\">Selecionar</button>":"")+"</span></div>";
+  if(vo)cab+="<button type=\"button\" class=\"link\" id=\"cht-chvolta\" style=\"margin:0 10px 6px\">← Voltar aos canais</button>";
+  if(sc)cab+="<div class=\"chat-ch-sel\"><label><input type=\"checkbox\" id=\"cht-chtodas\""+(n&&n===selec.length?" checked":"")+"> Selecionar todos</label><button type=\"button\" class=\"link\" id=\"cht-chcancel\">Cancelar</button>"+
+    "<div class=\"acs\">"+(vo?"<button type=\"button\" class=\"btn\" id=\"cht-chmostra\""+(n?"":" disabled")+">👁 Mostrar"+(n?" "+n:"")+"</button>":"<button type=\"button\" class=\"btn\" id=\"cht-choculta\""+(n?"":" disabled")+">🙈 Ocultar"+(n?" "+n:"")+"</button>")+
+    (g?"<button type=\"button\" class=\"btn perigo\" id=\"cht-chapg\""+(n?"":" disabled")+">🗑 Apagar"+(n?" "+n:"")+"</button>":"")+"</div>"+
+    "<span class=\"n\">"+(vo?"Mostrar: o canal volta para a sua lista.":"Ocultar: some só da sua lista e volta se chegar mensagem nova.")+(g?" Apagar: apaga a conversa para toda a equipe (o canal geral fica vazio).":"")+"</span></div>";
+  var corpo=l.map(function(c){var u=c.ultima,geral=c.canal==="geral",marc=sc&&sc[c.canal];
+    return"<button type=\"button\" class=\"chat-canal"+(marc?" marcado":"")+(sc&&c.fora?" fixo":"")+"\" data-canal=\""+esc(c.canal)+"\" aria-current=\""+(!sc&&!vo&&c.canal===CHT.canal)+"\"><b>"+
+      (sc&&!c.fora?"<input type=\"checkbox\" class=\"ckc\" tabindex=\"-1\""+(marc?" checked":"")+" aria-label=\"Selecionar canal\">":"<span aria-hidden=\"true\">"+(geral?"#":"📄")+"</span>")+
       "<span class=\"t\">"+esc(c.titulo||c.canal)+"</span>"+(c.nao_lidas?"<span class=\"badge vermelho\">"+c.nao_lidas+"</span>":"")+"</b>"+
-      "<small>"+(u?esc((u.autor||"").split(" ")[0])+": "+(u.texto==null?"mensagem apagada":esc(u.texto)):(geral?"Conversa de toda a equipe":"Sem mensagens ainda"))+"</small></button>"}).join("")+
-    "<p class=\"meta\" style=\"padding:6px 12px;font-size:.78rem\">Para conversar sobre uma licitação, toque em 💬 Chat no cartão dela. Quando a licitação acontece, a conversa sai daqui e fica no cartão dela na Carteira.</p>"}
-function licitacoesSel(){return CHT.canais.filter(function(c){return c.canal!=="geral"})}
-document.addEventListener("click",function(e){var t=e.target;
+      "<small>"+(u?esc((u.autor||"").split(" ")[0])+": "+(u.texto==null?"mensagem apagada":esc(u.texto))+" · "+diaChat(u.criada_em).replace("Hoje",horaCurta(u.criada_em)):(geral?"Conversa de toda a equipe":"Sem mensagens ainda"))+
+      (CHT.ordCanais==="abertura"&&c.data_sessao?" · abre "+dtBr(String(c.data_sessao).replace(" ","T")).split(" às")[0]:"")+"</small></button>"}).join("");
+  if(!l.length)corpo="<p class=\"meta\" style=\"padding:10px 12px\">"+(vo?"Nenhum canal oculto.":"Todos os canais estão ocultos.")+"</p>";
+  $("cht-canais").innerHTML=cab+corpo+(!vo&&CHT.nOcultos&&!sc?"<button type=\"button\" class=\"link\" id=\"cht-chverocultos\" style=\"margin:8px 12px 0\">🙈 Ver canais ocultos ("+CHT.nOcultos+")</button>":"")+
+    (vo?"":"<p class=\"meta\" style=\"padding:6px 12px;font-size:.78rem\">Para conversar sobre uma licitação, toque em 💬 Chat no cartão dela. Quando a licitação acontece, a conversa sai daqui e fica no cartão dela na Carteira.</p>");
+  var so=$("cht-chord");if(so)so.value=CHT.ordCanais}
+function selecionaveis(){return CHT.canais}
+function depoisDeMexer(ids){CHT.selCanais=null;
+  return carregarCanais().then(function(){if(CHT.verOcultos)return;var vis=ordenarCanais(CHT.canais.slice());
+    if(!CHT.canal||ids.indexOf(CHT.canal)>-1||!vis.some(function(c){return c.canal===CHT.canal}))CHT.canal=vis.length?vis[0].canal:null;
+    desenhaCanais();abrirCanal(CHT.canal,true)})}
+function botaoConfirma(t,txt,acao){if(!t.dataset.conf){t.dataset.conf="1";t.textContent=txt;setTimeout(function(){if(t.isConnected)desenhaCanais()},4000);return}t.disabled=true;acao()}
+document.addEventListener("click",function(e){var t=e.target.closest("button")||e.target;if(!t.id||t.id.indexOf("cht-ch")!==0)return;var ids=Object.keys(CHT.selCanais||{});
   if(t.id==="cht-chsel"){sairSelecao();CHT.selCanais={};desenhaCanais();return}
   if(t.id==="cht-chcancel"){CHT.selCanais=null;desenhaCanais();return}
-  if(t.id==="cht-chapg"){var ids=Object.keys(CHT.selCanais||{});if(!ids.length)return;
-    if(!t.dataset.conf){t.dataset.conf="1";t.textContent=gestorChat()?"Confirmar: apagar "+ids.length+"?":"Confirmar: tirar "+ids.length+"?";setTimeout(function(){if(t.isConnected)desenhaCanais()},4000);return}
-    t.disabled=true;api("POST","/chat/canais/apagar",{canais:ids}).then(function(r){var n=(r.apagados||[]).length+(r.ocultos||[]).length;
-      if(ids.indexOf(CHT.canal)>-1)CHT.canal="geral";CHT.selCanais=null;
-      toast(n+(n===1?" conversa ":" conversas ")+((r.apagados||[]).length?"apagada"+(n===1?"":"s"):"tirada"+(n===1?"":"s")+" da sua lista"),3500);
-      carregarCanais().then(function(){abrirCanal(CHT.canal,true)})}).catch(function(x){toast(x.message,5000);desenhaCanais()});return}},true);
-document.addEventListener("change",function(e){if(e.target.id!=="cht-chtodas")return;var v=e.target.checked;CHT.selCanais={};if(v)licitacoesSel().forEach(function(c){CHT.selCanais[c.canal]=1});desenhaCanais()});
-function abrirCanal(canal,inicio){sairSelecao();CHT.canal=canal;CHT.ult=0;CHT.msgs=[];var cel=matchMedia("(max-width:900px)").matches;
+  if(t.id==="cht-chverocultos"){CHT.verOcultos=true;CHT.selCanais=null;carregarCanais();return}
+  if(t.id==="cht-chvolta"){CHT.verOcultos=false;CHT.selCanais=null;depoisDeMexer([]);return}
+  if(!ids.length)return;
+  if(t.id==="cht-choculta")botaoConfirma(t,"Confirmar: ocultar "+ids.length+"?",function(){api("POST","/chat/canais/ocultar",{canais:ids}).then(function(){toast(ids.length+(ids.length===1?" canal oculto":" canais ocultos")+". Para ver de novo: Ver canais ocultos.",4000);depoisDeMexer(ids)}).catch(function(x){toast(x.message,5000);desenhaCanais()})});
+  if(t.id==="cht-chmostra")api("POST","/chat/canais/mostrar",{canais:ids}).then(function(){toast(ids.length+(ids.length===1?" canal voltou":" canais voltaram")+" para a lista.",3500);CHT.verOcultos=false;depoisDeMexer([])}).catch(function(x){toast(x.message,5000)});
+  if(t.id==="cht-chapg")botaoConfirma(t,"Apagar "+ids.length+" para todos? Não tem volta",function(){api("POST","/chat/canais/apagar",{canais:ids}).then(function(){toast(ids.length+(ids.length===1?" conversa apagada":" conversas apagadas")+" para toda a equipe.",4000);depoisDeMexer(ids)}).catch(function(x){toast(x.message,5000);desenhaCanais()})})},true);
+document.addEventListener("change",function(e){var t=e.target;
+  if(t.id==="cht-chord"){CHT.ordCanais=t.value;try{localStorage.setItem("spy_chat_ordcanais",t.value)}catch(x){}desenhaCanais();return}
+  if(t.id!=="cht-chtodas")return;CHT.selCanais={};if(t.checked)selecionaveis().forEach(function(c){CHT.selCanais[c.canal]=1});desenhaCanais()});
+function abrirCanal(canal,inicio){sairSelecao();if(!canal){CHT.canal=null;CHT.msgs=[];$("cht-tit").textContent="Nenhum canal aberto";$("cht-sub").textContent="";$("cht-msgs").innerHTML="<div class=\"chat-vazio\">🙈<br>Todos os canais estão ocultos.<br>Toque em <b>Ver canais ocultos</b> para mostrar de novo.</div>";return}CHT.canal=canal;CHT.ult=0;CHT.msgs=[];var cel=matchMedia("(max-width:900px)").matches;
   $("cht").classList.toggle("em-conv",!(inicio&&canal==="geral"&&cel));
   [].forEach.call(document.querySelectorAll("[data-canal]"),function(b){b.setAttribute("aria-current",b.dataset.canal===canal?"true":"false")});
   $("cht-msgs").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span></div>";
@@ -3924,7 +3946,7 @@ function desenhaMsgs(rolar){var box=$("cht-msgs"),l=CHT.msgs.slice(),h="",ultDia
   box.innerHTML=h;
   if(rolar)box.scrollTop=CHT.recentes?0:box.scrollHeight;else if(!CHT.recentes&&fundo)box.scrollTop=box.scrollHeight;else if(CHT.recentes&&topo<80)box.scrollTop=0;else box.scrollTop=topo;
   contaSel()}
-function novasMensagens(){if(!CHT.ult&&$("cht-msgs").querySelector(".carregando"))return;
+function novasMensagens(){if(!CHT.canal){carregarCanais();return}if(!CHT.ult&&$("cht-msgs").querySelector(".carregando"))return;
   api("GET","/chat/mensagens?canal="+encodeURIComponent(CHT.canal)+"&depois="+CHT.ult).then(function(r){if(r.mensagens.length){juntarMsgs(r.mensagens);desenhaMsgs(false)}}).catch(function(){});
   carregarCanais()}
 function botaoOrdem(){$("cht-ord").textContent=CHT.recentes?"↑ Recentes primeiro":"↓ Antigas primeiro";$("cht-ord").setAttribute("aria-pressed",CHT.recentes)}
@@ -3954,12 +3976,12 @@ function contaChat(){var t=$("cht-txt"),n=CHT.lim-t.value.length,c=$("cht-cont")
   $("cht-env").disabled=!t.value.trim();t.style.height="auto";t.style.height=Math.min(110,t.scrollHeight)+"px"}
 $("cht-txt").addEventListener("input",contaChat);
 $("cht-txt").addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("cht-form").requestSubmit?$("cht-form").requestSubmit():$("cht-form").dispatchEvent(new Event("submit",{cancelable:true}))}});
-$("cht-form").addEventListener("submit",function(e){e.preventDefault();var t=$("cht-txt"),txt=t.value.trim();if(!txt)return;var b=$("cht-env");b.disabled=true;
+$("cht-form").addEventListener("submit",function(e){e.preventDefault();var t=$("cht-txt"),txt=t.value.trim();if(!txt)return;if(!CHT.canal){toast("Escolha um canal ou mostre um canal oculto.",3500);return}var b=$("cht-env");b.disabled=true;
   api("POST","/chat/mensagens",{canal:CHT.canal,texto:txt}).then(function(m){t.value="";contaChat();juntarMsgs([m]);desenhaMsgs(true);carregarCanais();t.focus()})
   .catch(function(x){toast(x.message,5000);b.disabled=false})});
 $("cht-voltar").onclick=function(){sairSelecao();$("cht").classList.remove("em-conv");carregarCanais()};
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&CHT.selecionando)sairSelecao()});
-document.addEventListener("click",function(e){var c=e.target.closest("[data-canal]");if(c){if(CHT.selCanais){e.preventDefault();var k=c.dataset.canal;if(k!=="geral"&&CHT.canais.some(function(x){return x.canal===k})){if(CHT.selCanais[k])delete CHT.selCanais[k];else CHT.selCanais[k]=1;desenhaCanais()}return}abrirCanal(c.dataset.canal);return}
+document.addEventListener("click",function(e){var c=e.target.closest("[data-canal]");if(c){if(CHT.selCanais){e.preventDefault();var k=c.dataset.canal;if(CHT.canais.some(function(x){return x.canal===k})){if(CHT.selCanais[k])delete CHT.selCanais[k];else CHT.selCanais[k]=1;desenhaCanais()}return}if(CHT.verOcultos){CHT.selCanais={};CHT.selCanais[c.dataset.canal]=1;desenhaCanais();return}abrirCanal(c.dataset.canal);return}
   var a=e.target.closest("[data-apg]");if(a){if(!a.dataset.conf){a.dataset.conf="1";a.textContent="confirmar?";setTimeout(function(){if(a.isConnected){delete a.dataset.conf;a.textContent="apagar"}},3000);return}
     api("DELETE","/chat/mensagens/"+a.dataset.apg).then(function(){var id=+a.dataset.apg;CHT.msgs.forEach(function(m){if(m.id===id){m.apagada=true;m.texto=null}});desenhaMsgs(false);carregarCanais()}).catch(function(x){toast(x.message,4000)});return}
   var l=e.target.closest("[data-chatlic]");if(l){var card=l.closest("[data-id]");if(!card)return;var obj=card.querySelector(".c-tit");CHT.canal=card.dataset.id;CHT.titulo=obj?obj.textContent:"Licitação";show("cht")}});

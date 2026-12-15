@@ -1582,8 +1582,11 @@ def _canal(canal: str) -> str:
 
 
 @app.get("/chat/canais", tags=["chat"])
-def canais_do_chat(u: Usuario):
-    return {"canais": chat.canais(banco(), _chave_empresa(u["uid"]), u["uid"]), "limite": chat.LIMITE}
+def canais_do_chat(u: Usuario, ocultos: bool = False):
+    emp = _chave_empresa(u["uid"])
+    return {"canais": chat.canais(banco(), emp, u["uid"], ocultos=ocultos), "limite": chat.LIMITE,
+            "n_ocultos": 0 if ocultos else len(chat.canais(banco(), emp, u["uid"], ocultos=True)),
+            "pode_apagar": bool(u.get("gestor") or u.get("adm"))}
 
 
 @app.get("/chat/nao-lidas", tags=["chat"])
@@ -1610,9 +1613,23 @@ class ApagarCanais(BaseModel):
     canais: list[str]
 
 
+@app.post("/chat/canais/ocultar", tags=["chat"])
+def ocultar_canais(dados: ApagarCanais, u: Usuario):
+    """Esconde canais só da sua lista (voltam se chegar mensagem nova)."""
+    return {"ocultos": chat.ocultar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais], u["uid"])}
+
+
+@app.post("/chat/canais/mostrar", tags=["chat"])
+def mostrar_canais(dados: ApagarCanais, u: Usuario):
+    return {"mostrados": chat.mostrar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais], u["uid"])}
+
+
 @app.post("/chat/canais/apagar", tags=["chat"])
 def apagar_canais(dados: ApagarCanais, u: Usuario):
-    return chat.apagar_canais(banco(), _chave_empresa(u["uid"]), dados.canais, u["uid"], bool(u.get("gestor") or u.get("adm")))
+    """Apaga a conversa inteira dos canais para toda a equipe. Só quem cuida da conta."""
+    if not (u.get("gestor") or u.get("adm")):
+        raise HTTPException(403, "Só o gestor da conta apaga conversas. Você pode ocultar da sua lista.")
+    return {"apagados": chat.apagar_canais(banco(), _chave_empresa(u["uid"]), [_canal(c) for c in dados.canais])}
 
 
 class MensagemChat(BaseModel):
