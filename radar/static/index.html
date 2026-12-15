@@ -950,6 +950,21 @@ html[data-tema="escuro"] .tag.seg{color:#c2b4ff;background:rgba(124,92,255,.2)}
 .pre-faixa i{position:absolute;top:-1px;bottom:-1px;background:var(--primary-soft);border:1px solid var(--primary);border-radius:99px}
 .pre-faixa em{position:absolute;top:-4px;width:3px;height:16px;background:var(--primary);border-radius:2px}
 .pre-sec{margin:20px 0 8px;font-size:1rem}
+.pre-modo{margin:0 0 12px}
+.forn-form{grid-template-columns:1fr 170px auto}
+@media (max-width:700px){.forn-form{grid-template-columns:1fr}}
+.forn-bt{width:100%;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;color:inherit;font:inherit;cursor:pointer}
+.forn-bt:hover{background:var(--primary-soft)}
+.forn-cab{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:14px 16px;margin-bottom:12px}
+.forn-cab b{font-size:1.05rem;display:block}.forn-cab small{display:block;color:var(--muted);font-size:.8rem;margin-top:2px}
+.forn-ata{padding:12px 14px;margin-bottom:10px}
+.fa-h{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;margin-bottom:8px}.fa-h small{display:block;color:var(--muted);font-size:.78rem}
+.fa-h .prazo{white-space:nowrap}
+.fa-p{display:flex;justify-content:space-between;gap:10px;margin-top:6px;align-items:center}
+.forn-lic{padding:12px 14px;border-bottom:1px solid var(--line)}.forn-lic:last-child{border-bottom:0}
+.fl-h{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}.fl-h small{display:block;color:var(--muted);font-size:.76rem}
+.forn-lic p{margin:6px 0;font-size:.88rem}.forn-lic ul{margin:6px 0;padding-left:18px;font-size:.84rem}
+.forn-lic .link,.forn-ata .link{font-weight:600;color:var(--primary);font-size:.85rem}
 .forn{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
 .forn:last-child{border-bottom:0}.forn .pos{font-weight:700;color:var(--muted)}
 .forn small{display:block;color:var(--muted);font-size:.76rem}.forn .v{text-align:right;font-size:.85rem}
@@ -1318,7 +1333,13 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
 <!-- ---------- ALERTAS ---------- -->
 <div id="v-pre" class="single" hidden>
   <h2 class="section-h">Preços e concorrentes</h2>
-  <p class="section-p">Veja quanto o governo já pagou por um item e quem mais vence. Os dados vêm dos resultados homologados no PNCP e crescem a cada dia.</p>
+  <p class="section-p">Veja quanto o governo já pagou por um item e quem mais vence, ou pesquise um fornecedor pelo nome ou CNPJ para ver as licitações que ele venceu e as atas de registro de preço dele.</p>
+  <div class="seg3 pre-modo" role="group" aria-label="O que pesquisar"><button type="button" data-premodo="item" aria-pressed="true">Preço de um item</button><button type="button" data-premodo="forn" aria-pressed="false">Fornecedor</button></div>
+  <form class="panel pre-form forn-form" id="fornform" hidden>
+    <input class="ctl" id="fq" placeholder="Nome da empresa ou CNPJ" aria-label="Nome ou CNPJ do fornecedor" autocomplete="off">
+    <select class="ctl" id="fme" aria-label="Período"><option value="12">Últimos 12 meses</option><option value="24" selected>Últimos 24 meses</option><option value="36">Últimos 36 meses</option></select>
+    <button class="btn-primary" type="submit">Pesquisar</button>
+  </form>
   <form class="panel pre-form" id="preform">
     <input class="ctl" id="pq" placeholder="Ex.: pneu 275/80, papel A4, merenda, notebook" aria-label="Item">
     <select class="ctl" id="puf" aria-label="Estado"><option value="">Brasil todo</option></select>
@@ -1326,6 +1347,7 @@ body:has(#login:not([hidden])){padding-bottom:0;background:#071726}
     <button class="btn-primary" type="submit">Pesquisar</button>
   </form>
   <div id="pres"><div class="panel empty"><b>Digite um item para começar</b>Ex.: "cimento", "gasolina", "luva nitrílica".</div></div>
+  <div id="fres" hidden><div class="panel empty"><b>Digite o nome ou o CNPJ do fornecedor</b>Com o CNPJ, o Spy consulta direto no governo todas as licitações que ele venceu e as atas de registro de preço dele, vigentes e vencidas.</div></div>
 </div>
 
 <div id="v-ale" class="single" hidden>
@@ -2670,11 +2692,57 @@ function pesquisarPrecos(){
     h+="<p class=\"muted\" style=\"margin:0\">Preço por <b>"+esc(e.unidade)+"</b>, em "+e.n+" resultado"+(e.n>1?"s":"")+". A faixa azul mostra onde fica a metade dos preços pagos ("+moeda(e.quartil_baixo)+" a "+moeda(e.quartil_alto)+").</p>";
     h+="<div class=\"pre-faixa\"><i style=\"left:"+pos(e.quartil_baixo)+"%;right:"+(100-pos(e.quartil_alto))+"%\"></i><em style=\"left:calc("+pos(e.mediana)+"% - 1px)\"></em></div>";
     h+="<h3 class=\"pre-sec\">Quem mais vence</h3><div class=\"panel\">"+(c.fornecedores.length?c.fornecedores.slice(0,10).map(function(f,i){
-      return"<div class=\"forn\"><span class=\"pos\">"+(i+1)+"º</span><div><b>"+esc(f.nome)+"</b><small>"+(f.cnpj?esc(f.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"))+" · ":"")+(f.porte?esc(f.porte)+" · ":"")+(f.ufs||[]).join(", ")+"</small></div>"+
+      return"<div class=\"forn\"><span class=\"pos\">"+(i+1)+"º</span><div><b>"+(f.cnpj&&f.cnpj.length===14?"<button type=\"button\" class=\"link\" data-forn=\""+esc(f.cnpj)+"\" title=\"Ver licitações vencidas e atas deste fornecedor\">"+esc(f.nome)+"</button>":esc(f.nome))+"</b><small>"+(f.cnpj?esc(f.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"))+" · ":"")+(f.porte?esc(f.porte)+" · ":"")+(f.ufs||[]).join(", ")+"</small></div>"+
       "<div class=\"v\"><b>"+f.licitacoes+" vitória"+(f.licitacoes>1?"s":"")+"</b><small>"+moeda(f.valor)+(f.desconto!=null?" · "+qtd(f.desconto)+"% desc.":"")+"</small></div></div>"}).join(""):"<div class=\"empty\">Sem fornecedores identificados.</div>")+"</div>";
     h+="<h3 class=\"pre-sec\">Últimos preços pagos</h3><div class=\"panel it-wrap\"><table class=\"it-tab\"><thead><tr><th>Data</th><th>Item</th><th>Órgão</th><th>Vencedor</th><th>Valor unit.</th></tr></thead><tbody>"+
       p.itens.slice(0,40).map(function(x){return"<tr><td>"+(x.data?x.data.split("-").reverse().join("/"):"—")+"</td><td>"+esc(x.descricao)+"<small class=\"muted\" style=\"display:block\">"+qtd(x.quantidade)+" "+esc(x.unidade||"")+"</small></td><td>"+esc(x.orgao_nome||"")+(x.uf?" <small class=\"muted\">"+esc([x.municipio,x.uf].filter(Boolean).join("/"))+"</small>":"")+"</td><td>"+esc(x.fornecedor_nome||"—")+"</td><td class=\"n\">"+(x.link?"<a href=\""+esc(x.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">"+moeda(x.valor_unitario)+"</a>":moeda(x.valor_unitario))+"</td></tr>"}).join("")+"</tbody></table></div>";
     $("pres").innerHTML=h}).catch(function(x){$("pres").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+/* ---------- raio-x de fornecedor: licitações vencidas e atas de registro de preço ---------- */
+var FORN={cnpj:null};
+function modoPre(m){[].forEach.call(document.querySelectorAll("[data-premodo]"),function(b){b.setAttribute("aria-pressed",String(b.dataset.premodo===m))});
+  $("preform").hidden=m!=="item";$("fornform").hidden=m!=="forn";$("pres").hidden=m!=="item";$("fres").hidden=m!=="forn";
+  (m==="forn"?$("fq"):$("pq")).focus()}
+function cnpjFmt(d){return String(d||"").replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5")}
+function pesquisarFornecedor(){
+  var q=$("fq").value.trim(),d=soNum(q);
+  if(d.length===14&&d.length===q.replace(/[\s.\/-]/g,"").length){abrirFornecedor(d);return}
+  if(q.length<3){$("fres").innerHTML="<div class=\"panel empty\"><b>Digite pelo menos 3 letras do nome ou o CNPJ</b></div>";return}
+  $("fres").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Procurando fornecedores…</div>";
+  api("GET","/fornecedores?q="+encodeURIComponent(q)).then(function(l){
+    if(!l.length){$("fres").innerHTML="<div class=\"panel empty\"><b>Não achei “"+esc(q)+"” pelo nome</b>A busca por nome usa os fornecedores que já apareceram nos resultados guardados pelo Spy. <b>Digite o CNPJ</b> para consultar direto no governo.</div>";return}
+    $("fres").innerHTML="<h3 class=\"pre-sec\">Escolha o fornecedor</h3><div class=\"panel\">"+l.map(function(f){
+      return"<button type=\"button\" class=\"forn forn-bt\" data-forn=\""+esc(f.cnpj)+"\"><span class=\"pos\">›</span><div><b>"+esc(f.nome||"Sem nome")+"</b><small>"+esc(f.cnpj_fmt)+(f.porte?" · "+esc(f.porte):"")+"</small></div><div class=\"v\"><b>"+f.n+" vitória"+(f.n>1?"s":"")+"</b><small>"+(f.ultima?"última "+dBr(f.ultima):"")+"</small></div></button>"}).join("")+"</div>"
+  }).catch(function(x){$("fres").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+function abrirFornecedor(cnpj,atualizar){
+  FORN.cnpj=cnpj;show("pre");modoPre("forn");if($("fq").value.trim()===""||soNum($("fq").value)!==cnpj&&!atualizar)$("fq").value=cnpjFmt(cnpj);
+  $("fres").innerHTML="<div class=\"carregando\"><span class=\"spin\"></span> Consultando o Compras.gov.br e o PNCP… pode levar até 1 minuto.</div>";
+  api("GET","/fornecedores/"+cnpj+"?meses="+$("fme").value+(atualizar?"&atualizar=true":"")).then(desenhaFornecedor)
+  .catch(function(x){$("fres").innerHTML="<div class=\"panel empty\"><b>Não deu certo</b>"+esc(x.message)+"</div>"})}
+function desenhaFornecedor(f){
+  var r=f.resumo,h="<div class=\"panel forn-cab\"><div><b>"+esc(f.nome||"Fornecedor")+"</b><small>CNPJ "+esc(f.cnpj_fmt)+(f.porte?" · "+esc(f.porte):"")+(r.me_epp?" · usou benefício de ME/EPP":"")+"</small>"+
+    (r.ufs.length?"<small>Onde vence: "+r.ufs.map(function(u){return esc(u[0])+" ("+u[1]+")"}).join(", ")+"</small>":"")+"</div>"+
+    "<button type=\"button\" class=\"btn sm\" data-fornatu=\""+esc(f.cnpj)+"\" title=\"Consulta o governo de novo agora\">↻ Atualizar</button></div>";
+  h+="<div class=\"pre-kpis\"><div class=\"panel k\"><small>Licitações vencidas</small><b>"+r.licitacoes+"</b></div><div class=\"panel k\"><small>Valor vencido</small><b>"+moedaCurta(r.valor_vencido)+"</b></div>"+
+    "<div class=\"panel k\"><small>Atas vigentes</small><b>"+r.atas_vigentes+" de "+r.atas+"</b></div><div class=\"panel k\"><small>Valor em atas vigentes</small><b>"+moedaCurta(r.valor_atas_vigentes)+"</b></div></div>";
+  (f.avisos||[]).forEach(function(a){h+="<div class=\"aviso\">"+esc(a)+"</div>"});
+  h+="<h3 class=\"pre-sec\">Atas de registro de preço</h3>"+(f.atas.length?f.atas.map(function(a){
+    return"<div class=\"panel forn-ata\"><div class=\"fa-h\"><div><b>Ata "+esc(a.numero||"")+" · "+esc(a.orgao||"Órgão não informado")+"</b><small>"+(a.modalidade?esc(a.modalidade)+" · ":"")+(a.compra?"compra "+esc(a.compra)+" · ":"")+"vigência "+dBr(a.vigencia_inicio)+" a "+dBr(a.vigencia_fim)+"</small></div>"+
+      "<span class=\"prazo "+(a.vigente?"ok":"urg")+"\">"+(a.vigente?"Vigente":"Vencida")+"</span></div>"+
+      "<div class=\"it-wrap\"><table class=\"it-tab\"><thead><tr><th>Item</th><th>Qtd.</th><th>Valor unit.</th><th>Total</th></tr></thead><tbody>"+a.itens.map(function(i){
+        return"<tr><td>"+esc(i.descricao||"Item "+(i.numero||""))+(i.empenhado?"<small class=\"muted\" style=\"display:block\">já empenhado: "+qtd(i.empenhado)+"</small>":"")+"</td><td>"+qtd(i.quantidade)+"</td><td>"+moeda(i.valor_unitario)+"</td><td>"+moeda(i.valor_total)+"</td></tr>"}).join("")+"</tbody></table></div>"+
+      "<div class=\"fa-p\"><small class=\"muted\">"+a.n_itens+" item"+(a.n_itens>1?"s":"")+" · total "+moeda(a.valor)+"</small>"+(a.link?"<a class=\"link\" href=\""+esc(a.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Ver no PNCP ↗</a>":"")+"</div></div>"}).join("")
+    :"<div class=\"panel empty\">Nenhuma ata de registro de preço no período.</div>");
+  h+="<h3 class=\"pre-sec\">Licitações vencidas</h3>"+(f.licitacoes.length?"<div class=\"panel\">"+f.licitacoes.map(function(g){
+    return"<div class=\"forn-lic\"><div class=\"fl-h\"><div><small>"+dBr(g.data)+(g.municipio||g.uf?" · "+esc([g.municipio,g.uf].filter(Boolean).join(" / ")):"")+(g.srp?" · registro de preços":"")+"</small><b>"+esc(g.orgao||"Órgão não informado")+"</b></div><b class=\"v\">"+moeda(g.valor)+"</b></div>"+
+      (g.objeto?"<p>"+esc(g.objeto)+"</p>":"")+
+      (g.itens.some(function(i){return i.descricao})?"<ul>"+g.itens.filter(function(i){return i.descricao}).map(function(i){return"<li>"+esc(i.descricao)+" — "+qtd(i.quantidade)+" "+esc(i.unidade||"")+" a "+moeda(i.valor_unitario)+"</li>"}).join("")+(g.n_itens>g.itens.length?"<li class=\"muted\">e mais "+(g.n_itens-g.itens.length)+" item(ns)</li>":"")+"</ul>":"<small class=\"muted\">"+g.n_itens+" item"+(g.n_itens>1?"s":"")+" vencido"+(g.n_itens>1?"s":"")+"</small>")+
+      (g.link?"<a class=\"link\" href=\""+esc(g.link)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Ver no PNCP ↗</a>":"")+"</div>"}).join("")+"</div>"
+    :"<div class=\"panel empty\">Nenhuma licitação vencida no período.</div>");
+  h+="<p class=\"muted\" style=\"font-size:.8rem;margin-top:14px\">Fontes: Compras.gov.br e PNCP (Lei 14.133). Licitações antigas, da Lei 8.666, e atas fora do Compras.gov.br podem não aparecer. Consulta de "+dtBr((f.atualizado_em||"").replace("T"," ")).split(" às")[0]+".</p>";
+  $("fres").innerHTML=h}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-premodo],[data-forn],[data-fornatu]");if(!b)return;
+  if(b.dataset.premodo)modoPre(b.dataset.premodo);else if(b.dataset.forn)abrirFornecedor(b.dataset.forn);else abrirFornecedor(b.dataset.fornatu,true)});
+$("fornform").addEventListener("submit",function(e){e.preventDefault();pesquisarFornecedor()});
 document.addEventListener("click",function(e){var b=e.target.closest("[data-prebusca]");if(!b)return;fecharModal();show("pre");$("pq").value=b.dataset.prebusca;pesquisarPrecos()});
 
 /* ---------- checklist de habilitação, resumo diário e duas etapas ---------- */

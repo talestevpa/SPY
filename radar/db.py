@@ -180,6 +180,20 @@ CREATE TABLE IF NOT EXISTS analises (
     criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- consultas de fornecedor (licitações vencidas e atas) guardadas por algumas horas
+CREATE TABLE IF NOT EXISTS fornecedor_cache (
+    cnpj       TEXT NOT NULL,
+    meses      INTEGER NOT NULL,
+    dados      TEXT NOT NULL,
+    buscado_em TEXT NOT NULL,
+    PRIMARY KEY (cnpj, meses)
+);
+-- objeto/órgão/cidade das compras do PNCP já consultadas
+CREATE TABLE IF NOT EXISTS compras_cache (
+    id    TEXT PRIMARY KEY,
+    dados TEXT NOT NULL
+);
+
 -- CNPJs da empresa (matriz e filiais), conferidos na Receita toda semana
 CREATE TABLE IF NOT EXISTS cnpjs (
     id            INTEGER PRIMARY KEY,

@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, habilitacao, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -293,6 +293,27 @@ def quem_vence(u: Usuario, q: str | None = None, segmento: str | None = None, uf
     """Fornecedores que mais vencem, por item, segmento e estado."""
     _exige(u, "licitacoes")
     return itens.concorrentes(banco(), q, segmento, uf, max(1, min(meses, 60)))
+
+
+@app.get("/fornecedores", tags=["licitações"])
+def buscar_fornecedores(u: Usuario, q: str):
+    """Fornecedores pelo nome (os que o Spy já conhece) ou começo do CNPJ."""
+    _exige(u, "licitacoes")
+    if len((q or "").strip()) < 3:
+        raise HTTPException(422, "Escreva pelo menos 3 letras do nome")
+    return fornecedores.buscar_nomes(banco(), q)
+
+
+@app.get("/fornecedores/{cnpj}", tags=["licitações"])
+def raio_x_fornecedor(cnpj: str, u: Usuario, meses: int = 24, atualizar: bool = False):
+    """Licitações que o fornecedor venceu e atas de registro de preço dele (Compras.gov.br / PNCP)."""
+    _exige(u, "licitacoes")
+    try:
+        return fornecedores.raio_x(banco(), cnpj, meses, atualizar)
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    except fornecedores.Falha as e:
+        raise HTTPException(502, str(e))
 
 
 @app.get("/perfil", tags=["licitações"])
