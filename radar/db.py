@@ -443,6 +443,8 @@ class Banco:
             self._migrar(c)
             from .assinaturas import preparar   # venda do Spy: empresas assinantes e cobranças
             preparar(c)
+            from . import chat   # chat interno de cada empresa
+            chat.preparar(c)
 
     @staticmethod
     def _migrar(c):

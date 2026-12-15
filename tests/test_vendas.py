@@ -90,6 +90,7 @@ class TesteVenda(unittest.TestCase):
         for p in self.ps:
             p.start()
         self.m._CADASTROS.clear()
+        self.m._CNPJS_CONSULTADOS.clear()
 
     def tearDown(self):
         for p in self.ps:
@@ -98,7 +99,7 @@ class TesteVenda(unittest.TestCase):
         self.dir.cleanup()
 
     def cred(self, uid):
-        return type("C", (), {"credentials": auth.criar_token(uid, False, "s", 1)})()
+        return type("C", (), {"credentials": self.m._nova_sessao(uid, False, 1)})()
 
     def req(self, caminho):
         return type("R", (), {"url": type("U", (), {"path": caminho})(), "client": None})()
@@ -212,3 +213,170 @@ class TesteVenda(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(REAL, "rodando com FastAPI de verdade")
+class TesteAmbienteEPlanoAnual(TesteVenda):
+    """Cada CNPJ tem o seu ambiente: a equipe vê os mesmos dados; outra empresa não vê nada."""
+    test_fluxo_completo = test_clientes_antigos_e_admin = test_sem_chave_do_asaas = None
+
+    def entrar(self, email):
+        uid = auth.autenticar(self.b, email, "segredo123")["id"]
+        return self.m.usuario_atual(self.req("/x"), self.cred(uid))
+
+    def test_ambiente_por_cnpj(self):
+        m = self.m
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Maria Souza", email="maria@emp.com", cpf=CPF, cnpj=CNPJ, senha="segredo123", aceite=True), self.req("/"))
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Outra Dona", email="o@b.com", cpf="39053344705", cnpj="11444777000161",
+                                              senha="segredo123", aceite=True), self.req("/"))
+        dona = self.entrar("maria@emp.com")
+        m.novo_membro(m.NovoMembro(nome="Ana Lima", email="ana@emp.com", cpf="11144477735", senha="segredo123"), dona)
+        with self.b.escrita() as con:
+            con.execute("UPDATE usuarios SET trocar_senha=0")
+        ana, outra = self.entrar("ana@emp.com"), self.entrar("o@b.com")
+        self.assertEqual(ana["amb"], dona["uid"])
+        m.criar_contato(m.NovoContato(nome="Fornecedor", whatsapp="88999990000"), ana)
+        self.assertEqual(len(m.listar_contatos(dona)), 1)     # a equipe compartilha
+        self.assertEqual(len(m.listar_contatos(outra)), 0)    # outra empresa não vê
+        # passar a conta para a Ana leva os dados junto
+        m.passar_responsavel(ana["uid"], dona)
+        ana, dona = self.entrar("ana@emp.com"), self.entrar("maria@emp.com")
+        self.assertTrue(ana["gestor"])
+        self.assertEqual(dona["amb"], ana["uid"])
+        self.assertEqual(len(m.listar_contatos(dona)), 1)
+        # o administrador remove a responsável: a conta passa para a outra pessoa, sem perder dados
+        m.remover_usuario(ana["uid"], self.adm)
+        dona = self.entrar("maria@emp.com")
+        self.assertTrue(dona["gestor"])
+        self.assertEqual(len(m.listar_contatos(dona)), 1)
+
+    def test_plano_anual(self):
+        m = self.m
+        m.ajustes_vendas({"valor": 150, "valor_anual": 1500}, self.adm)
+        self.assertEqual(m.plano_publico()["planos"]["desconto_anual"], 17)
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Maria Souza", email="maria@emp.com", cpf=CPF, cnpj=CNPJ, senha="segredo123", aceite=True), self.req("/"))
+        u = self.entrar("maria@emp.com")
+        r = m.assinar(u, m.EscolhaPlano(ciclo="anual"))
+        sub = [c for c in self.asaas.chamadas if c[1] == "/subscriptions"][-1][2]
+        self.assertEqual((r["ciclo"], sub["cycle"], sub["value"]), ("anual", "YEARLY", 1500.0))
+        tok = assinaturas.ajustes(self.b)["webhook_token"]
+        pag = dict(self.asaas.pagamentos[-1], status="RECEIVED", paymentDate=sub["nextDueDate"])
+        m.aviso_asaas({"event": "PAYMENT_RECEIVED", "payment": pag}, tok)
+        a = m.minha_assinatura(u)
+        self.assertEqual((a["empresa"]["pago_ate"], a["ciclo"]), ("2027-12-22", "anual"))   # 12 meses depois do fim do teste
+        self.assertIn("anual", a["situacao"]["mensagem"])
+        self.assertEqual(m.painel_vendas(self.adm)["receita_mensal"], 125.0)
+        # cobrança avulsa só libera acesso se marcar os meses
+        m.cobranca_avulsa(CNPJ, m.Avulsa(valor=300, vencimento="2026-12-30", descricao="Implantação"), self.adm)
+        m.aviso_asaas({"event": "PAYMENT_RECEIVED", "payment": {"id": "pay_av", "value": 300, "dueDate": "2026-12-30", "status": "RECEIVED",
+                                                                 "externalReference": CNPJ}}, tok)
+        self.assertEqual(m.minha_assinatura(u)["empresa"]["pago_ate"], "2027-12-22")
+
+    def test_cnpj_no_cadastro(self):
+        m = self.m
+        with mock.patch.object(m.cadastro, "consultar_cnpj", return_value={"razao_social": "EXEMPLO LTDA", "nome_fantasia": "EXEMPLO",
+                                                                             "cidade": "Sobral", "uf": "CE", "situacao": "ATIVA"}):
+            r = m.consultar_cnpj_cadastro("11.222.333/0001-81", self.req("/"))
+        self.assertEqual((r["razao_social"], r["ativa"], r["ja_tem_conta"]), ("EXEMPLO LTDA", True, False))
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Maria Souza", email="maria@emp.com", cpf=CPF, cnpj=CNPJ, senha="segredo123", aceite=True), self.req("/"))
+        self.assertTrue(m.consultar_cnpj_cadastro(CNPJ, self.req("/"))["ja_tem_conta"])
+        u = self.entrar("maria@emp.com")
+        self.assertEqual(m.eu(u)["empresa_nome"], "EXEMPLO")
+        self.assertEqual(m.ver_empresa(u)["dados"]["razao_social"], "EXEMPLO LTDA")
+        with mock.patch.object(m.cadastro, "consultar_cnpj", return_value={"razao_social": "VELHA LTDA", "situacao": "BAIXADA"}):
+            self.assertFalse(m.consultar_cnpj_cadastro("11444777000161", self.req("/"))["ativa"])
+        with self.assertRaises(m.HTTPException):
+            m.cadastrar_empresa(m.CadastroEmpresa(nome="Beto Reis", email="b@b.com", cpf="39053344705", cnpj="11444777000161",
+                                                  senha="segredo123", aceite=True), self.req("/"))
+
+
+@unittest.skipIf(REAL, "rodando com FastAPI de verdade")
+class TesteAparelhosPlanosChat(TesteVenda):
+    test_fluxo_completo = test_clientes_antigos_e_admin = test_sem_chave_do_asaas = None
+
+    def setUp(self):
+        super().setUp()
+        m = self.m
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Maria Souza", email="maria@emp.com", cpf=CPF, cnpj=CNPJ, senha="segredo123", aceite=True), self.req("/"))
+        self.uid = auth.autenticar(self.b, "maria@emp.com", "segredo123")["id"]
+
+    def test_um_aparelho_por_vez(self):
+        m = self.m
+        t1 = m._nova_sessao(self.uid, False, 1)
+        c1 = type("C", (), {"credentials": t1})()
+        m.usuario_atual(self.req("/x"), c1)
+        t2 = m._nova_sessao(self.uid, False, 1)          # entrou em outro aparelho
+        with self.assertRaises(m.HTTPException) as e:
+            m.usuario_atual(self.req("/x"), c1)
+        self.assertIn("outro aparelho", e.exception.detail)
+        u2 = m.usuario_atual(self.req("/x"), type("C", (), {"credentials": t2})())
+        self.assertEqual(len(m.meus_aparelhos(u2)["aparelhos"]), 1)
+        m.ajustes_vendas({"aparelhos": 2}, self.adm)       # o dono do Spy libera 2 aparelhos
+        t3 = m._nova_sessao(self.uid, False, 1)
+        m.usuario_atual(self.req("/x"), type("C", (), {"credentials": t2})())
+        m.usuario_atual(self.req("/x"), type("C", (), {"credentials": t3})())
+        # login antigo (sem sessão) de cliente não vale mais
+        with self.assertRaises(m.HTTPException):
+            m.usuario_atual(self.req("/x"), type("C", (), {"credentials": auth.criar_token(self.uid, False, "s", 1)})())
+        m.sair_deste_aparelho(u2)
+        with self.assertRaises(m.HTTPException):
+            m.usuario_atual(self.req("/x"), type("C", (), {"credentials": t2})())
+
+    def test_planos_por_usuarios(self):
+        m = self.m
+        with self.assertRaises(m.HTTPException):
+            m.ajustes_vendas({"faixas": [{"nome": "Solo", "usuarios": 1, "mensal": 0}]}, self.adm)
+        m.ajustes_vendas({"faixas": [{"nome": "Solo", "usuarios": 1, "mensal": 99, "anual": 990},
+                                     {"nome": "Equipe", "usuarios": 3, "mensal": "199,90", "anual": 1990},
+                                     {"nome": "Empresa", "usuarios": 10, "mensal": 399, "anual": 3990}]}, self.adm)
+        pl = m.plano_publico()["planos"]["faixas"]
+        self.assertEqual([(f["nome"], f["usuarios"], f["mensal"], f["desconto_anual"]) for f in pl],
+                         [("Solo", 1, 99.0, 17), ("Equipe", 3, 199.9, 17), ("Empresa", 10, 399.0, 17)])
+        u = self.m.usuario_atual(self.req("/x"), self.cred(self.uid))
+        self.assertEqual(m.minha_equipe(u)["max_usuarios"], 10)           # no teste vale o maior plano
+        m.novo_membro(m.NovoMembro(nome="Ana Lima", email="ana@emp.com", cpf="11144477735", senha="segredo123"), u)
+        with self.assertRaises(m.HTTPException) as e:                     # 2 usuários não cabem no Solo
+            m.assinar(u, m.EscolhaPlano(ciclo="mensal", faixa="u1"))
+        self.assertIn("2 usuários", e.exception.detail)
+        r = m.assinar(u, m.EscolhaPlano(ciclo="anual", faixa="u3"))
+        sub = [c for c in self.asaas.chamadas if c[1] == "/subscriptions"][-1][2]
+        self.assertEqual((r["faixa"], sub["value"], sub["cycle"]), ("u3", 1990.0, "YEARLY"))
+        self.assertEqual(m.minha_equipe(u)["max_usuarios"], 3)
+        m.novo_membro(m.NovoMembro(nome="Beto Reis", email="beto@emp.com", cpf="39053344705", senha="segredo123"), u)
+        with self.assertRaises(m.HTTPException):                          # passou do plano Equipe
+            m.novo_membro(m.NovoMembro(nome="Caio Dias", email="caio@emp.com", cpf="86288366757", senha="segredo123"), u)
+        # muda para o plano maior no mesmo ciclo: só atualiza o valor no Asaas
+        m.assinar(u, m.EscolhaPlano(ciclo="anual", faixa="u10"))
+        self.assertIn(("PUT", "/subscriptions/sub_1", {"value": 3990.0, "updatePendingPayments": True}), self.asaas.chamadas)
+
+    def test_chat(self):
+        m = self.m
+        u = m.usuario_atual(self.req("/x"), self.cred(self.uid))
+        m.novo_membro(m.NovoMembro(nome="Ana Lima", email="ana@emp.com", cpf="11144477735", senha="segredo123"), u)
+        ana = m.usuario_atual(self.req("/x"), self.cred(auth.autenticar(self.b, "ana@emp.com", "segredo123")["id"]))
+        with self.assertRaises(m.HTTPException):
+            m.enviar_mensagem(m.MensagemChat(texto="x" * 141), u)          # passou de 140 caracteres
+        m.enviar_mensagem(m.MensagemChat(texto="Bom dia, equipe!"), u)
+        self.assertEqual(m.chat_nao_lidas(ana)["nao_lidas"], 1)
+        r = m.mensagens_do_chat(ana)
+        self.assertEqual((r["mensagens"][0]["autor"], r["mensagens"][0]["minha"]), ("Maria Souza", False))
+        self.assertEqual(m.chat_nao_lidas(ana)["nao_lidas"], 0)
+        with self.assertRaises(m.HTTPException):
+            m.enviar_mensagem(m.MensagemChat(canal="99999999000199-1-000001/2026", texto="oi"), u)   # licitação que não existe
+        with self.b.escrita() as con:
+            con.execute("INSERT INTO licitacoes (id, objeto) VALUES ('08348971000139-1-000010/2026', 'Merenda escolar')")
+        m.enviar_mensagem(m.MensagemChat(canal="08348971000139-1-000010/2026", texto="Vamos participar?"), ana)
+        canais = m.canais_do_chat(u)["canais"]
+        self.assertEqual([(c["canal"], c["nao_lidas"]) for c in canais], [("geral", 0), ("08348971000139-1-000010/2026", 1)])
+        self.assertEqual(canais[1]["titulo"], "Merenda escolar")
+        # outra empresa não vê nada
+        m.cadastrar_empresa(m.CadastroEmpresa(nome="Outra Dona", email="o@b.com", cpf="39053344705", cnpj="11444777000161",
+                                              senha="segredo123", aceite=True), self.req("/"))
+        outra = m.usuario_atual(self.req("/x"), self.cred(auth.autenticar(self.b, "o@b.com", "segredo123")["id"]))
+        self.assertEqual(m.mensagens_do_chat(outra)["mensagens"], [])
+        # apagar: a própria pessoa (ou quem cuida da conta)
+        mid = m.mensagens_do_chat(u)["mensagens"][0]["id"]
+        with self.assertRaises(m.HTTPException):
+            m.apagar_mensagem(mid, ana)
+        m.apagar_mensagem(mid, u)
+        self.assertTrue(m.mensagens_do_chat(u)["mensagens"][0]["apagada"])

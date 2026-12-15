@@ -26,7 +26,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import acompanhamento, agenda, assinaturas, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, assinaturas, chat, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -88,6 +88,36 @@ def banco() -> Banco:
 bearer = HTTPBearer(auto_error=False)
 
 
+# ---------------------------------------------------------------- ambiente da empresa (um por CNPJ)
+# Carteira, contatos, documentação, certidões, dados da empresa e contratos ficam no "ambiente" da empresa:
+# guardados no nome de quem cuida da conta e vistos por toda a equipe do mesmo CNPJ.
+# Login, notificações, alertas de busca, sugestões e agenda continuam de cada pessoa.
+TABELAS_DA_EMPRESA = ("salvos", "contatos", "documentos", "empresa", "cnpjs", "carteira_arquivos", "checklists", "boletins")
+
+
+def _dono_do_ambiente(uid: int, cnpj: str | None, admin: bool = False) -> int:
+    if admin or not cnpj:
+        return uid
+    with banco().conexao() as con:
+        r = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND gestor=1 ORDER BY id LIMIT 1", (cnpj,)).fetchone()
+    return r[0] if r else uid
+
+
+def _amb(u: dict) -> int:
+    """Dono dos dados da empresa de quem está usando (o próprio usuário, se não tem empresa)."""
+    if u.get("amb"):
+        return u["amb"]
+    with banco().conexao() as con:
+        r = con.execute("SELECT id, cnpj, admin FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    return _dono_do_ambiente(r["id"], r["cnpj"], bool(r["admin"])) if r else u["uid"]
+
+
+def _passar_ambiente(con, de: int, para: int):
+    """Muda o dono dos dados da empresa (ex.: troca de responsável). O que já existir no destino fica."""
+    for t in TABELAS_DA_EMPRESA:
+        con.execute(f"UPDATE OR IGNORE {t} SET usuario_id=? WHERE usuario_id=?", (para, de))
+
+
 # com a assinatura vencida, a empresa ainda entra para ver a assinatura e pagar
 LIVRES_SEM_ASSINATURA = ("/auth/", "/assinatura", "/modulos")
 
@@ -101,10 +131,24 @@ def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials
         a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (r["cnpj"],)).fetchone() if r and r["cnpj"] and not r["admin"] else None
     if not r or not r["ativo"]:
         raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
+    sid = dados.get("sid")
+    if sid:
+        with banco().conexao() as con:
+            ses = con.execute("SELECT encerrada, motivo, ultimo_uso < datetime('now','-5 minutes') AS velho FROM sessoes WHERE sid=?",
+                              (sid,)).fetchone()
+        if not ses or ses["encerrada"]:
+            raise HTTPException(401, "Sua conta foi aberta em outro aparelho, por isso saiu daqui. Entre de novo para usar neste."
+                                if ses and ses["motivo"] == "outro_aparelho" else "Sua sessão terminou. Entre de novo.")
+        if ses["velho"]:
+            with banco().escrita() as con:
+                con.execute("UPDATE sessoes SET ultimo_uso=datetime('now') WHERE sid=?", (sid,))
+    elif not r["admin"]:
+        raise HTTPException(401, "Por segurança, entre de novo no Spy.")   # login antigo, de antes do controle de aparelhos
     dados["adm"] = bool(r["admin"])  # vale o que está no banco, não o que estava no token
     dados["_mods"] = auth.modulos_de(r)
     dados["gestor"] = bool(r["gestor"])
     dados["cnpj"] = r["cnpj"]
+    dados["amb"] = _dono_do_ambiente(r["id"], r["cnpj"], bool(r["admin"]))
     if a:
         s = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
         caminho = getattr(getattr(request, "url", None), "path", "") or ""
@@ -167,8 +211,40 @@ def saude():
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- sessões: uso simultâneo por aparelho
+
+def _aparelho(request) -> str:
+    ua = ""
+    try:
+        ua = request.headers.get("user-agent", "") if request is not None else ""
+    except Exception:
+        pass
+    so = ("iPhone" if "iPhone" in ua else "iPad" if "iPad" in ua else "Android" if "Android" in ua else
+          "Windows" if "Windows" in ua else "Mac" if "Mac OS" in ua else "Linux" if "Linux" in ua else "Aparelho")
+    nav = ("Edge" if "Edg/" in ua else "Chrome" if "Chrome" in ua else "Firefox" if "Firefox" in ua else
+           "Safari" if "Safari" in ua else "")
+    return f"{so} · {nav}" if nav else so
+
+
+def _nova_sessao(uid: int, admin: bool, horas: int, request=None) -> str:
+    """Abre a sessão deste aparelho. Passando do limite de aparelhos ao mesmo tempo, o mais antigo sai."""
+    sid = secrets.token_urlsafe(18)
+    ip = getattr(getattr(request, "client", None), "host", None)
+    limite = 0 if admin else int(assinaturas.ajustes(banco()).get("aparelhos") or 0)
+    with banco().escrita() as con:
+        con.execute("INSERT INTO sessoes (sid, usuario_id, aparelho, ip) VALUES (?, ?, ?, ?)", (sid, uid, _aparelho(request), ip))
+        if limite:
+            ativas = [r[0] for r in con.execute("SELECT sid FROM sessoes WHERE usuario_id=? AND encerrada=0 "
+                                                "ORDER BY ultimo_uso DESC, criada_em DESC", (uid,))]
+            sobram = [x for x in ativas if x != sid][:max(0, limite - 1)]
+            fora = [x for x in ativas if x != sid and x not in sobram]
+            for x in fora:
+                con.execute("UPDATE sessoes SET encerrada=1, motivo='outro_aparelho' WHERE sid=?", (x,))
+    return auth.criar_token(uid, admin, estado["segredo"], horas, sid)
+
+
 @app.post("/auth/login", tags=["login"])
-def login(dados: Login):
+def login(dados: Login, request: Request = None):
     u = auth.autenticar(banco(), dados.usuario, dados.senha)
     if not u:
         raise HTTPException(401, "E-mail ou senha incorretos")
@@ -184,7 +260,7 @@ def login(dados: Login):
     with banco().escrita() as con:
         con.execute("UPDATE usuarios SET ultimo_acesso=datetime('now') WHERE id=?", (u["id"],))
     horas = 24 * 30 if dados.lembrar else config.TOKEN_HORAS
-    token = auth.criar_token(u["id"], bool(u["admin"]), estado["segredo"], horas)
+    token = _nova_sessao(u["id"], bool(u["admin"]), horas, request)
     return {"token": token, "usuario": u.get("nome") or u.get("email") or u["usuario"], "admin": bool(u["admin"]),
             "expira_em_horas": horas, "trocar_senha": bool(u.get("trocar_senha"))}
 
@@ -219,7 +295,34 @@ def renovar_sessao(u: Usuario):
         r = con.execute("SELECT id, admin, ativo FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
     if not r or not r["ativo"]:
         raise HTTPException(401, "Seu acesso foi bloqueado. Fale com o administrador.")
-    return {"token": auth.criar_token(r["id"], bool(r["admin"]), estado["segredo"], 24 * 30)}
+    return {"token": auth.criar_token(r["id"], bool(r["admin"]), estado["segredo"], 24 * 30, u.get("sid"))}
+
+
+@app.post("/auth/sair", tags=["login"])
+def sair_deste_aparelho(u: Usuario):
+    with banco().escrita() as con:
+        con.execute("UPDATE sessoes SET encerrada=1, motivo='saiu' WHERE sid=?", (u.get("sid") or "",))
+    return {"ok": True}
+
+
+@app.get("/auth/aparelhos", tags=["login"])
+def meus_aparelhos(u: Usuario):
+    """Aparelhos conectados na conta agora."""
+    lim = 0 if u.get("adm") else int(assinaturas.ajustes(banco()).get("aparelhos") or 0)
+    with banco().conexao() as con:
+        l = [dict(r) for r in con.execute("SELECT sid, aparelho, criada_em, ultimo_uso FROM sessoes WHERE usuario_id=? AND encerrada=0 "
+                                          "ORDER BY ultimo_uso DESC", (u["uid"],))]
+    for x in l:
+        x["este"] = x.pop("sid") == u.get("sid")
+    return {"aparelhos": l, "limite": lim}
+
+
+@app.post("/auth/aparelhos/sair-outros", tags=["login"])
+def sair_dos_outros(u: Usuario):
+    with banco().escrita() as con:
+        n = con.execute("UPDATE sessoes SET encerrada=1, motivo='saiu' WHERE usuario_id=? AND encerrada=0 AND sid<>?",
+                        (u["uid"], u.get("sid") or "")).rowcount
+    return {"encerradas": n}
 
 
 @app.get("/auth/eu", tags=["login"])
@@ -231,9 +334,14 @@ def eu(u: Usuario):
     d = _pessoa(r)
     d["usuario"] = d.get("nome") or d.get("email") or d["usuario"]
     d["assinatura"] = None
+    d["empresa_nome"] = None
     if d.get("cnpj") and not d["admin"]:
         with banco().conexao() as con:
             a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (d["cnpj"],)).fetchone()
+            e = con.execute("SELECT dados FROM empresa WHERE usuario_id=?", (_dono_do_ambiente(d["id"], d["cnpj"]),)).fetchone()
+        ed = json.loads(e["dados"] or "{}") if e else {}
+        d["empresa_nome"] = (a and (a["nome_fantasia"] or a["razao_social"])) or ed.get("nome_fantasia") or ed.get("razao_social") \
+            or cadastro.fmt_cnpj(d["cnpj"])
         if a:
             d["assinatura"] = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
     return d
@@ -290,7 +398,7 @@ def pesquisar(
     )
     resultado = busca.pesquisar(banco(), f)
     with banco().conexao() as con:
-        salvos = {r[0] for r in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+        salvos = {r[0] for r in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (_amb(u),))}
     casam = itens.itens_que_casam(banco(), [x["id"] for x in resultado["itens"]], q) if q else {}
     for item in resultado["itens"]:
         item["salvo"] = item["id"] in salvos
@@ -330,7 +438,7 @@ def verificar_agora(id: str, u: Usuario):
     """Confere agora no PNCP (sem esperar a próxima rodada automática)."""
     _exige(u, "licitacoes")
     with banco().conexao() as con:
-        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], id)).fetchone():
+        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (_amb(u), id)).fetchone():
             raise HTTPException(404, "Essa licitação não está na sua carteira")
     try:
         novos = acompanhamento.verificar(banco(), id)
@@ -359,7 +467,7 @@ def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str |
                 with banco().conexao() as con:
                     ja = {x[0] for x in con.execute(
                         f"SELECT chave_externa FROM contratos WHERE empresa=? AND chave_externa IN ({','.join('?' * len(ids))})",
-                        [_chave_empresa(u["uid"]), *ids])}
+                        [_chave_empresa(_amb(u)), *ids])}
                 for i in r["itens"]:
                     i["importado"] = "pncp:" + i["id"] in ja
             return r
@@ -369,7 +477,7 @@ def licitacoes_passadas(u: Usuario, q: str, uf: str | None = None, esfera: str |
         log.info("Busca de passadas falhou: %s", e)
         raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
     with banco().conexao() as con:
-        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (_amb(u),))}
     for i in r["itens"]:
         i["salvo"] = i["id"] in salvos
     return r
@@ -451,7 +559,7 @@ def acompanhar_passada(dados: Acompanhar, u: Usuario):
         raise HTTPException(502, "O PNCP não respondeu agora. Tente de novo em instantes.")
     with banco().escrita() as con:
         con.execute("INSERT INTO salvos (usuario_id, licitacao_id, etapa, acompanhar, atualizado_em) VALUES (?, ?, 'analisando', 1, "
-                    "datetime('now')) ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET acompanhar=1", (u["uid"], dados.id))
+                    "datetime('now')) ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET acompanhar=1", (_amb(u), dados.id))
     try:
         acompanhamento.verificar(banco(), dados.id, avisar=False)
     except Exception as e:
@@ -647,7 +755,7 @@ def enviar_whatsapp(lic_id: str, dados: Envio, u: Usuario):
             ph = ",".join("?" * len(dados.contato_ids))
             for r in con.execute(
                 f"SELECT id, nome, whatsapp FROM contatos WHERE usuario_id=? AND id IN ({ph})",
-                [u["uid"], *dados.contato_ids],
+                [_amb(u), *dados.contato_ids],
             ):
                 destinos.append((r["id"], r["nome"], r["whatsapp"]))
     for n in dados.numeros:
@@ -724,7 +832,7 @@ def _salvos(uid: int) -> list[dict]:
 @app.get("/salvos/exportar", tags=["salvos"])
 def exportar_salvos(u: Usuario):
     _exige(u, "licitacoes")
-    itens = _salvos(u["uid"])
+    itens = _salvos(_amb(u))
     for x in itens:
         x["etapa"] = agenda.NOMES_ETAPAS.get(x.get("etapa"), x.get("etapa"))
     return _csv(itens, [("etapa", "Etapa"), ("responsavel", "Responsável"), ("nota", "Anotações")], "spy-funil")
@@ -734,7 +842,7 @@ def exportar_salvos(u: Usuario):
 def listar_salvos(u: Usuario):
     """Licitações da carteira (as vencidas ficam até o usuário apagar)."""
     _exige(u, "licitacoes")
-    return _salvos(u["uid"])
+    return _salvos(_amb(u))
 
 
 @app.post("/salvos", tags=["salvos"], status_code=201)
@@ -751,7 +859,7 @@ def salvar(dados: NovoSalvo, u: Usuario):
         con.execute(
             "INSERT INTO salvos (usuario_id, licitacao_id, nota, etapa, atualizado_em) VALUES (?, ?, ?, ?, datetime('now')) "
             "ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET nota=COALESCE(excluded.nota, nota)",
-            (u["uid"], dados.licitacao_id, dados.nota, etapa),
+            (_amb(u), dados.licitacao_id, dados.nota, etapa),
         )
     return {"ok": True}
 
@@ -775,7 +883,7 @@ def atualizar_salvo(lic_id: str, dados: AtualizaSalvo, u: Usuario):
         return {"ok": True}
     with banco().escrita() as con:
         n = con.execute(f"UPDATE salvos SET {', '.join(campos)}, atualizado_em=datetime('now') "
-                        "WHERE usuario_id=? AND licitacao_id=?", [*valores, u["uid"], lic_id]).rowcount
+                        "WHERE usuario_id=? AND licitacao_id=?", [*valores, _amb(u), lic_id]).rowcount
     if not n:
         raise HTTPException(404, "Essa licitação não está nas suas salvas")
     return {"ok": True}
@@ -805,7 +913,7 @@ def _apagar_da_carteira(uid: int, ids: list[str]) -> int:
 def remover_varias(dados: Remover, u: Usuario):
     """Apaga da carteira várias licitações de uma vez, com os arquivos e o checklist."""
     _exige(u, "licitacoes")
-    return {"ok": True, "removidas": _apagar_da_carteira(u["uid"], [str(x) for x in dados.ids][:1000])}
+    return {"ok": True, "removidas": _apagar_da_carteira(_amb(u), [str(x) for x in dados.ids][:1000])}
 
 
 class MudarEtapa(BaseModel):
@@ -825,7 +933,7 @@ def mudar_etapa_varias(dados: MudarEtapa, u: Usuario):
     ph = ",".join("?" * len(ids))
     with banco().escrita() as con:
         n = con.execute(f"UPDATE salvos SET etapa=?, atualizado_em=datetime('now') WHERE usuario_id=? AND licitacao_id IN ({ph})",
-                        [dados.etapa, u["uid"], *ids]).rowcount
+                        [dados.etapa, _amb(u), *ids]).rowcount
     return {"ok": True, "alteradas": n}
 
 
@@ -840,17 +948,17 @@ def boletim_da_semana(u: Usuario, semana: str | None = None):
         d = date.fromisoformat(semana) if semana else agenda.agora_br().date()
     except ValueError:
         raise HTTPException(422, "Data inválida")
-    b = carteira.boletim(banco(), u["uid"], carteira.segunda(d))
+    b = carteira.boletim(banco(), _amb(u), carteira.segunda(d))
     with banco().conexao() as con:
-        r = con.execute("SELECT whatsapp FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
-    return {**b, "texto": carteira.texto(b), "semanal": carteira.semanal(banco(), u["uid"]),
+        r = con.execute("SELECT whatsapp FROM usuarios WHERE id=?", (_amb(u),)).fetchone()
+    return {**b, "texto": carteira.texto(b), "semanal": carteira.semanal(banco(), _amb(u)),
             "tem_whatsapp": bool(r and r["whatsapp"]), "whatsapp_automatico": whatsapp.cloud_api_configurada()}
 
 
 @app.get("/carteira/boletins", tags=["salvos"])
 def boletins_anteriores(u: Usuario):
     _exige(u, "licitacoes")
-    return carteira.historico(banco(), u["uid"])
+    return carteira.historico(banco(), _amb(u))
 
 
 class Semanal(BaseModel):
@@ -861,7 +969,7 @@ class Semanal(BaseModel):
 def boletim_semanal(dados: Semanal, u: Usuario):
     """Liga ou desliga o envio do boletim toda segunda-feira."""
     _exige(u, "licitacoes")
-    return {"ok": True, "semanal": carteira.semanal(banco(), u["uid"], dados.ligado)}
+    return {"ok": True, "semanal": carteira.semanal(banco(), _amb(u), dados.ligado)}
 
 
 @app.post("/carteira/boletim/enviar", tags=["salvos"])
@@ -872,14 +980,14 @@ def enviar_boletim(u: Usuario, semana: str | None = None):
         d = date.fromisoformat(semana) if semana else agenda.agora_br().date()
     except ValueError:
         raise HTTPException(422, "Data inválida")
-    return carteira.enviar(banco(), u["uid"], carteira.segunda(d))
+    return carteira.enviar(banco(), _amb(u), carteira.segunda(d))
 
 
 @app.post("/carteira/boletim/registrar", tags=["salvos"])
 def registrar_boletim(u: Usuario):
     """Registra agora o boletim desta semana (e manda o aviso)."""
     _exige(u, "licitacoes")
-    return carteira.registrar(banco(), u["uid"], carteira.segunda(agenda.agora_br().date()))
+    return carteira.registrar(banco(), _amb(u), carteira.segunda(agenda.agora_br().date()))
 
 
 class ArquivoCarteira(BaseModel):
@@ -902,7 +1010,7 @@ def _pasta(p: str | None) -> str:
 def baixar_arquivo_carteira(aid: int, u: Usuario):
     _exige(u, "licitacoes")
     with banco().conexao() as con:
-        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, _amb(u))).fetchone()
     if not r or not os.path.exists(r["caminho"]):
         raise HTTPException(404, "Arquivo não encontrado")
     return FileResponse(r["caminho"], filename=r["nome"])
@@ -912,7 +1020,7 @@ def baixar_arquivo_carteira(aid: int, u: Usuario):
 def mudar_arquivo_carteira(aid: int, dados: MudarArquivo, u: Usuario):
     _exige(u, "licitacoes")
     with banco().escrita() as con:
-        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+        r = con.execute("SELECT * FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, _amb(u))).fetchone()
         if not r:
             raise HTTPException(404, "Arquivo não encontrado")
         nome = re.sub(r"[^\w.\- ()]", "_", dados.nome.strip())[:120] if (dados.nome or "").strip() else r["nome"]
@@ -927,7 +1035,7 @@ def mudar_arquivo_carteira(aid: int, dados: MudarArquivo, u: Usuario):
 def apagar_arquivo_carteira(aid: int, u: Usuario):
     _exige(u, "licitacoes")
     with banco().escrita() as con:
-        r = con.execute("SELECT caminho FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, u["uid"])).fetchone()
+        r = con.execute("SELECT caminho FROM carteira_arquivos WHERE id=? AND usuario_id=?", (aid, _amb(u))).fetchone()
         if not r:
             raise HTTPException(404, "Arquivo não encontrado")
         con.execute("DELETE FROM carteira_arquivos WHERE id=?", (aid,))
@@ -941,7 +1049,7 @@ def arquivos_da_licitacao(lic_id: str, u: Usuario):
     with banco().conexao() as con:
         lista = [dict(r) for r in con.execute(
             "SELECT id, pasta, nome, tamanho, criado_em FROM carteira_arquivos WHERE usuario_id=? AND licitacao_id=? ORDER BY pasta, nome",
-            (u["uid"], lic_id))]
+            (_amb(u), lic_id))]
     return {"pastas": carteira.PASTAS, "arquivos": lista}
 
 
@@ -949,19 +1057,19 @@ def arquivos_da_licitacao(lic_id: str, u: Usuario):
 def enviar_arquivo_carteira(lic_id: str, arq: ArquivoCarteira, u: Usuario):
     _exige(u, "licitacoes")
     with banco().conexao() as con:
-        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone():
+        if not con.execute("SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (_amb(u), lic_id)).fetchone():
             raise HTTPException(404, "Essa licitação não está na sua carteira")
     caminho, nome = _guardar(f"carteira/{u['uid']}", "lic", Arquivo(nome=arq.nome, conteudo=arq.conteudo), TIPOS_DRIVE, 25)
     with banco().escrita() as con:
         aid = con.execute("INSERT INTO carteira_arquivos (usuario_id, licitacao_id, pasta, nome, caminho, tamanho) VALUES (?, ?, ?, ?, ?, ?)",
-                          (u["uid"], lic_id, _pasta(arq.pasta), nome, caminho, os.path.getsize(caminho))).lastrowid
+                          (_amb(u), lic_id, _pasta(arq.pasta), nome, caminho, os.path.getsize(caminho))).lastrowid
     return {"id": aid, "nome": nome, "pasta": _pasta(arq.pasta)}
 
 
 @app.delete("/salvos/{lic_id:path}", tags=["salvos"])
 def remover_salvo(lic_id: str, u: Usuario):
     _exige(u, "licitacoes")
-    _apagar_da_carteira(u["uid"], [lic_id])
+    _apagar_da_carteira(_amb(u), [lic_id])
     return {"ok": True}
 
 
@@ -978,7 +1086,7 @@ def listar_contatos(u: Usuario):
     _exige(u, "contatos")
     with banco().conexao() as con:
         return [dict(r) for r in con.execute(
-            "SELECT id, nome, whatsapp, criado_em FROM contatos WHERE usuario_id=? ORDER BY nome", (u["uid"],))]
+            "SELECT id, nome, whatsapp, criado_em FROM contatos WHERE usuario_id=? ORDER BY nome", (_amb(u),))]
 
 
 @app.post("/contatos", tags=["whatsapp"], status_code=201)
@@ -989,11 +1097,11 @@ def criar_contato(dados: NovoContato, u: Usuario):
     except whatsapp.NumeroInvalido as e:
         raise HTTPException(422, str(e))
     with banco().escrita() as con:
-        if con.execute("SELECT 1 FROM contatos WHERE usuario_id=? AND whatsapp=?", (u["uid"], numero)).fetchone():
+        if con.execute("SELECT 1 FROM contatos WHERE usuario_id=? AND whatsapp=?", (_amb(u), numero)).fetchone():
             raise HTTPException(409, "Esse número já está cadastrado")
         cid = con.execute(
             "INSERT INTO contatos (usuario_id, nome, whatsapp) VALUES (?, ?, ?)",
-            (u["uid"], dados.nome.strip(), numero),
+            (_amb(u), dados.nome.strip(), numero),
         ).lastrowid
     return {"id": cid, "nome": dados.nome.strip(), "whatsapp": numero}
 
@@ -1002,7 +1110,7 @@ def criar_contato(dados: NovoContato, u: Usuario):
 def remover_contato(contato_id: int, u: Usuario):
     _exige(u, "contatos")
     with banco().escrita() as con:
-        n = con.execute("DELETE FROM contatos WHERE id=? AND usuario_id=?", (contato_id, u["uid"])).rowcount
+        n = con.execute("DELETE FROM contatos WHERE id=? AND usuario_id=?", (contato_id, _amb(u))).rowcount
     if not n:
         raise HTTPException(404, "Contato não encontrado")
     return {"ok": True}
@@ -1093,6 +1201,9 @@ def criar_usuario(dados: NovoUsuario, adm: Admin):
             (v["email"], auth.hash_senha(dados.senha), int(dados.admin), v["nome"], v["email"], v["cpf"], v["cnpj"],
              (dados.cargo or "").strip()[:80] or None, auth.limpar_modulos(dados.modulos), int(dados.ativo)),
         ).lastrowid
+        if not dados.admin and not con.execute("SELECT 1 FROM usuarios WHERE cnpj=? AND gestor=1 AND admin=0 AND id<>?",
+                                                (v["cnpj"], uid)).fetchone():
+            con.execute("UPDATE usuarios SET gestor=1 WHERE id=?", (uid,))   # primeiro da empresa cuida da conta
         if not dados.admin:   # empresa nova criada pelo administrador entra como cortesia (sem cobrança)
             con.execute("INSERT OR IGNORE INTO assinantes (cnpj, status, origem, responsavel, email) VALUES (?, 'cortesia', 'admin', ?, ?)",
                         (v["cnpj"], v["nome"], v["email"]))
@@ -1151,6 +1262,13 @@ def remover_usuario(uid: int, adm: Admin):
     if uid == adm["uid"]:
         raise HTTPException(400, "Você não pode remover a si mesmo")
     with banco().escrita() as con:
+        r = con.execute("SELECT cnpj, gestor FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if r and r["gestor"] and r["cnpj"]:   # não deixa a empresa perder os dados junto com o responsável
+            outro = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND id<>? ORDER BY ativo DESC, id LIMIT 1",
+                                (r["cnpj"], uid)).fetchone()
+            if outro:
+                _passar_ambiente(con, uid, outro[0])
+                con.execute("UPDATE usuarios SET gestor=1 WHERE id=?", (outro[0],))
         n = con.execute("DELETE FROM usuarios WHERE id=?", (uid,)).rowcount
     if not n:
         raise HTTPException(404, "Usuário não encontrado")
@@ -1191,14 +1309,16 @@ def _completar_assinante(cnpj: str, uid: int | None):
             return
         if achado.get("razao_social"):
             with banco().escrita() as con:
-                con.execute("UPDATE assinantes SET razao_social=coalesce(razao_social, ?) WHERE cnpj=?", (achado["razao_social"], cnpj))
+                con.execute("UPDATE assinantes SET razao_social=coalesce(razao_social, ?), nome_fantasia=coalesce(nome_fantasia, ?), "
+                            "cidade=coalesce(cidade, ?), uf=coalesce(uf, ?) WHERE cnpj=?",
+                            (achado["razao_social"], achado.get("nome_fantasia"), achado.get("cidade"), achado.get("uf"), cnpj))
     threading.Thread(target=tarefa, daemon=True).start()
     if uid:
         _preencher_empresa(uid, cnpj)
 
 
 def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str = "teste",
-                   dias_teste: int | None = None, trocar_senha: bool = False) -> int:
+                   dias_teste: int | None = None, trocar_senha: bool = False, receita: dict | None = None) -> int:
     aj = assinaturas.ajustes(banco())
     with banco().conexao() as con:
         if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (v["cnpj"],)).fetchone():
@@ -1209,8 +1329,14 @@ def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str 
             "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, whatsapp, gestor, ativo, trocar_senha) "
             "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, ?)",
             (v["email"], auth.hash_senha(senha), v["nome"], v["email"], v["cpf"], v["cnpj"], telefone or None, int(trocar_senha))).lastrowid
-        con.execute("INSERT INTO assinantes (cnpj, email, telefone, responsavel, status, teste_ate, origem) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (v["cnpj"], v["email"], telefone or None, v["nome"], status, teste if status == "teste" else None, origem))
+        rf = receita or {}
+        con.execute("INSERT INTO assinantes (cnpj, email, telefone, responsavel, status, teste_ate, origem, razao_social, nome_fantasia, "
+                    "cidade, uf) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (v["cnpj"], v["email"], telefone or None, v["nome"], status, teste if status == "teste" else None, origem,
+                     rf.get("razao_social"), rf.get("nome_fantasia"), rf.get("cidade"), rf.get("uf")))
+        if rf:   # já deixa a tela Empresa preenchida com os dados da Receita
+            dados_emp = {k: x for k, x in rf.items() if k in declaracoes.CAMPOS_EMPRESA}
+            con.execute("INSERT OR IGNORE INTO empresa (usuario_id, dados) VALUES (?, ?)", (uid, json.dumps(dados_emp, ensure_ascii=False)))
         assinaturas.evento(con, v["cnpj"], "cadastro", ("Cadastro pelo site" if origem == "site" else "Cadastrada pelo administrador")
                            + (f"; teste grátis até {teste[8:10]}/{teste[5:7]}/{teste[:4]}" if status == "teste" else f"; situação {status}"))
     _completar_assinante(v["cnpj"], uid)
@@ -1228,8 +1354,42 @@ def _telefone(t: str) -> str:
 def plano_publico():
     """Preço e dias de teste (para a página de entrada)."""
     aj = assinaturas.ajustes(banco())
-    return {"valor": aj["valor"], "dias_teste": aj["dias_teste"], "max_usuarios": aj["max_usuarios"],
-            "cadastro_aberto": True}
+    return {"valor": aj["valor"], "valor_anual": aj["valor_anual"], "dias_teste": aj["dias_teste"],
+            "max_usuarios": aj["max_usuarios"], "planos": assinaturas.planos(aj), "cadastro_aberto": True}
+
+
+_CNPJS_CONSULTADOS: dict = {}   # cnpj -> dados da Receita (do passo 1 do cadastro)
+_CONSULTAS: dict = {}
+
+
+@app.get("/publico/cnpj/{cnpj}", tags=["venda"])
+def consultar_cnpj_cadastro(cnpj: str, request: Request):
+    """Passo 1 do cadastro: confere o CNPJ, se a empresa já tem conta e busca os dados na Receita."""
+    try:
+        c = cadastro.cnpj(cnpj)
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    ip = getattr(getattr(request, "client", None), "host", "") or "?"
+    agora = time.time()
+    lista = [t for t in _CONSULTAS.get(ip, []) if agora - t < 3600]
+    if len(lista) >= 40:
+        raise HTTPException(429, "Muitas consultas daqui. Tente de novo mais tarde.")
+    _CONSULTAS[ip] = lista + [agora]
+    with banco().conexao() as con:
+        if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (c,)).fetchone():
+            return {"cnpj": c, "ja_tem_conta": True}
+    try:
+        d = _CNPJS_CONSULTADOS.get(c) or cadastro.consultar_cnpj(c)
+    except Exception as e:
+        log.info("CNPJ %s não consultado no cadastro: %s", c, e)
+        return {"cnpj": c, "ja_tem_conta": False, "encontrado": False}
+    _CNPJS_CONSULTADOS[c] = d
+    if len(_CNPJS_CONSULTADOS) > 500:
+        _CNPJS_CONSULTADOS.pop(next(iter(_CNPJS_CONSULTADOS)))
+    sit = (d.get("situacao") or "").upper()
+    return {"cnpj": c, "ja_tem_conta": False, "encontrado": True, "razao_social": d.get("razao_social"),
+            "nome_fantasia": d.get("nome_fantasia"), "cidade": d.get("cidade"), "uf": d.get("uf"), "porte": d.get("porte"),
+            "situacao": d.get("situacao"), "ativa": not sit or sit == "ATIVA"}
 
 
 @app.post("/cadastro/empresa", tags=["venda"], status_code=201)
@@ -1241,8 +1401,11 @@ def cadastrar_empresa(dados: CadastroEmpresa, request: Request):
     _freio_cadastro(getattr(cliente, "host", "") or "?")
     v = _validar_pessoa(dados)
     tel = _telefone(dados.telefone)
-    uid = _criar_empresa(v, dados.senha, tel, "site")
-    token = auth.criar_token(uid, False, estado["segredo"], 24 * 30)
+    rf = _CNPJS_CONSULTADOS.get(v["cnpj"]) or {}
+    if rf.get("situacao") and rf["situacao"].upper() != "ATIVA":
+        raise HTTPException(422, f"A Receita mostra este CNPJ como {rf['situacao'].lower()}. Só empresas ativas podem criar conta.")
+    uid = _criar_empresa(v, dados.senha, tel, "site", receita=rf)
+    token = _nova_sessao(uid, False, 24 * 30, request)
     return {"token": token, "usuario": v["nome"], "admin": False, "expira_em_horas": 24 * 30}
 
 
@@ -1266,12 +1429,17 @@ def minha_assinatura(u: Usuario):
     return r
 
 
+class EscolhaPlano(BaseModel):
+    ciclo: str = "mensal"   # mensal ou anual
+    faixa: str | None = None   # plano por quantidade de usuários
+
+
 @app.post("/assinatura/assinar", tags=["venda"])
-def assinar(u: Usuario):
-    """Liga a cobrança mensal (Pix, boleto ou cartão) e devolve o link para pagar."""
+def assinar(u: Usuario, dados: EscolhaPlano | None = None):
+    """Liga a cobrança (mensal ou anual; Pix, boleto ou cartão) e devolve o link para pagar."""
     cnpj = _gestor(u)
     try:
-        return assinaturas.assinar(banco(), cnpj, _hoje())
+        return assinaturas.assinar(banco(), cnpj, _hoje(), ciclo=(dados.ciclo if dados else None), faixa=(dados.faixa if dados else None))
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
 
@@ -1312,10 +1480,11 @@ def minha_equipe(u: Usuario):
     cnpj = _gestor(u)
     aj = assinaturas.ajustes(banco())
     with banco().conexao() as con:
+        a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
         gente = [dict(r) for r in con.execute(
             "SELECT id, nome, email, cargo, gestor, ativo, ultimo_acesso FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id",
             (cnpj,))]
-    return {"usuarios": gente, "max_usuarios": int(aj["max_usuarios"])}
+    return {"usuarios": gente, "max_usuarios": assinaturas.limite_usuarios(dict(a) if a else None, aj)}
 
 
 @app.post("/equipe", tags=["venda"], status_code=201)
@@ -1323,9 +1492,12 @@ def novo_membro(dados: NovoMembro, u: Usuario):
     cnpj = _gestor(u)
     aj = assinaturas.ajustes(banco())
     with banco().conexao() as con:
-        n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0", (cnpj,)).fetchone()[0]
-    if aj["max_usuarios"] and n >= int(aj["max_usuarios"]):
-        raise HTTPException(422, f"O plano permite até {int(aj['max_usuarios'])} usuários por empresa.")
+        n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1", (cnpj,)).fetchone()[0]
+        a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
+    lim = assinaturas.limite_usuarios(dict(a) if a else None, aj)
+    if n >= lim:
+        raise HTTPException(422, f"O seu plano permite até {lim} usuário{'s' if lim > 1 else ''} ativo{'s' if lim > 1 else ''}. "
+                                 "Troque de plano em Assinatura ou bloqueie alguém da equipe.")
     v = _validar_pessoa(DadosPessoa(nome=dados.nome, email=dados.email, cpf=dados.cpf, cnpj=cnpj))
     with banco().escrita() as con:
         uid = con.execute(
@@ -1351,6 +1523,13 @@ def _membro(uid: int, cnpj: str, eu_id: int):
 def situacao_membro(uid: int, dados: Situacao, u: Usuario):
     cnpj = _gestor(u)
     _membro(uid, cnpj, u["uid"])
+    if dados.ativo:
+        with banco().conexao() as con:
+            n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1", (cnpj,)).fetchone()[0]
+            a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
+        lim = assinaturas.limite_usuarios(dict(a) if a else None, assinaturas.ajustes(banco()))
+        if n >= lim:
+            raise HTTPException(422, f"O seu plano permite até {lim} usuários ativos. Troque de plano em Assinatura.")
     with banco().escrita() as con:
         con.execute("UPDATE usuarios SET ativo=? WHERE id=?", (int(dados.ativo), uid))
     return {"ok": True}
@@ -1365,6 +1544,20 @@ def senha_membro(uid: int, dados: NovaSenha, u: Usuario):
     return {"ok": True}
 
 
+@app.put("/equipe/{uid}/responsavel", tags=["venda"])
+def passar_responsavel(uid: int, u: Usuario):
+    """Passa a conta da empresa (assinatura, equipe e dados) para outra pessoa da equipe."""
+    cnpj = _gestor(u)
+    r = _membro(uid, cnpj, u["uid"])
+    dono = _amb(u)
+    with banco().escrita() as con:
+        _passar_ambiente(con, dono, uid)
+        con.execute("UPDATE usuarios SET gestor=0 WHERE cnpj=? AND admin=0", (cnpj,))
+        con.execute("UPDATE usuarios SET gestor=1, ativo=1 WHERE id=?", (uid,))
+        assinaturas.evento(con, cnpj, "equipe", f"Conta da empresa passada para {r['nome']}")
+    return {"ok": True}
+
+
 @app.delete("/equipe/{uid}", tags=["venda"])
 def remover_membro(uid: int, u: Usuario):
     cnpj = _gestor(u)
@@ -1372,6 +1565,70 @@ def remover_membro(uid: int, u: Usuario):
     with banco().escrita() as con:
         con.execute("DELETE FROM usuarios WHERE id=?", (uid,))
         assinaturas.evento(con, cnpj, "equipe", f"Acesso removido: {r['nome']}")
+    return {"ok": True}
+
+
+# chat interno da empresa: canal geral e um canal por licitação (mensagens de até 140 caracteres)
+
+def _canal(canal: str) -> str:
+    c = (canal or "").strip()
+    if c == "geral":
+        return c
+    if not re.fullmatch(r"[\w./-]{5,80}", c):
+        raise HTTPException(422, "Canal inválido")
+    return c
+
+
+@app.get("/chat/canais", tags=["chat"])
+def canais_do_chat(u: Usuario):
+    return {"canais": chat.canais(banco(), _chave_empresa(u["uid"]), u["uid"]), "limite": chat.LIMITE}
+
+
+@app.get("/chat/nao-lidas", tags=["chat"])
+def chat_nao_lidas(u: Usuario):
+    return {"nao_lidas": chat.nao_lidas(banco(), _chave_empresa(u["uid"]), u["uid"])}
+
+
+@app.get("/chat/mensagens", tags=["chat"])
+def mensagens_do_chat(u: Usuario, canal: str = "geral", depois: int = 0, antes: int = 0):
+    c, emp = _canal(canal), _chave_empresa(u["uid"])
+    l = chat.mensagens(banco(), emp, c, u["uid"], depois=max(0, depois), antes=max(0, antes))
+    chat.marcar_lido(banco(), emp, c, u["uid"])
+    titulo = "Geral da equipe"
+    if c != "geral":
+        with banco().conexao() as con:
+            r = con.execute("SELECT objeto, orgao_nome FROM licitacoes WHERE id=?", (c,)).fetchone()
+        titulo = r["objeto"] if r else "Licitação " + c
+    return {"canal": c, "titulo": titulo, "mensagens": l, "limite": chat.LIMITE}
+
+
+class MensagemChat(BaseModel):
+    canal: str = "geral"
+    texto: str
+
+
+@app.post("/chat/mensagens", tags=["chat"], status_code=201)
+def enviar_mensagem(dados: MensagemChat, u: Usuario):
+    c, emp = _canal(dados.canal), _chave_empresa(u["uid"])
+    if c != "geral":
+        with banco().conexao() as con:
+            existe = con.execute("SELECT 1 FROM licitacoes WHERE id=?", (c,)).fetchone() or \
+                con.execute("SELECT 1 FROM chat_mensagens WHERE empresa=? AND canal=? LIMIT 1", (emp, c)).fetchone()
+        if not existe:
+            raise HTTPException(404, "Licitação não encontrada")
+    with banco().conexao() as con:
+        r = con.execute("SELECT nome, email, usuario FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+    autor = (r["nome"] or r["email"] or r["usuario"]) if r else "?"
+    try:
+        return chat.enviar(banco(), emp, c, u["uid"], autor, dados.texto)
+    except chat.Invalida as e:
+        raise HTTPException(422, str(e))
+
+
+@app.delete("/chat/mensagens/{mid}", tags=["chat"])
+def apagar_mensagem(mid: int, u: Usuario):
+    if not chat.apagar(banco(), _chave_empresa(u["uid"]), mid, u["uid"], bool(u.get("gestor") or u.get("adm"))):
+        raise HTTPException(404, "Mensagem não encontrada ou de outra pessoa")
     return {"ok": True}
 
 
@@ -1396,6 +1653,8 @@ def painel_vendas(adm: Admin):
     p = assinaturas.painel(banco(), _hoje())
     aj = assinaturas.ajustes(banco())
     p["ajustes"] = {k: aj[k] for k in assinaturas.PADRAO}
+    p["faixas"] = assinaturas.planos(aj)["faixas"]
+    p["faixas_configuradas"] = bool(aj.get("faixas"))
     p["webhook_url"] = (config.SITE_URL or "https://spylicita.com.br") + "/asaas/webhook"
     p["webhook_token"] = aj.get("webhook_token")
     p["asaas_ligado"] = assinaturas.configurado()
@@ -1463,6 +1722,7 @@ class EdicaoCliente(BaseModel):
     pago_ate: str | None = None
     valor: float | None = None         # 0 = preço do plano
     observacoes: str | None = None
+    faixa: str | None = None           # plano por quantidade de usuários
 
 
 @app.put("/admin/vendas/empresas/{cnpj}", tags=["venda"])
@@ -1492,6 +1752,20 @@ def editar_cliente(cnpj: str, dados: EdicaoCliente, adm: Admin):
             campos.append(f"{k}=?"); valores.append(v.strip()[:2000] or None)
     if dados.telefone is not None:
         campos.append("telefone=?"); valores.append(_telefone(dados.telefone) or None)
+    if dados.faixa:
+        fs = {f["id"]: f for f in assinaturas.faixas(assinaturas.ajustes(banco()))}
+        if dados.faixa not in fs:
+            raise HTTPException(422, "Plano não encontrado")
+        with banco().conexao() as con:
+            atual = dict(con.execute("SELECT faixa, ciclo, asaas_assinatura, status FROM assinantes WHERE cnpj=?", (c,)).fetchone())
+        if atual["faixa"] != dados.faixa:
+            if atual["asaas_assinatura"] and atual["status"] != "cancelada":   # assinatura ativa: muda o valor no Asaas também
+                try:
+                    assinaturas.assinar(banco(), c, _hoje(), ciclo=atual["ciclo"], faixa=dados.faixa)
+                except assinaturas.ErroCobranca as e:
+                    raise HTTPException(422, str(e))
+            else:
+                campos.append("faixa=?"); valores.append(dados.faixa); log_txt.append(f"plano: {fs[dados.faixa]['nome']}")
     if campos:
         with banco().escrita() as con:
             con.execute(f"UPDATE assinantes SET {', '.join(campos)}, atualizado_em=datetime('now') WHERE cnpj=?", [*valores, c])
@@ -1504,6 +1778,7 @@ class Avulsa(BaseModel):
     valor: float
     vencimento: str
     descricao: str = ""
+    meses: int = 0   # meses de acesso que a cobrança libera quando for paga (0 = só cobra)
 
 
 @app.post("/admin/vendas/empresas/{cnpj}/cobranca", tags=["venda"])
@@ -1514,16 +1789,17 @@ def cobranca_avulsa(cnpj: str, dados: Avulsa, adm: Admin):
     except ValueError:
         raise HTTPException(422, "Vencimento inválido")
     try:
-        return assinaturas.cobranca_avulsa(banco(), c, dados.valor, venc, dados.descricao)
+        return assinaturas.cobranca_avulsa(banco(), c, dados.valor, venc, dados.descricao, meses=max(0, min(dados.meses, 36)))
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
 
 
 @app.post("/admin/vendas/empresas/{cnpj}/assinar", tags=["venda"])
-def assinar_pelo_admin(cnpj: str, adm: Admin):
-    """Liga a cobrança mensal da empresa e devolve o link para mandar ao cliente."""
+def assinar_pelo_admin(cnpj: str, adm: Admin, dados: EscolhaPlano | None = None):
+    """Liga a cobrança da empresa (mensal ou anual) e devolve o link para mandar ao cliente."""
     try:
-        return assinaturas.assinar(banco(), _cnpj_cliente(cnpj), _hoje())
+        return assinaturas.assinar(banco(), _cnpj_cliente(cnpj), _hoje(), ciclo=(dados.ciclo if dados else None),
+                                   faixa=(dados.faixa if dados else None))
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
 
@@ -1562,8 +1838,7 @@ def pagamento_manual(cnpj: str, dados: PagamentoManual, adm: Admin):
         raise HTTPException(422, "Valor ou quantidade de meses inválidos")
     hoje = _hoje()
     with banco().escrita() as con:
-        for _ in range(dados.meses):
-            ate = assinaturas.aplicar_pagamento(con, c, None, hoje)
+        ate = assinaturas.aplicar_pagamento(con, c, None, hoje, dados.meses)
         con.execute("INSERT INTO pagamentos (id, cnpj, valor, vencimento, pago_em, status, forma, descricao) "
                     "VALUES (?, ?, ?, ?, ?, 'RECEIVED_IN_CASH', 'MANUAL', ?)",
                     (f"manual-{secrets.token_hex(6)}", c, dados.valor, hoje.isoformat(), hoje.isoformat(),
@@ -1749,7 +2024,7 @@ class Checklist(BaseModel):
 def ver_checklist(lic_id: str, u: Usuario):
     _exige(u, "licitacoes")
     with banco().conexao() as con:
-        r = con.execute("SELECT marcados, total FROM checklists WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone()
+        r = con.execute("SELECT marcados, total FROM checklists WHERE usuario_id=? AND licitacao_id=?", (_amb(u), lic_id)).fetchone()
     return {"marcados": avisos.lista_json(r["marcados"], []) if r else [], "total": r["total"] if r else 0}
 
 
@@ -1760,7 +2035,7 @@ def gravar_checklist(lic_id: str, dados: Checklist, u: Usuario):
     with banco().escrita() as con:
         con.execute("INSERT INTO checklists (usuario_id, licitacao_id, marcados, total, atualizado_em) VALUES (?, ?, ?, ?, datetime('now')) "
                     "ON CONFLICT(usuario_id, licitacao_id) DO UPDATE SET marcados=excluded.marcados, total=excluded.total, "
-                    "atualizado_em=excluded.atualizado_em", (u["uid"], lic_id, json.dumps(marcados, ensure_ascii=False), max(0, dados.total)))
+                    "atualizado_em=excluded.atualizado_em", (_amb(u), lic_id, json.dumps(marcados, ensure_ascii=False), max(0, dados.total)))
     return {"ok": True, "feitos": len(marcados), "total": dados.total}
 
 
@@ -2109,7 +2384,7 @@ def listar_documentos(u: Usuario):
     _exige(u, "certidoes")
     hoje = agenda.agora_br().date()
     with banco().conexao() as con:
-        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? ORDER BY validade", (u["uid"],))]
+        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? ORDER BY validade", (_amb(u),))]
     for d in docs:
         d["sem_validade"] = d["validade"] >= habilitacao.SEM_VALIDADE
         d["dias_restantes"] = None if d["sem_validade"] else (date.fromisoformat(d["validade"]) - hoje).days
@@ -2123,7 +2398,7 @@ def criar_documento(dados: Documento, u: Usuario):
     _exige(u, "certidoes")
     with banco().escrita() as con:
         did = con.execute("INSERT INTO documentos (usuario_id, nome, validade, observacao, avisar_dias, chave) VALUES (?, ?, ?, ?, ?, ?)",
-                          (u["uid"], dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
+                          (_amb(u), dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
                            dados.avisar_dias, _chave_doc(dados))).lastrowid
     return {"id": did}
 
@@ -2135,7 +2410,7 @@ def atualizar_documento(did: int, dados: Documento, u: Usuario):
         n = con.execute("UPDATE documentos SET nome=?, validade=?, observacao=?, avisar_dias=?, chave=?, ultimo_aviso=NULL "
                         "WHERE id=? AND usuario_id=?",
                         (dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
-                         dados.avisar_dias, _chave_doc(dados), did, u["uid"])).rowcount
+                         dados.avisar_dias, _chave_doc(dados), did, _amb(u))).rowcount
     if not n:
         raise HTTPException(404, "Documento não encontrado")
     return {"ok": True}
@@ -2145,8 +2420,8 @@ def atualizar_documento(did: int, dados: Documento, u: Usuario):
 def remover_documento(did: int, u: Usuario):
     _exige(u, "certidoes")
     with banco().escrita() as con:
-        r = con.execute("SELECT arquivo FROM documentos WHERE id=? AND usuario_id=?", (did, u["uid"])).fetchone()
-        con.execute("DELETE FROM documentos WHERE id=? AND usuario_id=?", (did, u["uid"]))
+        r = con.execute("SELECT arquivo FROM documentos WHERE id=? AND usuario_id=?", (did, _amb(u))).fetchone()
+        con.execute("DELETE FROM documentos WHERE id=? AND usuario_id=?", (did, _amb(u)))
     if r:
         _apagar(r["arquivo"])
     return {"ok": True}
@@ -2232,7 +2507,7 @@ def _empresa(uid: int) -> tuple[dict, str | None]:
 @app.get("/empresa", tags=["empresa"])
 def ver_empresa(u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    dados, logo = _empresa(u["uid"])
+    dados, logo = _empresa(_amb(u))
     return {"dados": dados, "tem_logo": bool(logo and os.path.exists(logo)), "faltando": declaracoes.faltando(dados)}
 
 
@@ -2244,7 +2519,7 @@ def salvar_empresa(dados: dict, u: Usuario):
     limpos["porte"] = limpos["porte"].upper() if limpos["porte"].upper() in ("ME", "EPP", "DEMAIS") else ""
     with banco().escrita() as con:
         con.execute("INSERT INTO empresa (usuario_id, dados) VALUES (?, ?) ON CONFLICT(usuario_id) DO UPDATE SET "
-                    "dados=excluded.dados, atualizado_em=datetime('now')", (u["uid"], json.dumps(limpos, ensure_ascii=False)))
+                    "dados=excluded.dados, atualizado_em=datetime('now')", (_amb(u), json.dumps(limpos, ensure_ascii=False)))
     return {"ok": True, "faltando": declaracoes.faltando(limpos)}
 
 
@@ -2265,10 +2540,10 @@ def dados_do_cnpj(numero: str, u: Usuario):
 def enviar_logo(arq: Arquivo, u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
     destino, _ = _guardar("logos", f"u{u['uid']}", arq, {".png", ".jpg", ".jpeg"}, 3)
-    _, antiga = _empresa(u["uid"])
+    _, antiga = _empresa(_amb(u))
     with banco().escrita() as con:
         con.execute("INSERT INTO empresa (usuario_id, logo) VALUES (?, ?) ON CONFLICT(usuario_id) DO UPDATE SET logo=excluded.logo",
-                    (u["uid"], destino))
+                    (_amb(u), destino))
     if antiga != destino:
         _apagar(antiga)
     return {"ok": True}
@@ -2277,7 +2552,7 @@ def enviar_logo(arq: Arquivo, u: Usuario):
 @app.get("/empresa/logo", tags=["empresa"])
 def ver_logo(u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    _, logo = _empresa(u["uid"])
+    _, logo = _empresa(_amb(u))
     if not (logo and os.path.exists(logo)):
         raise HTTPException(404, "Sem logo")
     return FileResponse(logo, media_type="image/png" if logo.endswith(".png") else "image/jpeg")
@@ -2286,10 +2561,10 @@ def ver_logo(u: Usuario):
 @app.delete("/empresa/logo", tags=["empresa"])
 def remover_logo(u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    _, logo = _empresa(u["uid"])
+    _, logo = _empresa(_amb(u))
     _apagar(logo)
     with banco().escrita() as con:
-        con.execute("UPDATE empresa SET logo=NULL WHERE usuario_id=?", (u["uid"],))
+        con.execute("UPDATE empresa SET logo=NULL WHERE usuario_id=?", (_amb(u),))
     return {"ok": True}
 
 
@@ -2401,7 +2676,7 @@ def modelos_declaracoes(u: Usuario):
 def gerar_declaracoes(dados: PedidoDeclaracoes, u: Usuario):
     """Word (.docx) com as declarações escolhidas no papel timbrado da empresa."""
     _exige(u, "declaracoes")
-    emp, logo = _empresa(u["uid"])
+    emp, logo = _empresa(_amb(u))
     if declaracoes.faltando(emp):
         raise HTTPException(422, "Complete os dados da empresa antes: " + ", ".join(declaracoes.faltando(emp)))
     lic = _licitacao(dados.licitacao_id) if dados.licitacao_id else None
@@ -2429,7 +2704,7 @@ def _doc(did: int, uid: int) -> dict:
 @app.put("/documentos/{did}/arquivo", tags=["documentos"])
 def anexar_arquivo(did: int, arq: Arquivo, u: Usuario):
     _exige(u, "certidoes")
-    d = _doc(did, u["uid"])
+    d = _doc(did, _amb(u))
     destino, nome = _guardar("certidoes", f"u{u['uid']}-d{did}", arq)
     with banco().escrita() as con:
         con.execute("UPDATE documentos SET arquivo=?, arquivo_nome=? WHERE id=?", (destino, nome, did))
@@ -2440,7 +2715,7 @@ def anexar_arquivo(did: int, arq: Arquivo, u: Usuario):
 @app.get("/documentos/{did}/arquivo", tags=["documentos"])
 def baixar_arquivo(did: int, u: Usuario):
     _exige(u, "certidoes")
-    d = _doc(did, u["uid"])
+    d = _doc(did, _amb(u))
     if not (d.get("arquivo") and os.path.exists(d["arquivo"])):
         raise HTTPException(404, "Nenhum arquivo anexado")
     return FileResponse(d["arquivo"], filename=d.get("arquivo_nome") or os.path.basename(d["arquivo"]))
@@ -2452,7 +2727,7 @@ def baixar_todos(u: Usuario, somente_validos: bool = True):
     _exige(u, "certidoes")
     hoje = agenda.agora_br().date().isoformat()
     with banco().conexao() as con:
-        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND arquivo IS NOT NULL", (u["uid"],))]
+        docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND arquivo IS NOT NULL", (_amb(u),))]
     buf = io.BytesIO()
     usados = set()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -2488,10 +2763,10 @@ def _cnpj_usuario(uid: int) -> str | None:
 def certidoes_automaticas(u: Usuario):
     _exige(u, "certidoes")
     with banco().conexao() as con:
-        r = con.execute("SELECT cnpj, certidoes_auto FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+        r = con.execute("SELECT cnpj, certidoes_auto FROM usuarios WHERE id=?", (_amb(u),)).fetchone()
     return {"configurado": certidoes.configurado(), "cnpj": cadastro.fmt_cnpj(r["cnpj"]) if r["cnpj"] else None,
             "ligado": bool(r["certidoes_auto"]), "renovar_dias": config.CERTIDOES_RENOVAR_DIAS,
-            "itens": certidoes.situacao(banco(), u["uid"])}
+            "itens": certidoes.situacao(banco(), _amb(u))}
 
 
 class LigaCertidoes(BaseModel):
@@ -2502,7 +2777,7 @@ class LigaCertidoes(BaseModel):
 def ligar_certidoes(dados: LigaCertidoes, u: Usuario):
     _exige(u, "certidoes")
     with banco().escrita() as con:
-        con.execute("UPDATE usuarios SET certidoes_auto=? WHERE id=?", (int(dados.ligado), u["uid"]))
+        con.execute("UPDATE usuarios SET certidoes_auto=? WHERE id=?", (int(dados.ligado), _amb(u)))
     return {"ok": True}
 
 
@@ -2510,7 +2785,7 @@ def ligar_certidoes(dados: LigaCertidoes, u: Usuario):
 def emitir_certidao(tipo: str, u: Usuario):
     """Emite agora (tipo = federal, fgts, trabalhista ou todas)."""
     _exige(u, "certidoes")
-    cnpj = _cnpj_usuario(u["uid"])
+    cnpj = _cnpj_usuario(_amb(u))
     if not cnpj:
         raise HTTPException(422, "Cadastre o CNPJ da empresa em Minha conta para emitir as certidões")
     if not certidoes.configurado():
@@ -2521,7 +2796,7 @@ def emitir_certidao(tipo: str, u: Usuario):
     feitas, erros = [], []
     for t in tipos:
         try:
-            feitas.append(certidoes.emitir(banco(), u["uid"], t, cnpj))
+            feitas.append(certidoes.emitir(banco(), _amb(u), t, cnpj))
         except Exception as e:
             log.warning("Certidão %s falhou: %s", t, e)
             erros.append({"tipo": t, "nome": certidoes.TIPOS[t][1], "erro": str(e)[:300]})
@@ -2537,8 +2812,8 @@ def emitir_certidao(tipo: str, u: Usuario):
 def ver_habilitacao(u: Usuario):
     """Lista do que a lei pede para se habilitar, com o que já está pronto, vencendo, vencido ou faltando."""
     _exige_algum(u, "certidoes", "declaracoes")
-    emp, _ = _empresa(u["uid"])
-    s = habilitacao.situacao(banco(), u["uid"], declaracoes.faltando(emp), agenda.agora_br().date())
+    emp, _ = _empresa(_amb(u))
+    s = habilitacao.situacao(banco(), _amb(u), declaracoes.faltando(emp), agenda.agora_br().date())
     s["catalogo"] = habilitacao.catalogo()
     return s
 
@@ -2547,7 +2822,7 @@ def ver_habilitacao(u: Usuario):
 def pasta_habilitacao(u: Usuario, licitacao_id: str | None = None, somente_validos: bool = True):
     """ZIP pronto para a licitação: uma pasta por grupo da lei, as declarações em Word e um LEIA-ME do que falta."""
     _exige_algum(u, "certidoes", "declaracoes")
-    emp, logo = _empresa(u["uid"])
+    emp, logo = _empresa(_amb(u))
     decl = None
     if not declaracoes.faltando(emp) and auth_tem(u, "declaracoes"):
         lic = salva = None
@@ -2563,7 +2838,7 @@ def pasta_habilitacao(u: Usuario, licitacao_id: str | None = None, somente_valid
             decl = declaracoes.gerar(emp, chaves, lic, salva["analise"] if salva else None, logo, agenda.agora_br().date())
         except Exception as e:
             log.warning("Declarações da pasta falharam: %s", e)
-    conteudo, info = habilitacao.montar_pasta(banco(), u["uid"], decl, emp, agenda.agora_br().date(), somente_validos)
+    conteudo, info = habilitacao.montar_pasta(banco(), _amb(u), decl, emp, agenda.agora_br().date(), somente_validos)
     return Response(conteudo, media_type="application/zip",
                     headers={"Content-Disposition": 'attachment; filename="pasta-de-habilitacao.zip"',
                              "X-Incluidos": str(info["incluidos"]), "X-Faltam": str(info["faltam"])})
@@ -2588,7 +2863,7 @@ class NovoCnpj(BaseModel):
 @app.get("/empresa/cnpjs", tags=["documentos"])
 def listar_cnpjs(u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    return habilitacao.listar_cnpjs(banco(), u["uid"])
+    return habilitacao.listar_cnpjs(banco(), _amb(u))
 
 
 @app.post("/empresa/cnpjs", tags=["documentos"], status_code=201)
@@ -2596,7 +2871,7 @@ def adicionar_cnpj(dados: NovoCnpj, u: Usuario):
     """Matriz ou filial. O Spy confere a situação na Receita na hora e depois toda semana."""
     _exige_algum(u, "certidoes", "declaracoes")
     try:
-        cid = habilitacao.adicionar_cnpj(banco(), u["uid"], dados.cnpj, dados.apelido)
+        cid = habilitacao.adicionar_cnpj(banco(), _amb(u), dados.cnpj, dados.apelido)
     except cadastro.Invalido as e:
         raise HTTPException(422, str(e))
     try:
@@ -2617,7 +2892,7 @@ def _cnpj_do_usuario(cid: int, uid: int) -> dict:
 @app.post("/empresa/cnpjs/{cid}/verificar", tags=["documentos"])
 def verificar_cnpj(cid: int, u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    _cnpj_do_usuario(cid, u["uid"])
+    _cnpj_do_usuario(cid, _amb(u))
     try:
         r = habilitacao.verificar_cnpj(banco(), cid, avisar=False)
     except Exception as e:
@@ -2629,7 +2904,7 @@ def verificar_cnpj(cid: int, u: Usuario):
 @app.delete("/empresa/cnpjs/{cid}", tags=["documentos"])
 def remover_cnpj(cid: int, u: Usuario):
     _exige_algum(u, "certidoes", "declaracoes")
-    c = _cnpj_do_usuario(cid, u["uid"])
+    c = _cnpj_do_usuario(cid, _amb(u))
     if c["principal"]:
         raise HTTPException(422, "Este é o CNPJ principal da empresa. Troque-o na aba Empresa ou em Minha conta.")
     with banco().escrita() as con:
@@ -3034,14 +3309,14 @@ def painel(u: Usuario):
                 "funil": {e: 0 for e in agenda.ETAPAS},
                 "alertas": con.execute("SELECT COUNT(*) FROM buscas WHERE usuario_id=? AND alerta=1", (uid,)).fetchone()[0],
             }
-            for e, n in con.execute("SELECT etapa, COUNT(*) FROM salvos WHERE usuario_id=? GROUP BY etapa", (uid,)):
+            for e, n in con.execute("SELECT etapa, COUNT(*) FROM salvos WHERE usuario_id=? GROUP BY etapa", (_amb(u),)):
                 out["licitacoes"]["funil"][e or "analisando"] = n
             out["licitacoes"]["sugestoes"] = None
             out["licitacoes"]["proximas"] = [busca.formatar(dict(x)) for x in con.execute(
                 "SELECT l.*, s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? "
-                "AND s.etapa NOT IN ('perdeu','desistiu') AND l.data_sessao >= ? ORDER BY l.data_sessao LIMIT 5", (uid, agora_s))]
+                "AND s.etapa NOT IN ('perdeu','desistiu') AND l.data_sessao >= ? ORDER BY l.data_sessao LIMIT 5", (_amb(u), agora_s))]
         if "certidoes" in mods:
-            docs = [dict(x) for x in con.execute("SELECT id, nome, validade, avisar_dias FROM documentos WHERE usuario_id=? ORDER BY validade", (uid,))]
+            docs = [dict(x) for x in con.execute("SELECT id, nome, validade, avisar_dias FROM documentos WHERE usuario_id=? ORDER BY validade", (_amb(u),))]
             for d in docs:
                 d["dias"] = (date.fromisoformat(d["validade"]) - hoje).days
             out["certidoes"] = {"total": len(docs), "vencidas": sum(1 for d in docs if d["dias"] < 0),
@@ -3137,5 +3412,5 @@ def detalhe(lic_id: str, u: Usuario):
     lic = _licitacao(lic_id)
     with banco().conexao() as con:
         lic["salvo"] = bool(con.execute(
-            "SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (u["uid"], lic_id)).fetchone())
+            "SELECT 1 FROM salvos WHERE usuario_id=? AND licitacao_id=?", (_amb(u), lic_id)).fetchone())
     return lic

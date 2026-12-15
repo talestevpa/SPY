@@ -73,8 +73,10 @@ def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def criar_token(usuario_id: int, admin: bool, segredo: str, horas: int) -> str:
+def criar_token(usuario_id: int, admin: bool, segredo: str, horas: int, sid: str | None = None) -> str:
     dados = {"uid": usuario_id, "adm": admin, "exp": int(time.time()) + horas * 3600}
+    if sid:
+        dados["sid"] = sid   # sessão (aparelho) — permite limitar o uso simultâneo
     corpo = _b64(json.dumps(dados, separators=(",", ":")).encode())
     assinatura = _b64(hmac.new(segredo.encode(), corpo.encode(), hashlib.sha256).digest())
     return f"{corpo}.{assinatura}"

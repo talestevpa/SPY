@@ -286,7 +286,7 @@ class TesteRotasContratos(unittest.TestCase):
             m.login(m.Login(usuario="ana@empresa.com", senha="novaSenha99"))
         self.assertEqual(e.exception.status_code, 403)
         self.m.estado["segredo"] = "s"
-        tok = auth.criar_token(uid, False, "s", 1)
+        tok = m._nova_sessao(uid, False, 1)
         cred = type("C", (), {"credentials": tok})()
         with self.assertRaises(m.HTTPException):
             m.usuario_atual(None, cred)                   # token antigo deixa de valer

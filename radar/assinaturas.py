@@ -10,6 +10,7 @@ Regras de acesso (por CNPJ da empresa):
 import calendar
 import json
 import logging
+import re
 import secrets
 import urllib.error
 import urllib.parse
@@ -69,6 +70,17 @@ CREATE TABLE IF NOT EXISTS assinatura_eventos (
     quando TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS ix_aev_cnpj ON assinatura_eventos(cnpj, id);
+CREATE TABLE IF NOT EXISTS sessoes (                  -- um registro por aparelho conectado
+    sid         TEXT PRIMARY KEY,
+    usuario_id  INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    aparelho    TEXT,
+    ip          TEXT,
+    criada_em   TEXT NOT NULL DEFAULT (datetime('now')),
+    ultimo_uso  TEXT NOT NULL DEFAULT (datetime('now')),
+    encerrada   INTEGER NOT NULL DEFAULT 0,
+    motivo      TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ses_usuario ON sessoes(usuario_id, encerrada);
 """
 
 PAGOS = ("RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH", "DUNNING_RECEIVED")
@@ -81,8 +93,9 @@ FORMAS = {"PIX": "Pix", "BOLETO": "Boleto", "CREDIT_CARD": "Cartão", "DEBIT_CAR
           "MANUAL": "Registrado à mão", "TRANSFER": "Transferência", "DEPOSIT": "Depósito"}
 
 # configurações da venda (ficam no banco, mudadas pela tela de Administração)
-PADRAO = {"valor": 0.0, "dias_teste": 7, "tolerancia": 3, "max_usuarios": 5, "ambiente": "producao",
-          "descricao": "Assinatura mensal do Spy — inteligência em licitações", "nfse_ligada": False,
+PADRAO = {"valor": 0.0, "valor_anual": 0.0, "dias_teste": 7, "tolerancia": 3, "max_usuarios": 5, "ambiente": "producao",
+          "aparelhos": 1, "faixas": "",
+          "descricao": "Assinatura do Spy — inteligência em licitações", "nfse_ligada": False,
           "nfse_servico_codigo": "", "nfse_servico_nome": "", "nfse_iss": 0.0, "nfse_texto": ""}
 
 
@@ -105,6 +118,20 @@ def preparar(con):
             if primeiro:
                 con.execute("UPDATE usuarios SET gestor=1 WHERE id=?", (primeiro[0],))
         con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:assinantes', datetime('now'))")
+    acols = {r[1] for r in con.execute("PRAGMA table_info(assinantes)")}
+    for col, tipo in (("ciclo", "TEXT NOT NULL DEFAULT 'mensal'"), ("nome_fantasia", "TEXT"), ("cidade", "TEXT"), ("uf", "TEXT"),
+                      ("faixa", "TEXT")):
+        if col not in acols:
+            con.execute(f"ALTER TABLE assinantes ADD COLUMN {col} {tipo}")
+    if "meses" not in {r[1] for r in con.execute("PRAGMA table_info(pagamentos)")}:
+        con.execute("ALTER TABLE pagamentos ADD COLUMN meses INTEGER")   # meses de acesso que o pagamento libera
+    if not con.execute("SELECT 1 FROM controle WHERE chave='mig:ambientes'").fetchone():
+        # um ambiente por CNPJ: os dados da equipe passam para quem cuida da conta da empresa
+        for cnpj, dono in con.execute("SELECT cnpj, min(id) FROM usuarios WHERE gestor=1 AND admin=0 AND cnpj IS NOT NULL GROUP BY cnpj").fetchall():
+            for (uid,) in con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND id<>?", (cnpj, dono)).fetchall():
+                for t in ("salvos", "contatos", "documentos", "empresa", "cnpjs", "carteira_arquivos", "checklists", "boletins"):
+                    con.execute(f"UPDATE OR IGNORE {t} SET usuario_id=? WHERE usuario_id=?", (dono, uid))
+        con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:ambientes', datetime('now'))")
     if not con.execute("SELECT 1 FROM controle WHERE chave='cob:webhook_token'").fetchone():
         con.execute("INSERT INTO controle (chave, valor) VALUES ('cob:webhook_token', ?)", (secrets.token_urlsafe(36),))
 
@@ -131,6 +158,11 @@ def salvar_ajustes(banco: Banco, novos: dict) -> dict:
     with banco.escrita() as con:
         for k, v in novos.items():
             if k not in PADRAO or v is None:
+                continue
+            if k == "faixas":
+                v = limpar_faixas(v) if v not in ("", []) else ""
+                con.execute("INSERT INTO controle (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
+                            ("cob:faixas", v))
                 continue
             p = PADRAO[k]
             if isinstance(p, bool):
@@ -188,8 +220,9 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
         if st == "cancelada":
             return {"status": "cancelada", "libera": True, "rotulo": "Cancelada", "dias": dias,
                     "mensagem": f"Assinatura cancelada. O acesso continua até {pago.strftime('%d/%m/%Y')}."}
-        return {"status": "ativa", "libera": True, "rotulo": "Ativa", "dias": dias,
-                "mensagem": f"Assinatura em dia até {pago.strftime('%d/%m/%Y')}."}
+        anual = a.get("ciclo") == "anual"
+        return {"status": "ativa", "libera": True, "rotulo": "Ativa" + (" · anual" if anual else ""), "dias": dias,
+                "mensagem": f"Assinatura {'anual' if anual else 'mensal'} em dia até {pago.strftime('%d/%m/%Y')}."}
     if teste and teste >= hoje and not pago:
         dias = (teste - hoje).days
         return {"status": "teste", "libera": True, "rotulo": "Teste grátis", "dias": dias,
@@ -208,11 +241,98 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
             "mensagem": "A mensalidade está vencida. Pague para liberar o acesso de novo."}
 
 
-def valor_da(a: dict, aj: dict) -> float:
-    return float(a.get("valor") or aj.get("valor") or 0)
+CICLOS = {"mensal": ("MONTHLY", 1), "anual": ("YEARLY", 12)}
 
 
-def aplicar_pagamento(con, cnpj: str, vencimento: str | None, hoje: date):
+def faixas(aj: dict) -> list[dict]:
+    """Planos por quantidade de usuários. Sem faixas configuradas, vale o plano único (preço e limite gerais)."""
+    try:
+        lista = json.loads(aj.get("faixas") or "[]")
+    except (TypeError, ValueError):
+        lista = []
+    lista = [f for f in lista if isinstance(f, dict) and f.get("id") and int(f.get("usuarios") or 0) > 0]
+    if not lista:
+        return [{"id": "unico", "nome": "Plano Spy", "usuarios": int(aj.get("max_usuarios") or 5),
+                 "mensal": float(aj.get("valor") or 0), "anual": float(aj.get("valor_anual") or 0)}]
+    return sorted(lista, key=lambda f: int(f["usuarios"]))
+
+
+def limpar_faixas(lista) -> str:
+    if not isinstance(lista, list) or not 1 <= len(lista) <= 8:
+        raise ErroCobranca("Cadastre de 1 a 8 planos")
+    saida, vistos = [], set()
+    for i, f in enumerate(lista):
+        nome = " ".join(str(f.get("nome") or "").split())[:40]
+        try:
+            usu = int(f.get("usuarios"))
+            m = round(float(str(f.get("mensal") or 0).replace(",", ".")), 2)
+            an = round(float(str(f.get("anual") or 0).replace(",", ".")), 2)
+        except (TypeError, ValueError):
+            raise ErroCobranca(f"Confira os números do plano {i + 1}")
+        if not nome or not 1 <= usu <= 1000 or m <= 0 or an < 0:
+            raise ErroCobranca(f"Plano {i + 1}: informe nome, usuários (1 a 1000) e preço mensal")
+        if usu in vistos:
+            raise ErroCobranca("Dois planos com a mesma quantidade de usuários")
+        vistos.add(usu)
+        fid = re.sub(r"[^a-z0-9]", "", str(f.get("id") or "").lower())[:20] or f"u{usu}"
+        saida.append({"id": fid, "nome": nome, "usuarios": usu, "mensal": m, "anual": an})
+    return json.dumps(sorted(saida, key=lambda f: f["usuarios"]), ensure_ascii=False)
+
+
+def faixa_da(a: dict | None, aj: dict) -> dict:
+    fs = faixas(aj)
+    fid = (a or {}).get("faixa")
+    return next((f for f in fs if f["id"] == fid), fs[0])
+
+
+def limite_usuarios(a: dict | None, aj: dict) -> int:
+    """No teste grátis e na cortesia vale o maior plano; depois, o plano contratado."""
+    fs = faixas(aj)
+    a = a or {}
+    if a.get("status") == "cortesia" or (a.get("status") == "teste" and not a.get("pago_ate") and not a.get("faixa")):
+        return max(f["usuarios"] for f in fs)
+    return faixa_da(a, aj)["usuarios"]
+
+
+def valor_da(a: dict, aj: dict, ciclo: str | None = None, faixa: str | None = None) -> float:
+    """Preço do plano (faixa de usuários) no ciclo. O preço próprio do cliente vale para o mensal."""
+    f = faixa_da({**(a or {}), **({"faixa": faixa} if faixa else {})}, aj)
+    if (ciclo or (a or {}).get("ciclo") or "mensal") == "anual":
+        return float(f.get("anual") or 0)
+    return float((a or {}).get("valor") or f.get("mensal") or 0)
+
+
+def mensal_equivalente(a: dict, aj: dict) -> float:
+    v = valor_da(a, aj)
+    return v / 12 if a.get("ciclo") == "anual" else v
+
+
+def _desconto(m: float, an: float) -> int:
+    return round((1 - an / (m * 12)) * 100) if m and an and an < m * 12 else 0
+
+
+def planos(aj: dict, a: dict | None = None) -> dict:
+    f = faixa_da(a, aj)
+    m = valor_da(a or {}, aj, "mensal")
+    an = float(f.get("anual") or 0)
+    lista = [{**x, "anual_por_mes": round(x["anual"] / 12, 2) if x["anual"] else 0, "desconto_anual": _desconto(x["mensal"], x["anual"])}
+             for x in faixas(aj)]
+    return {"mensal": m, "anual": an, "anual_por_mes": round(an / 12, 2) if an else 0, "desconto_anual": _desconto(m, an),
+            "faixa": f["id"], "faixas": lista, "tem_anual": any(x["anual"] for x in lista)}
+
+
+def meses_do_pagamento(con, p: dict) -> int:
+    """Quantos meses de acesso um pagamento libera: o que foi marcado na cobrança, ou o ciclo da assinatura."""
+    r = con.execute("SELECT meses FROM pagamentos WHERE id=?", (p.get("id"),)).fetchone()
+    if r and r[0] is not None:
+        return int(r[0])
+    if p.get("subscription"):
+        a = con.execute("SELECT ciclo FROM assinantes WHERE asaas_assinatura=?", (p["subscription"],)).fetchone()
+        return 12 if a and a[0] == "anual" else 1
+    return 1
+
+
+def aplicar_pagamento(con, cnpj: str, vencimento: str | None, hoje: date, meses: int = 1):
     """Pagamento confirmado: libera um mês a partir do vencimento (ou de hoje, se pagou depois de bloqueado)."""
     a = con.execute("SELECT pago_ate, teste_ate, status FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
     if not a:
@@ -221,7 +341,9 @@ def aplicar_pagamento(con, cnpj: str, vencimento: str | None, hoje: date):
     atual = _d(a["pago_ate"])
     if atual and atual >= base:   # pagou adiantado: soma um mês ao que já tinha
         base = atual
-    novo = mais_um_mes(base)
+    if meses <= 0:
+        return _d(a["pago_ate"])
+    novo = mais_um_mes(base, meses)
     status = a["status"] if a["status"] in ("cortesia", "bloqueada", "cancelada") else "ativa"
     con.execute("UPDATE assinantes SET pago_ate=?, status=?, atualizado_em=datetime('now') WHERE cnpj=?",
                 (novo.isoformat(), status, cnpj))
@@ -302,36 +424,77 @@ def guardar_pagamento(con, p: dict, cnpj: str | None = None) -> str | None:
     return cnpj
 
 
-def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None) -> dict:
-    """Cria (ou reaproveita) a assinatura mensal no Asaas e devolve o link da próxima cobrança."""
+def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None = None, faixa: str | None = None) -> dict:
+    """Cria (ou reaproveita) a assinatura no Asaas, mensal ou anual, e devolve o link da próxima cobrança."""
     aj = ajustes(banco)
     with banco.conexao() as con:
         r = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
     if not r:
         raise ErroCobranca("Empresa não encontrada")
     a = dict(r)
-    valor = valor_da(a, aj)
+    ciclo = ciclo or a.get("ciclo") or "mensal"
+    if ciclo not in CICLOS:
+        raise ErroCobranca("Plano inválido: escolha mensal ou anual")
+    fs = {f["id"]: f for f in faixas(aj)}
+    faixa = faixa or (a.get("faixa") if a.get("faixa") in fs else None)
+    if not faixa:   # sem escolha: o menor plano que cabe a equipe atual
+        with banco.conexao() as con:
+            n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1", (cnpj,)).fetchone()[0]
+        faixa = next((f["id"] for f in fs.values() if f["usuarios"] >= n), list(fs)[-1])
+    if faixa not in fs:
+        raise ErroCobranca("Plano não encontrado")
+    with banco.conexao() as con:
+        n = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1", (cnpj,)).fetchone()[0]
+    if n > fs[faixa]["usuarios"]:
+        raise ErroCobranca(f"Sua empresa tem {n} usuários ativos e o plano {fs[faixa]['nome']} permite {fs[faixa]['usuarios']}. "
+                           "Escolha um plano maior ou bloqueie acessos em Equipe.")
+    valor = valor_da({**a, "faixa": faixa}, aj, ciclo)
     if valor <= 0:
-        raise ErroCobranca("O preço do Spy ainda não foi definido. Fale com o Spy.")
+        raise ErroCobranca("O plano anual ainda não está à venda." if ciclo == "anual" else
+                           "O preço do Spy ainda não foi definido. Fale com o Spy.")
+    ativa = bool(a.get("asaas_assinatura") and a.get("status") != "cancelada")
+    if ativa and (a.get("ciclo") or "mensal") == ciclo and a.get("faixa") != faixa:
+        # mesma periodicidade, outra faixa: só muda o valor da assinatura (e das cobranças em aberto)
+        chamar(aj, "PUT", f"/subscriptions/{a['asaas_assinatura']}", {"value": valor, "updatePendingPayments": True}, abrir)
+        with banco.escrita() as con:
+            antes = fs.get(a.get("faixa") or "", {}).get("nome") or "anterior"
+            con.execute("UPDATE assinantes SET faixa=?, atualizado_em=datetime('now') WHERE cnpj=?", (faixa, cnpj))
+            evento(con, cnpj, "plano", f"Plano trocado de {antes} para {fs[faixa]['nome']} (R$ {valor:.2f})")
+        a["faixa"] = faixa
+    trocar = bool(ativa and (a.get("ciclo") or "mensal") != ciclo)
+    if trocar:   # troca de plano: encerra a assinatura antiga (o que já foi pago continua valendo)
+        try:
+            chamar(aj, "DELETE", f"/subscriptions/{a['asaas_assinatura']}", None, abrir)
+        except ErroCobranca as e:
+            if "não encontrad" not in str(e).lower():
+                raise
+        with banco.escrita() as con:
+            con.execute("DELETE FROM pagamentos WHERE cnpj=? AND status IN ('PENDING','OVERDUE') AND assinatura=?",
+                        (cnpj, a["asaas_assinatura"]))
+            evento(con, cnpj, "plano", f"Plano trocado de {a.get('ciclo') or 'mensal'} para {ciclo}")
+        a["asaas_assinatura"] = None
     with banco.escrita() as con:
         garantir_cliente(con, aj, a, abrir)
         if a.get("asaas_assinatura") and a.get("status") != "cancelada":
             sub_id = a["asaas_assinatura"]
         else:
             teste = _d(a.get("teste_ate"))
-            primeiro = max(hoje, teste) if teste and not a.get("pago_ate") else hoje
+            pago = _d(a.get("pago_ate"))
+            primeiro = max(hoje, teste) if teste and not pago else (max(hoje, pago) if pago else hoje)
             s = chamar(aj, "POST", "/subscriptions", {
-                "customer": a["asaas_cliente"], "billingType": "UNDEFINED", "value": valor, "cycle": "MONTHLY",
-                "nextDueDate": primeiro.isoformat(), "description": aj["descricao"], "externalReference": cnpj}, abrir)
+                "customer": a["asaas_cliente"], "billingType": "UNDEFINED", "value": valor, "cycle": CICLOS[ciclo][0],
+                "nextDueDate": primeiro.isoformat(), "description": f"{aj['descricao']} ({'plano anual' if ciclo == 'anual' else 'plano mensal'})",
+                "externalReference": cnpj}, abrir)
             sub_id = s["id"]
             st = "teste" if a["status"] == "teste" else ("ativa" if a.get("pago_ate") else a["status"])
             if st == "cancelada":
                 st = "ativa" if a.get("pago_ate") else "teste"
-            con.execute("UPDATE assinantes SET asaas_assinatura=?, status=?, cancelado_em=NULL, atualizado_em=datetime('now') "
-                        "WHERE cnpj=?", (sub_id, st, cnpj))
-            evento(con, cnpj, "assinou", f"Assinatura mensal criada no Asaas (R$ {valor:.2f}, 1º vencimento {primeiro.strftime('%d/%m/%Y')})")
+            con.execute("UPDATE assinantes SET asaas_assinatura=?, status=?, ciclo=?, faixa=?, cancelado_em=NULL, atualizado_em=datetime('now') "
+                        "WHERE cnpj=?", (sub_id, st, ciclo, faixa, cnpj))
+            evento(con, cnpj, "assinou", f"Assinatura {ciclo} do plano {fs[faixa]['nome']} criada no Asaas "
+                                         f"(R$ {valor:.2f}, 1º vencimento {primeiro.strftime('%d/%m/%Y')})")
     link = proxima_cobranca(banco, cnpj, sub_id, abrir)
-    return {"assinatura": sub_id, "link": link}
+    return {"assinatura": sub_id, "link": link, "ciclo": ciclo, "faixa": faixa}
 
 
 def proxima_cobranca(banco: Banco, cnpj: str, sub_id: str, abrir=None) -> str | None:
@@ -363,7 +526,7 @@ def cancelar(banco: Banco, cnpj: str, abrir=None):
         evento(con, cnpj, "cancelou", "Assinatura cancelada")
 
 
-def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, descricao: str, abrir=None) -> dict:
+def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, descricao: str, abrir=None, meses: int = 0) -> dict:
     aj = ajustes(banco)
     if valor <= 0:
         raise ErroCobranca("Informe um valor maior que zero")
@@ -378,7 +541,9 @@ def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, des
                                              "dueDate": vencimento.isoformat(), "description": descricao or aj["descricao"],
                                              "externalReference": cnpj}, abrir)
         guardar_pagamento(con, p, cnpj)
-        evento(con, cnpj, "cobranca", f"Cobrança avulsa de R$ {valor:.2f} para {vencimento.strftime('%d/%m/%Y')}")
+        con.execute("UPDATE pagamentos SET meses=? WHERE id=?", (max(0, int(meses or 0)), p["id"]))
+        evento(con, cnpj, "cobranca", f"Cobrança avulsa de R$ {valor:.2f} para {vencimento.strftime('%d/%m/%Y')}"
+               + (f", libera {meses} mês(es) de acesso quando paga" if meses else ""))
     return {"id": p["id"], "link": p.get("invoiceUrl")}
 
 
@@ -401,7 +566,7 @@ def sincronizar(banco: Banco, cnpj: str, hoje: date, abrir=None) -> int:
             if p.get("status") in PAGOS and p["id"] not in ja:
                 novos_pagos.append(p)
         for p in sorted(novos_pagos, key=lambda x: x.get("dueDate") or ""):
-            aplicar_pagamento(con, cnpj, p.get("dueDate"), hoje)
+            aplicar_pagamento(con, cnpj, p.get("dueDate"), hoje, meses_do_pagamento(con, p))
             evento(con, cnpj, "pago", f"Pagamento de R$ {float(p.get('value') or 0):.2f} confirmado (sincronização)")
     for p in novos_pagos:
         emitir_nota_se_ligada(banco, p["id"], abrir)
@@ -433,7 +598,7 @@ def webhook(banco: Banco, corpo: dict, hoje: date, abrir=None) -> dict:
             con.execute("UPDATE pagamentos SET status='DELETED' WHERE id=?", (p["id"],))
         novo_pago = p.get("status") in PAGOS and not (antes and antes[0] in PAGOS)
         if novo_pago:
-            ate = aplicar_pagamento(con, cnpj, p.get("dueDate"), hoje)
+            ate = aplicar_pagamento(con, cnpj, p.get("dueDate"), hoje, meses_do_pagamento(con, p))
             evento(con, cnpj, "pago", f"Pagamento de R$ {float(p.get('value') or 0):.2f} recebido"
                    + (f"; acesso liberado até {ate.strftime('%d/%m/%Y')}" if ate else ""))
         elif ev == "PAYMENT_OVERDUE":
@@ -510,13 +675,15 @@ def resumo(banco: Banco, cnpj: str, hoje: date) -> dict:
             "SELECT * FROM pagamentos WHERE cnpj=? AND status<>'DELETED' ORDER BY coalesce(vencimento, criado_em) DESC LIMIT 36",
             (cnpj,))]
         usuarios = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0", (cnpj,)).fetchone()[0]
+        ativos = con.execute("SELECT count(*) FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1", (cnpj,)).fetchone()[0]
     a = dict(r) if r else None
     s = situacao(a, hoje, int(aj["tolerancia"]))
     pend = [p for p in pags if p["status"] in ("PENDING", "OVERDUE")]
     pend.sort(key=lambda p: p.get("vencimento") or "")
     return {"situacao": s, "empresa": a, "valor": valor_da(a or {}, aj), "dias_teste": int(aj["dias_teste"]),
-            "pagamentos": pags, "pendente": pend[0] if pend else None, "usuarios": usuarios,
-            "max_usuarios": int(aj["max_usuarios"]), "cobranca_ligada": configurado(),
+            "ciclo": (a or {}).get("ciclo") or "mensal", "planos": planos(aj, a),
+            "pagamentos": pags, "pendente": pend[0] if pend else None, "usuarios": usuarios, "usuarios_ativos": ativos,
+            "max_usuarios": limite_usuarios(a, aj), "faixa_nome": faixa_da(a, aj)["nome"], "cobranca_ligada": configurado(),
             "tem_assinatura": bool(a and a.get("asaas_assinatura") and a.get("status") != "cancelada")}
 
 
@@ -535,7 +702,7 @@ def painel(banco: Banco, hoje: date) -> dict:
             f"SELECT coalesce(sum(valor),0) FROM pagamentos WHERE status IN ({','.join('?' * len(PAGOS))}) AND pago_em>=?",
             (*PAGOS, inicio_mes)).fetchone()[0]
         a_receber = con.execute("SELECT coalesce(sum(valor),0) FROM pagamentos WHERE status IN ('PENDING','OVERDUE')").fetchone()[0]
-    cont = {"total": len(empresas), "teste": 0, "ativa": 0, "atrasada": 0, "bloqueadas": 0, "cortesia": 0, "canceladas": 0}
+    cont = {"total": len(empresas), "teste": 0, "ativa": 0, "atrasada": 0, "bloqueadas": 0, "cortesia": 0, "canceladas": 0, "anuais": 0}
     mensal = 0.0
     lista = []
     for e in empresas:
@@ -545,10 +712,11 @@ def painel(banco: Banco, hoje: date) -> dict:
             cont["teste"] += 1
         elif st == "ativa":
             cont["ativa"] += 1
-            mensal += valor_da(e, aj)
+            mensal += mensal_equivalente(e, aj)
+            cont["anuais"] += e.get("ciclo") == "anual"
         elif st == "atrasada":
             cont["atrasada"] += 1
-            mensal += valor_da(e, aj)
+            mensal += mensal_equivalente(e, aj)
         elif st == "cortesia":
             cont["cortesia"] += 1
         elif st in ("cancelada", "encerrada"):
@@ -557,6 +725,7 @@ def painel(banco: Banco, hoje: date) -> dict:
             cont["bloqueadas"] += 1
         dono = donos.get(e["cnpj"]) or {}
         lista.append({**e, "situacao": s, "usuarios": usuarios.get(e["cnpj"], 0), "valor_efetivo": valor_da(e, aj),
+                      "faixa_nome": faixa_da(e, aj)["nome"], "limite": limite_usuarios(e, aj),
                       "dono_nome": dono.get("nome"), "dono_email": dono.get("email"), "ultimo_acesso": acesso.get(e["cnpj"])})
     return {"contagem": cont, "receita_mensal": round(mensal, 2), "recebido_mes": round(recebido_mes, 2),
             "a_receber": round(a_receber, 2), "empresas": lista}
