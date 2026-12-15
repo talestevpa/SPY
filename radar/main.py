@@ -3465,6 +3465,13 @@ def baixar_backup(adm: Admin):
 SITE = os.path.join(os.path.dirname(__file__), "static", "index.html")
 
 
+@app.post("/entrar/guardar", include_in_schema=False)
+def guardar_senha_no_navegador():
+    """Só existe para o navegador oferecer "guardar senha" depois do login (o login de verdade é feito em /auth/login).
+    Não lê, não guarda e não registra nada do que chega."""
+    return Response(status_code=204)
+
+
 @app.get("/", include_in_schema=False)
 def site():
     return FileResponse(SITE, headers={"Cache-Control": "no-cache"})

@@ -1365,6 +1365,8 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
 .ass-formas{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0 4px}
 .forma-esc{grid-template-columns:repeat(2,auto)}
 .ass-ciclo{font-size:.82rem;margin:8px 0 0}
+.e-selo{display:flex;width:fit-content;align-items:center;gap:6px;font-size:.86rem;font-weight:700;color:#06211c;background:#5fd4bd;border-radius:999px;padding:6px 14px;margin:0 0 14px;box-shadow:0 6px 20px rgba(95,212,189,.25)}
+.l-lembra-info{display:block;font-size:.76rem;line-height:1.4;color:var(--muted);margin:6px 0 0 26px}
 </style>
 </head>
 <body>
@@ -1379,6 +1381,7 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
   </header>
   <main class="e-meio">
     <section class="e-hero">
+      <div class="e-selo">⚡ Prático e com resultados rápidos</div>
       <div class="kicker">Inteligência em licitações públicas</div>
       <h2>Cada licitação do Brasil,<br><span>conectada a você.</span></h2>
       <p>O Spy encontra as oportunidades, organiza os contratos e cuida das certidões da sua empresa, num lugar só.</p>
@@ -1397,7 +1400,9 @@ html[data-tema="escuro"] .wa-dest>summary.ctl{background:rgba(255,255,255,.08)}
       <label for="lu">E-mail</label><input id="lu" name="username" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="voce@empresa.com.br" required>
       <label for="lp">Senha</label><input id="lp" name="password" type="password" autocomplete="current-password" required>
       <div id="l2fa" hidden><label for="lcod">Código do aplicativo autenticador</label><input id="lcod" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"><small class="muted">Abra o Google Authenticator (ou similar) e digite os 6 números do Spy.</small></div>
-      <label class="lembrar"><input type="checkbox" id="lrem" checked> Lembrar meu login neste aparelho</label>
+      <label class="lembrar"><input type="checkbox" id="lrem" checked> Lembrar meu login e senha neste aparelho</label>
+      <small class="l-lembra-info">Ficam guardados com segurança no gerenciador de senhas do navegador ou do celular e são preenchidos sozinhos. Em aparelho de outra pessoa, desmarque.</small>
+      <iframe name="spy-guarda" id="spy-guarda" title="" tabindex="-1" aria-hidden="true" hidden></iframe>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn-primary" type="submit">Entrar</button>
       <p class="l-troca">Ainda não tem conta? <button type="button" class="link" data-cadastro="1" id="l-criar">Testar grátis por 7 dias</button></p>
@@ -2018,6 +2023,8 @@ $("lform").addEventListener("submit",function(e){
   .then(function(r){$("l2fa").hidden=true;$("lcod").value="";token=r.token;try{if($("lrem").checked){localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("lu").value.trim())}else{sessionStorage.setItem(KT,token);localStorage.removeItem("radar_usuario")}}catch(x){}var em=$("lu").value.trim(),pw=$("lp").value;
     /* Android/Chrome: guarda e-mail e senha no gerenciador de senhas (no iPhone o próprio Safari oferece salvar no Chaves) */
     if($("lrem").checked&&window.PasswordCredential&&navigator.credentials)try{navigator.credentials.store(new PasswordCredential({id:em,password:pw,name:em})).catch(function(){})}catch(x){}
+    /* Safari, Firefox e demais: um envio "de verdade" do formulário (num quadro escondido) faz o navegador oferecer para guardar a senha */
+    if($("lrem").checked)try{var fm=$("lform");fm.action="/entrar/guardar";fm.target="spy-guarda";HTMLFormElement.prototype.submit.call(fm);setTimeout(function(){fm.removeAttribute("target");fm.action="/"},2000)}catch(x){}
     try{sessionStorage.removeItem("spy_saiu")}catch(x){}
     /* Android: aproveita o toque no Entrar para oferecer instalar o app (uma vez) */
     if(promptInstalar)try{if(!localStorage.getItem("spy_ofereceu_app")){localStorage.setItem("spy_ofereceu_app","1");promptInstalar.prompt();promptInstalar.userChoice.then(function(){promptInstalar=null;$("binstalar").hidden=true}).catch(function(){})}}catch(x){}
