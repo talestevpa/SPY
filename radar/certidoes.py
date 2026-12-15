@@ -128,9 +128,9 @@ def emitir(banco: Banco, usuario_id: int, tipo: str, cnpj: str) -> dict:
             did = r["id"]
         else:
             did = con.execute("INSERT INTO documentos (usuario_id, nome, validade, observacao, avisar_dias, auto_tipo, situacao, "
-                              "codigo, emitida_em, arquivo, arquivo_nome) VALUES (?, ?, ?, ?, 7, ?, ?, ?, datetime('now'), ?, ?)",
+                              "codigo, emitida_em, arquivo, arquivo_nome, chave) VALUES (?, ?, ?, ?, 7, ?, ?, ?, datetime('now'), ?, ?, ?)",
                               (usuario_id, nome, info["validade"], obs, tipo, info["situacao"], info["codigo"], arquivo,
-                               arquivo_nome)).lastrowid
+                               arquivo_nome, tipo)).lastrowid
             antigo = None
     if antigo and antigo != arquivo and os.path.exists(antigo):
         os.remove(antigo)

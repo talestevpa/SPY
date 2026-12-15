@@ -25,7 +25,7 @@ import base64
 import urllib.parse
 import zipfile
 
-from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import agenda, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, habilitacao, ia, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -114,6 +114,17 @@ def _exige(u: dict, modulo: str):
         mods = auth.modulos_de(r)
     if modulo not in mods:
         raise HTTPException(403, f"Seu acesso não inclui o módulo {NOMES_MODULOS.get(modulo, modulo)}. Peça ao administrador.")
+
+
+def _exige_algum(u: dict, *modulos: str):
+    """Libera quem tem pelo menos um dos módulos (a Documentação da empresa junta certidões e declarações)."""
+    for m in modulos[:-1]:
+        try:
+            return _exige(u, m)
+        except HTTPException as e:
+            if e.status_code == 401:
+                raise
+    return _exige(u, modulos[-1])
 
 
 def somente_admin(u: Annotated[dict, Depends(usuario_atual)]) -> dict:
@@ -1277,13 +1288,24 @@ def evento_da_licitacao(lic_id: str, dados: EventoDaLicitacao, u: Usuario):
 
 class Documento(BaseModel):
     nome: str = Field(min_length=1, max_length=150)
-    validade: str = Field(description="AAAA-MM-DD")
+    validade: str | None = Field(default=None, description="AAAA-MM-DD; vazio = não vence (contrato social, atestado…)")
     observacao: str | None = None
     avisar_dias: int = Field(default=15, ge=0, le=180)
+    chave: str | None = Field(default=None, description="item da lista de habilitação (GET /habilitacao)")
 
 
-def _validade(v: str) -> str:
+def _chave_doc(dados: Documento) -> str:
+    if dados.chave and dados.chave in habilitacao.POR_CHAVE:
+        return dados.chave
+    if dados.chave == "outros":
+        return ""
+    return habilitacao.classificar(dados.nome) or ""
+
+
+def _validade(v: str | None) -> str:
     v = (v or "").strip()[:10]
+    if not v:
+        return habilitacao.SEM_VALIDADE
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
         raise HTTPException(422, "Validade inválida. Use AAAA-MM-DD")
     return v
@@ -1296,8 +1318,10 @@ def listar_documentos(u: Usuario):
     with banco().conexao() as con:
         docs = [dict(r) for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? ORDER BY validade", (u["uid"],))]
     for d in docs:
-        d["dias_restantes"] = (date.fromisoformat(d["validade"]) - hoje).days
+        d["sem_validade"] = d["validade"] >= habilitacao.SEM_VALIDADE
+        d["dias_restantes"] = None if d["sem_validade"] else (date.fromisoformat(d["validade"]) - hoje).days
         d["tem_arquivo"] = bool(d.pop("arquivo", None))
+        d["grupo"] = (habilitacao.POR_CHAVE.get(d.get("chave") or "") or (None, None))[1]
     return docs
 
 
@@ -1305,9 +1329,9 @@ def listar_documentos(u: Usuario):
 def criar_documento(dados: Documento, u: Usuario):
     _exige(u, "certidoes")
     with banco().escrita() as con:
-        did = con.execute("INSERT INTO documentos (usuario_id, nome, validade, observacao, avisar_dias) VALUES (?, ?, ?, ?, ?)",
+        did = con.execute("INSERT INTO documentos (usuario_id, nome, validade, observacao, avisar_dias, chave) VALUES (?, ?, ?, ?, ?, ?)",
                           (u["uid"], dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
-                           dados.avisar_dias)).lastrowid
+                           dados.avisar_dias, _chave_doc(dados))).lastrowid
     return {"id": did}
 
 
@@ -1315,10 +1339,10 @@ def criar_documento(dados: Documento, u: Usuario):
 def atualizar_documento(did: int, dados: Documento, u: Usuario):
     _exige(u, "certidoes")
     with banco().escrita() as con:
-        n = con.execute("UPDATE documentos SET nome=?, validade=?, observacao=?, avisar_dias=?, ultimo_aviso=NULL "
+        n = con.execute("UPDATE documentos SET nome=?, validade=?, observacao=?, avisar_dias=?, chave=?, ultimo_aviso=NULL "
                         "WHERE id=? AND usuario_id=?",
                         (dados.nome.strip(), _validade(dados.validade), (dados.observacao or "").strip() or None,
-                         dados.avisar_dias, did, u["uid"])).rowcount
+                         dados.avisar_dias, _chave_doc(dados), did, u["uid"])).rowcount
     if not n:
         raise HTTPException(404, "Documento não encontrado")
     return {"ok": True}
@@ -1414,14 +1438,14 @@ def _empresa(uid: int) -> tuple[dict, str | None]:
 
 @app.get("/empresa", tags=["empresa"])
 def ver_empresa(u: Usuario):
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     dados, logo = _empresa(u["uid"])
     return {"dados": dados, "tem_logo": bool(logo and os.path.exists(logo)), "faltando": declaracoes.faltando(dados)}
 
 
 @app.put("/empresa", tags=["empresa"])
 def salvar_empresa(dados: dict, u: Usuario):
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     limpos = {k: str(dados.get(k) or "").strip()[:300] for k in declaracoes.CAMPOS_EMPRESA}
     limpos["uf"] = limpos["uf"].upper()[:2]
     limpos["porte"] = limpos["porte"].upper() if limpos["porte"].upper() in ("ME", "EPP", "DEMAIS") else ""
@@ -1434,7 +1458,7 @@ def salvar_empresa(dados: dict, u: Usuario):
 @app.get("/empresa/cnpj/{numero}", tags=["empresa"])
 def dados_do_cnpj(numero: str, u: Usuario):
     """Razão social, endereço e porte pelo CNPJ (dados abertos da Receita, via BrasilAPI)."""
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     if not cadastro.cnpj_valido(numero):
         raise HTTPException(422, "CNPJ inválido")
     try:
@@ -1446,7 +1470,7 @@ def dados_do_cnpj(numero: str, u: Usuario):
 
 @app.put("/empresa/logo", tags=["empresa"])
 def enviar_logo(arq: Arquivo, u: Usuario):
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     destino, _ = _guardar("logos", f"u{u['uid']}", arq, {".png", ".jpg", ".jpeg"}, 3)
     _, antiga = _empresa(u["uid"])
     with banco().escrita() as con:
@@ -1459,7 +1483,7 @@ def enviar_logo(arq: Arquivo, u: Usuario):
 
 @app.get("/empresa/logo", tags=["empresa"])
 def ver_logo(u: Usuario):
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     _, logo = _empresa(u["uid"])
     if not (logo and os.path.exists(logo)):
         raise HTTPException(404, "Sem logo")
@@ -1468,7 +1492,7 @@ def ver_logo(u: Usuario):
 
 @app.delete("/empresa/logo", tags=["empresa"])
 def remover_logo(u: Usuario):
-    _exige(u, "declaracoes")
+    _exige_algum(u, "certidoes", "declaracoes")
     _, logo = _empresa(u["uid"])
     _apagar(logo)
     with banco().escrita() as con:
@@ -1646,7 +1670,8 @@ def baixar_todos(u: Usuario, somente_validos: bool = True):
                 continue
             ext = os.path.splitext(d["arquivo"])[1]
             nome = re.sub(r"[^\w\- ]", "", d["nome"])[:60].strip() or f"documento {d['id']}"
-            nome = f"{nome} (val {d['validade'][8:10]}-{d['validade'][5:7]}-{d['validade'][:4]}){ext}"
+            nome = (f"{nome}{ext}" if d["validade"] >= habilitacao.SEM_VALIDADE else
+                    f"{nome} (val {d['validade'][8:10]}-{d['validade'][5:7]}-{d['validade'][:4]}){ext}")
             while nome in usados:
                 nome = "_" + nome
             usados.add(nome)
@@ -1710,6 +1735,113 @@ def emitir_certidao(tipo: str, u: Usuario):
     if not feitas and erros:
         raise HTTPException(502, "Não foi possível emitir agora: " + erros[0]["erro"])
     return {"emitidas": feitas, "erros": erros}
+
+
+# ---------------------------------------------------------------- documentação da empresa (habilitação)
+
+
+@app.get("/habilitacao", tags=["documentos"])
+def ver_habilitacao(u: Usuario):
+    """Lista do que a lei pede para se habilitar, com o que já está pronto, vencendo, vencido ou faltando."""
+    _exige_algum(u, "certidoes", "declaracoes")
+    emp, _ = _empresa(u["uid"])
+    s = habilitacao.situacao(banco(), u["uid"], declaracoes.faltando(emp), agenda.agora_br().date())
+    s["catalogo"] = habilitacao.catalogo()
+    return s
+
+
+@app.get("/habilitacao/pasta", tags=["documentos"])
+def pasta_habilitacao(u: Usuario, licitacao_id: str | None = None, somente_validos: bool = True):
+    """ZIP pronto para a licitação: uma pasta por grupo da lei, as declarações em Word e um LEIA-ME do que falta."""
+    _exige_algum(u, "certidoes", "declaracoes")
+    emp, logo = _empresa(u["uid"])
+    decl = None
+    if not declaracoes.faltando(emp) and auth_tem(u, "declaracoes"):
+        lic = salva = None
+        if licitacao_id:
+            try:
+                lic = _licitacao(licitacao_id)
+                salva = _analise_salva(licitacao_id)
+            except HTTPException:
+                lic = None
+        ex = (salva or {}).get("analise", {}).get("declaracoes_exigidas") if salva else None
+        chaves = [c for c in (ex or []) if c in declaracoes.MODELOS] or PADRAO_DECLARACOES
+        try:
+            decl = declaracoes.gerar(emp, chaves, lic, salva["analise"] if salva else None, logo, agenda.agora_br().date())
+        except Exception as e:
+            log.warning("Declarações da pasta falharam: %s", e)
+    conteudo, info = habilitacao.montar_pasta(banco(), u["uid"], decl, emp, agenda.agora_br().date(), somente_validos)
+    return Response(conteudo, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="pasta-de-habilitacao.zip"',
+                             "X-Incluidos": str(info["incluidos"]), "X-Faltam": str(info["faltam"])})
+
+
+PADRAO_DECLARACOES = ["habilitacao", "impedimento", "menor", "pcd", "proposta_custos", "independente", "trabalho_forcado"]
+
+
+def auth_tem(u: dict, modulo: str) -> bool:
+    try:
+        _exige(u, modulo)
+        return True
+    except HTTPException:
+        return False
+
+
+class NovoCnpj(BaseModel):
+    cnpj: str
+    apelido: str | None = None
+
+
+@app.get("/empresa/cnpjs", tags=["documentos"])
+def listar_cnpjs(u: Usuario):
+    _exige_algum(u, "certidoes", "declaracoes")
+    return habilitacao.listar_cnpjs(banco(), u["uid"])
+
+
+@app.post("/empresa/cnpjs", tags=["documentos"], status_code=201)
+def adicionar_cnpj(dados: NovoCnpj, u: Usuario):
+    """Matriz ou filial. O Spy confere a situação na Receita na hora e depois toda semana."""
+    _exige_algum(u, "certidoes", "declaracoes")
+    try:
+        cid = habilitacao.adicionar_cnpj(banco(), u["uid"], dados.cnpj, dados.apelido)
+    except cadastro.Invalido as e:
+        raise HTTPException(422, str(e))
+    try:
+        habilitacao.verificar_cnpj(banco(), cid, avisar=False)
+    except Exception as e:
+        log.info("Primeira verificação do CNPJ falhou: %s", e)
+    return {"id": cid}
+
+
+def _cnpj_do_usuario(cid: int, uid: int) -> dict:
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM cnpjs WHERE id=? AND usuario_id=?", (cid, uid)).fetchone()
+    if not r:
+        raise HTTPException(404, "CNPJ não encontrado")
+    return dict(r)
+
+
+@app.post("/empresa/cnpjs/{cid}/verificar", tags=["documentos"])
+def verificar_cnpj(cid: int, u: Usuario):
+    _exige_algum(u, "certidoes", "declaracoes")
+    _cnpj_do_usuario(cid, u["uid"])
+    try:
+        r = habilitacao.verificar_cnpj(banco(), cid, avisar=False)
+    except Exception as e:
+        log.info("Verificação do CNPJ falhou: %s", e)
+        raise HTTPException(502, "A Receita não respondeu agora. Tente de novo em instantes.")
+    return {"situacao": r["situacao"], "mudou": r["mudou"]}
+
+
+@app.delete("/empresa/cnpjs/{cid}", tags=["documentos"])
+def remover_cnpj(cid: int, u: Usuario):
+    _exige_algum(u, "certidoes", "declaracoes")
+    c = _cnpj_do_usuario(cid, u["uid"])
+    if c["principal"]:
+        raise HTTPException(422, "Este é o CNPJ principal da empresa. Troque-o na aba Empresa ou em Minha conta.")
+    with banco().escrita() as con:
+        con.execute("DELETE FROM cnpjs WHERE id=?", (cid,))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- chaves coladas pelo site (administrador)

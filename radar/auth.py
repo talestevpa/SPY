@@ -15,8 +15,8 @@ MODULOS = [
     ("ia", "Análise com IA", "Resumo do edital feito por inteligência artificial"),
     ("contratos", "Contratos", "Vigência, aditivos, planilha, financeiro e comunicações"),
     ("agenda", "Agenda", "Eventos e lembretes por WhatsApp e e-mail"),
-    ("certidoes", "Certidões e documentos", "Validades, arquivos e emissão automática"),
-    ("declaracoes", "Empresa e declarações", "Papel timbrado e declarações em Word"),
+    ("certidoes", "Documentação da empresa", "Habilitação completa: certidões, CNPJs, documentos e pasta pronta"),
+    ("declaracoes", "Declarações em Word", "Papel timbrado e declarações de habilitação"),
     ("contatos", "Contatos de WhatsApp", "Cadastro de contatos e envio de licitações"),
 ]
 CHAVES_MODULOS = [m[0] for m in MODULOS]

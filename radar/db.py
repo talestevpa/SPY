@@ -180,6 +180,22 @@ CREATE TABLE IF NOT EXISTS analises (
     criado_em    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- CNPJs da empresa (matriz e filiais), conferidos na Receita toda semana
+CREATE TABLE IF NOT EXISTS cnpjs (
+    id            INTEGER PRIMARY KEY,
+    usuario_id    INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    cnpj          TEXT NOT NULL,
+    apelido       TEXT,
+    principal     INTEGER NOT NULL DEFAULT 0,
+    dados         TEXT,
+    situacao      TEXT,
+    verificado_em TEXT,
+    alterado_em   TEXT,
+    mudancas      TEXT,
+    erro          TEXT,
+    UNIQUE(usuario_id, cnpj)
+);
+
 CREATE TABLE IF NOT EXISTS controle (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -442,7 +458,7 @@ class Banco:
             c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_usu_email ON usuarios(email) WHERE email IS NOT NULL")
         except sqlite3.IntegrityError:
             pass  # e-mails repetidos antigos: o login usa o primeiro
-        for col in ("auto_tipo", "situacao", "emitida_em", "codigo"):
+        for col in ("auto_tipo", "situacao", "emitida_em", "codigo", "chave"):
             if col not in dcols:
                 c.execute(f"ALTER TABLE documentos ADD COLUMN {col} TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS ix_lic_inserido ON licitacoes(inserido_em)")

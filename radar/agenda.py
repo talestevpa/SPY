@@ -280,6 +280,11 @@ def tarefas_diarias(banco: Banco, agora: datetime | None = None) -> dict:
             feito["contratos"] = contratos.processar_avisos(banco, agora.date())
         except Exception:
             log.exception("Avisos de contratos falharam")
+    if agora.hour >= 6 and not ja_rodou_hoje(banco, "cnpjs", hoje):
+        marcar_rodou(banco, "cnpjs", hoje)
+        from . import habilitacao  # consulta a Receita: roda à parte
+        threading.Thread(target=habilitacao.verificar_todos, args=(banco,), daemon=True).start()
+        feito["cnpjs"] = "verificando"
     if agora.hour >= 5 and not ja_rodou_hoje(banco, "certidoes", hoje):
         marcar_rodou(banco, "certidoes", hoje)
         from . import certidoes
