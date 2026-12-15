@@ -533,6 +533,9 @@ class Banco:
         for col in ("consorcio", "consorcio_trecho", "consorcio_fonte"):   # aceita consórcio? (aviso, edital ou IA)
             if col not in cols:
                 c.execute(f"ALTER TABLE licitacoes ADD COLUMN {col} TEXT")
+        if "consorcio_v2" not in cols:   # a leitura ficou mais rigorosa: refaz o que a 1ª versão tinha gravado
+            c.execute("ALTER TABLE licitacoes ADD COLUMN consorcio_v2 INTEGER")
+            c.execute("UPDATE licitacoes SET consorcio=NULL, consorcio_trecho=NULL, consorcio_fonte=NULL WHERE consorcio IS NOT NULL")
         ucols = {r[1] for r in c.execute("PRAGMA table_info(usuarios)")}
         for col, tipo in (("totp_segredo", "TEXT"), ("totp_ativo", "INTEGER NOT NULL DEFAULT 0"),
                           ("resumo_diario", "INTEGER NOT NULL DEFAULT 1"),

@@ -57,7 +57,7 @@ def _tipo(dados: bytes) -> str:
     return "?"
 
 
-def texto_pdf(dados: bytes) -> str:
+def texto_pdf(dados: bytes, limite: int = LIMITE_TEXTO) -> str:
     from pypdf import PdfReader
     leitor = PdfReader(io.BytesIO(dados))
     partes, total = [], 0
@@ -68,7 +68,7 @@ def texto_pdf(dados: bytes) -> str:
             t = ""
         partes.append(t)
         total += len(t)
-        if total > LIMITE_TEXTO:
+        if total > limite:
             break
     return "\n".join(partes)
 
@@ -88,11 +88,11 @@ def _peso_nome(nome: str) -> int:
     return (3 if "edital" in n else 0) + (1 if "termo" in n or "referencia" in n or "referência" in n else 0)
 
 
-def texto_arquivo(dados: bytes, nome: str = "") -> tuple[str, bytes | None]:
+def texto_arquivo(dados: bytes, nome: str = "", limite: int = LIMITE_TEXTO, max_zip: int = 3) -> tuple[str, bytes | None]:
     """Devolve (texto, pdf_original_se_houver)."""
     tipo = _tipo(dados)
     if tipo == "pdf":
-        return texto_pdf(dados), dados
+        return texto_pdf(dados, limite), dados
     if tipo == "docx":
         return texto_docx(dados), None
     if tipo == "zip":
@@ -101,37 +101,118 @@ def texto_arquivo(dados: bytes, nome: str = "") -> tuple[str, bytes | None]:
                       and i.file_size < LIMITE_ARQUIVO]
         candidatos.sort(key=lambda i: (_peso_nome(i.filename), i.file_size), reverse=True)
         textos, pdf = [], None
-        for i in candidatos[:3]:
-            t, p = texto_arquivo(z.read(i), i.filename)
+        for i in candidatos[:max_zip]:
+            t, p = texto_arquivo(z.read(i), i.filename, limite)
             textos.append(f"===== {i.filename} =====\n{t}")
             pdf = pdf or p
-            if sum(len(x) for x in textos) > LIMITE_TEXTO:
+            if sum(len(x) for x in textos) > limite:
                 break
         return "\n\n".join(textos), pdf
     raise FalhaIA("Formato do edital não reconhecido (esperado PDF, Word ou ZIP)")
 
 
-def obter_texto(lic: dict) -> tuple[str, str, bytes | None]:
-    """Busca o texto da licitação: edital do PNCP ou, se não houver, o próprio aviso."""
+LIMITE_COMPLETO = 2_000_000   # caracteres lidos de cada arquivo para a conferência (o edital inteiro)
+MAX_ARQUIVOS = 8              # edital, termo de referência, projeto básico e anexos
+
+
+class Material:
+    """Tudo o que foi lido de uma licitação: o aviso e o texto INTEIRO de cada arquivo do edital."""
+
+    def __init__(self, base: str):
+        self.base = base
+        self.partes: list[tuple[str, str]] = []
+        self.pdf: bytes | None = None
+        self.falhas: list[str] = []
+
+    @property
+    def leu_edital(self) -> bool:
+        return bool(self.partes) or bool(self.pdf)
+
+    @property
+    def completo(self) -> str:
+        return "\n\n".join(f"===== {n} =====\n{t}" for n, t in self.partes)
+
+    @property
+    def escaneado(self) -> bool:
+        """Edital em imagem (sem texto): a busca no texto não vale, só a leitura da IA no PDF."""
+        return bool(self.pdf) and len(self.completo.strip()) < 3000
+
+    @property
+    def fonte(self) -> str:
+        if not self.leu_edital:
+            return "Dados do aviso (o edital não estava disponível para leitura)"
+        nomes = ", ".join(n for n, _ in self.partes) or "PDF escaneado"
+        return f"Edital: {nomes}" + (f" (não abriu: {', '.join(self.falhas)})" if self.falhas else "")
+
+
+def obter_material(lic: dict) -> Material:
     base = (f"Objeto: {lic.get('objeto')}\nÓrgão: {lic.get('orgao_nome')}\nModalidade: {lic.get('modalidade')}\n"
             f"Local: {lic.get('municipio')}/{lic.get('uf')}\nValor estimado: {lic.get('valor_estimado')}\n"
             f"Abertura: {lic.get('data_sessao')}\nInformações: {lic.get('informacao') or ''}")
-    if (lic.get("fonte") or "pncp") == "pncp":
+    m = Material(base)
+    if (lic.get("fonte") or "pncp") != "pncp":
+        return m
+    try:
+        arquivos = [a for a in pncp.arquivos_edital(lic) if a.get("url")]
+    except Exception as e:
+        log.warning("Arquivos do PNCP indisponíveis: %s", e)
+        arquivos = []
+    arquivos.sort(key=lambda a: _peso_nome(f"{a.get('titulo', '')} {a.get('tipo', '')}"), reverse=True)
+    for a in arquivos[:MAX_ARQUIVOS]:
+        nome = a.get("titulo") or a.get("tipo") or a["url"]
         try:
-            arquivos = [a for a in pncp.arquivos_edital(lic) if a.get("url")]
+            texto, pdf = texto_arquivo(_baixar(a["url"]), nome, LIMITE_COMPLETO, max_zip=MAX_ARQUIVOS)
         except Exception as e:
-            log.warning("Arquivos do PNCP indisponíveis: %s", e)
-            arquivos = []
-        arquivos.sort(key=lambda a: _peso_nome(f"{a.get('titulo', '')} {a.get('tipo', '')}"), reverse=True)
-        for a in arquivos[:3]:
-            try:
-                texto, pdf = texto_arquivo(_baixar(a["url"]), a.get("titulo") or "")
-            except Exception as e:
-                log.warning("Não deu para ler %s: %s", a.get("url"), e)
-                continue
-            if len(texto.strip()) > 200 or pdf:
-                return base + "\n\n" + texto[:LIMITE_TEXTO], f"Edital: {a.get('titulo') or a['url']}", pdf
-    return base, "Dados do aviso (o edital não estava disponível para leitura)", None
+            log.warning("Não deu para ler %s: %s", a.get("url"), e)
+            m.falhas.append(str(nome))
+            continue
+        if texto.strip():
+            m.partes.append((str(nome), texto))
+        if pdf and not m.pdf:
+            m.pdf = pdf
+    return m
+
+
+_CHAVES = re.compile(r"consorci|qualificac\w* tecnic|capacidade tecnic|tecnico[- ]?operacional|tecnico[- ]?profissional|atestad|"
+                     r"acervo|\bcats?\b|certidao de acervo|parcelas? de maior relevancia|parcela relevante|responsav\w* tecnic|"
+                     r"\bcrea\b|\bcau\b|\bcrt\b|conselho (?:regional|profissional)|entidade profissional competente")
+
+
+def trechos_chave(texto: str, limite: int = 160_000) -> tuple[str, bool]:
+    """Junta as partes do edital que falam de consórcio, atestados e acervo (com folga antes e depois).
+    Devolve (texto, cortou?)."""
+    from .consorcio import plano
+    p = plano(texto)
+    janelas = []
+    for m in _CHAVES.finditer(p):
+        ini, fim = max(0, m.start() - 1500), min(len(p), m.end() + 3000)
+        if janelas and ini <= janelas[-1][1]:
+            janelas[-1][1] = max(janelas[-1][1], fim)
+        else:
+            janelas.append([ini, fim])
+    saida, total, cortou = [], 0, False
+    for ini, fim in janelas:
+        if total + (fim - ini) > limite:
+            cortou = True
+            break
+        saida.append(texto[ini:fim])
+        total += fim - ini
+    return "\n[...]\n".join(saida), cortou
+
+
+def _selecionar(texto: str, limite: int) -> tuple[str, bool]:
+    """Para a análise geral: o edital inteiro se couber; se for longo demais, o começo + as partes de habilitação."""
+    if len(texto) <= limite:
+        return texto, False
+    chave, _ = trechos_chave(texto, limite // 2)
+    return texto[: limite - len(chave) - 20] + "\n[...]\n" + chave, True
+
+
+def obter_texto(lic: dict) -> tuple[str, str, bytes | None]:
+    """Compatibilidade: texto para a análise geral, fonte e PDF."""
+    m = obter_material(lic)
+    texto, _ = _selecionar(m.completo, LIMITE_TEXTO)
+    return m.base + ("\n\n" + texto if texto else ""), m.fonte, m.pdf
 
 
 # ---------------------------------------------------------------- IA
@@ -163,19 +244,6 @@ Leia o material abaixo e responda SOMENTE com um JSON válido, sem texto antes o
  "outras_declaracoes": ["declarações exigidas que não estão na lista acima"],
  "pontos_de_atencao": ["riscos, exigências incomuns, prazos curtos, penalidades relevantes"],
  "prazos_importantes": ["impugnação até ..., esclarecimentos até ..., envio de proposta até ..."],
- "consorcio": {"permitido": true se o edital permite empresas reunidas em consórcio, false se veda, null se não diz,
-               "detalhe": "regra do edital sobre consórcio, em poucas palavras (limite de empresas, líder, acréscimo de habilitação) ou null"},
- "qualificacao_tecnica": {
-   "atestados_empresa": [{"servico": "serviço/obra que o atestado da EMPRESA (capacidade técnico-operacional) precisa comprovar",
-                          "quantidade_minima": "quantitativo mínimo exigido, com unidade (ex.: 2.000 m², 50%% do item, 12 meses) ou null",
-                          "parcela_relevante": true ou false}],
-   "acervo_profissional": [{"servico": "serviço que a CAT / acervo técnico do PROFISSIONAL (capacidade técnico-profissional) precisa comprovar",
-                            "profissional": "profissional exigido (ex.: engenheiro civil, engenheiro eletricista, arquiteto) ou null",
-                            "quantidade_minima": "quantitativo mínimo, se houver, ou null"}],
-   "registro_conselho": "registro exigido da empresa e/ou do profissional (CREA, CAU, CRA, CRQ...) ou null",
-   "vinculo_profissional": "como comprovar o vínculo do responsável técnico (CTPS, contrato, sócio, declaração de contratação futura) ou null",
-   "outras_exigencias": ["outras exigências técnicas: equipe mínima, equipamentos, certificações, declaração de disponibilidade"]
- },
  "fonte_recursos": {
    "origens": ["use somente: proprio (recursos do próprio órgão/ente), federal (transferência da União: convênio, fundo a fundo, FNDE, SUS, emenda), estadual (transferência do Estado), emprestimo (operação de crédito: BID, BIRD, CAF, BNDES etc.)"],
    "financiador": "banco ou organismo financiador, se houver (ou null)",
@@ -183,7 +251,6 @@ Leia o material abaixo e responda SOMENTE com um JSON válido, sem texto antes o
    "detalhe": "trecho curto da dotação orçamentária/fonte de recursos do edital (ou null)"
  }
 }
-Em "qualificacao_tecnica", copie com fidelidade os serviços e quantitativos das parcelas de maior relevância exigidos nos atestados e nas CATs; não misture o atestado da empresa com o acervo do profissional.
 Se uma informação não estiver no material, use null ou lista vazia. Não invente."""
 
 
@@ -224,15 +291,155 @@ def ler_json(texto: str) -> dict:
 
 
 def analisar(lic: dict) -> tuple[dict, str]:
-    texto, fonte, pdf = obter_texto(lic)
+    m = obter_material(lic)
+    texto, cortou = _selecionar(m.completo, LIMITE_TEXTO)
     instrucoes = INSTRUCOES % ", ".join(DECLARACOES)
     conteudo: list[dict] = []
     # PDF escaneado (sem texto): manda o próprio arquivo para a IA ler as páginas
-    if pdf and len(texto.strip()) < 2000 and len(pdf) < 20 * 1024 * 1024:
+    if m.pdf and m.escaneado and len(m.pdf) < 20 * 1024 * 1024:
         conteudo.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
-                                                         "data": base64.b64encode(pdf).decode()}})
-    conteudo.append({"type": "text", "text": instrucoes + "\n\n===== MATERIAL =====\n" + texto})
-    return ler_json(_chamar(conteudo)), fonte
+                                                         "data": base64.b64encode(m.pdf).decode()}})
+    conteudo.append({"type": "text", "text": instrucoes + "\n\n===== MATERIAL =====\n" + m.base + "\n\n" + texto})
+    analise = ler_json(_chamar(conteudo))
+    analise["verificacao"] = verificar(m, analise)
+    if cortou:
+        analise["edital_longo"] = True
+    return analise, m.fonte
+
+
+# ---------------------------------------------------------------- conferência: consórcio e acervo
+
+INSTRUCOES_VERIFICA = """Você confere editais de licitação no Brasil. Abaixo estão os TRECHOS do edital (e anexos, como o termo
+de referência) que falam de consórcio, qualificação técnica, atestados e acervo técnico.
+Responda SOMENTE com um JSON válido, neste formato:
+{
+ "consorcio": {"situacao": "permitido" | "vedado" | "nao_informado", "item": "número do item/subitem ou null",
+               "trecho_literal": "a frase do edital que decide, copiada EXATAMENTE (ou null)"},
+ "atestados_empresa": [{"servico": "...", "quantidade_minima": "como está no texto, com unidade, ou null",
+                        "parcela_relevante": true/false, "item": "número do item/subitem ou null",
+                        "trecho_literal": "cópia EXATA do trecho que exige este atestado"}],
+ "acervo_profissional": [{"servico": "...", "profissional": "engenheiro civil, arquiteto... ou null",
+                          "quantidade_minima": "ou null", "item": "ou null", "trecho_literal": "cópia EXATA"}],
+ "registro_conselho": {"texto": "registro exigido (CREA, CAU, CRA...)", "trecho_literal": "cópia EXATA"} ou null,
+ "vinculo_profissional": {"texto": "como comprovar o vínculo do responsável técnico", "trecho_literal": "cópia EXATA"} ou null,
+ "contradicoes": ["onde o edital e o termo de referência (ou dois itens) dizem coisas diferentes sobre estes assuntos"]
+}
+Regras obrigatórias:
+- "trecho_literal" é copiado palavra por palavra do texto abaixo (até 400 caracteres), sem resumir, corrigir ou juntar frases
+  de lugares diferentes. Um sistema confere cada trecho no edital e descarta o que não bater.
+- Atestado da EMPRESA (capacidade técnico-operacional) é diferente do acervo/CAT do PROFISSIONAL (técnico-profissional).
+  Se o edital não separar, coloque em "atestados_empresa" e diga isso em "contradicoes".
+- "quantidade_minima" exatamente como no texto (ex.: "50% (cinquenta por cento) da área", "2.000 m²"). Não calcule.
+- Consórcio: "nao_informado" só se o texto não falar de consórcio como regra de participação. Não aplique a lei por conta própria.
+- Não inclua nada que não esteja escrito. Se faltar, use null ou lista vazia."""
+
+
+def _norm(t: str) -> str:
+    from .consorcio import plano
+    t = plano(t or "").replace("-\n", "")
+    return " ".join(re.sub(r"[^0-9a-z]+", " ", t).split())
+
+
+def confere_trecho(trecho: str | None, alvo_norm: str) -> bool:
+    """O trecho citado está mesmo no edital? Aceita só pequenas diferenças de quebra de linha/pontuação do PDF."""
+    n = _norm(trecho or "")
+    if len(n) < 20:
+        return False
+    if n in alvo_norm:
+        return True
+    w = n.split()
+    if len(w) < 8:
+        return False
+    grams = [" ".join(w[i:i + 5]) for i in range(len(w) - 4)]
+    return sum(g in alvo_norm for g in grams) / len(grams) >= 0.9
+
+
+def _numeros(t: str | None) -> set[str]:
+    return {re.sub(r"\D", "", x) for x in re.findall(r"\d[\d.,]*", t or "")} - {""}
+
+
+def confere_quantidade(qtd: str | None, trecho: str | None) -> bool:
+    """Todo número da quantidade mínima precisa aparecer no próprio trecho citado."""
+    return _numeros(qtd) <= _numeros(trecho)
+
+
+def verificar(m: "Material", analise: dict | None = None) -> dict:
+    """Segunda leitura, só das partes de consórcio e acervo, com cada informação conferida no texto do edital.
+    Tudo que não for comprovado pelo texto fica marcado como 'conferir'."""
+    from . import consorcio as cons
+    res: dict = {"escaneado": m.escaneado, "leu_edital": m.leu_edital}
+    local = cons.analisar_texto(m.completo) if m.leu_edital and not m.escaneado else None
+    if not m.leu_edital or m.escaneado:
+        res["consorcio"] = {"situacao": cons.CONFERIR, "conferido": False,
+                            "motivo": "edital escaneado (imagem): confira no PDF" if m.escaneado else "o edital não estava disponível"}
+        res["itens_conferidos"] = False
+        return res
+    trechos, cortou = trechos_chave(m.completo)
+    res["cortou"] = cortou
+    res["menciona_acervo"] = bool(re.search(r"atestad|acervo|\bcats?\b|qualificac\w* tecnic|capacidade tecnic", _norm(trechos)))
+    alvo = _norm(m.completo)
+    v: dict = {}
+    if trechos.strip():
+        try:
+            v = ler_json_livre(_chamar([{"type": "text", "text": INSTRUCOES_VERIFICA + "\n\n===== TRECHOS DO EDITAL =====\n" + trechos}]))
+        except FalhaIA as e:
+            log.warning("Conferência de acervo/consórcio falhou: %s", e)
+            res["falhou"] = str(e)
+    # consórcio: IA (com trecho comprovado) e busca no texto inteiro precisam concordar
+    ci = v.get("consorcio") if isinstance(v.get("consorcio"), dict) else {}
+    sit_ia = ci.get("situacao") if ci.get("situacao") in (cons.PERMITIDO, cons.VEDADO, cons.NAO_INFORMADO) else None
+    ia_ok = sit_ia in (cons.PERMITIDO, cons.VEDADO) and confere_trecho(ci.get("trecho_literal"), alvo)
+    sit_local = local["situacao"]
+    if ia_ok and sit_local in (sit_ia, cons.CONFERIR):
+        c = {"situacao": sit_ia, "conferido": True, "trecho": ci.get("trecho_literal"), "item": ci.get("item")}
+    elif ia_ok and sit_local != sit_ia:
+        c = {"situacao": cons.CONFERIR, "conferido": False, "trecho": ci.get("trecho_literal"), "item": ci.get("item"),
+             "motivo": "a leitura da IA e a busca no texto discordam", "outro_trecho": local.get("trecho")}
+    elif sit_local in (cons.PERMITIDO, cons.VEDADO):          # a IA não comprovou o que disse: vale o texto
+        c = {"situacao": sit_local, "conferido": True, "trecho": local["trecho"]}
+    elif sit_local == cons.NAO_INFORMADO:
+        c = {"situacao": cons.NAO_INFORMADO, "conferido": True,
+             "motivo": "a palavra consórcio não aparece como regra de participação em nenhum arquivo lido"}
+    else:
+        c = {"situacao": cons.CONFERIR, "conferido": False, "trecho": local.get("trecho") or ci.get("trecho_literal"),
+             "motivo": "o edital fala de consórcio, mas não de forma clara"}
+    if m.falhas and c["situacao"] == cons.NAO_INFORMADO:
+        c = {"situacao": cons.CONFERIR, "conferido": False, "motivo": f"não consegui abrir {', '.join(m.falhas)}"}
+    res["consorcio"] = c
+    # acervo: cada exigência só vale com o trecho achado no edital e a quantidade dentro do trecho
+    def marcar(lista):
+        saida = []
+        for x in lista if isinstance(lista, list) else []:
+            if not isinstance(x, dict) or not x.get("servico"):
+                continue
+            ok_t = confere_trecho(x.get("trecho_literal"), alvo)
+            ok_q = confere_quantidade(x.get("quantidade_minima"), x.get("trecho_literal"))
+            x["conferido"] = ok_t and ok_q
+            if not ok_t:
+                x["motivo"] = "trecho não encontrado no edital"
+            elif not ok_q:
+                x["motivo"] = "a quantidade não aparece no trecho"
+            saida.append(x)
+        return saida
+    res["atestados_empresa"] = marcar(v.get("atestados_empresa"))
+    res["acervo_profissional"] = marcar(v.get("acervo_profissional"))
+    for k in ("registro_conselho", "vinculo_profissional"):
+        x = v.get(k)
+        if isinstance(x, dict) and x.get("texto"):
+            x["conferido"] = confere_trecho(x.get("trecho_literal"), alvo)
+            res[k] = x
+    res["contradicoes"] = [c for c in (v.get("contradicoes") or []) if isinstance(c, str)][:10]
+    res["itens_conferidos"] = not res.get("falhou")
+    return res
+
+
+def ler_json_livre(texto: str) -> dict:
+    t = re.sub(r"^```(?:json)?\s*|\s*```$", "", texto.strip())
+    ini, fim = t.find("{"), t.rfind("}")
+    try:
+        return json.loads(t[ini:fim + 1])
+    except (ValueError, json.JSONDecodeError):
+        raise FalhaIA("A IA não devolveu a conferência no formato esperado")
 
 
 INSTRUCOES_CONTRATO = """Você lê contratos administrativos brasileiros (Lei 14.133/2021 e 8.666/1993).

@@ -2631,8 +2631,9 @@ def analisar_edital(lic_id: str, dados: PedidoAnalise, u: Usuario):
     with banco().escrita() as con:
         con.execute("INSERT OR REPLACE INTO analises (licitacao_id, dados, modelo, fonte_texto) VALUES (?, ?, ?, ?)",
                     (lic_id, json.dumps(analise, ensure_ascii=False), config.ANTHROPIC_MODELO, fonte))
-    if (c := consorcio.da_analise(analise)) and (c[0] != consorcio.NAO_INFORMADO or not lic.get("consorcio")):
-        _gravar_consorcio(lic_id, c[0], c[1], "ia")
+    c = (analise.get("verificacao") or {}).get("consorcio") or {}
+    if c.get("situacao"):
+        _gravar_consorcio(lic_id, c["situacao"], c.get("trecho") or c.get("motivo"), "ia")
     try:
         recursos.da_analise(banco(), lic, analise)
     except Exception as e:  # a análise vale mesmo se a origem não puder ser gravada
@@ -2654,17 +2655,21 @@ def consultar_consorcio(lic_id: str, u: Usuario):
     if lic.get("consorcio") and lic.get("consorcio_fonte") != "aviso":
         return {"consorcio": lic["consorcio"], "trecho": lic.get("consorcio_trecho"), "fonte": lic.get("consorcio_fonte")}
     try:
-        texto, origem, _pdf = ia.obter_texto(lic)
+        mat = ia.obter_material(lic)
     except Exception as e:
         log.info("Edital de %s indisponível para consórcio: %s", lic_id, e)
         raise HTTPException(502, "Não consegui abrir o edital agora. Tente de novo em instantes.")
-    sit, trecho = consorcio.detectar(texto)
-    leu_edital = origem.startswith("Edital")
-    if sit == consorcio.NAO_INFORMADO and not leu_edital:
-        return {"consorcio": None, "trecho": None, "fonte": None,
-                "aviso": "O edital ainda não está disponível para leitura no PNCP"}
-    _gravar_consorcio(lic_id, sit, trecho, "edital" if leu_edital else "aviso")
-    return {"consorcio": sit, "trecho": trecho, "fonte": "edital" if leu_edital else "aviso"}
+    if not mat.leu_edital:
+        return {"consorcio": None, "trecho": None, "fonte": None, "aviso": "O edital ainda não está disponível para leitura no PNCP"}
+    if mat.escaneado:
+        sit, trecho = consorcio.CONFERIR, "O edital é uma imagem escaneada: use Analisar com IA ou confira no PDF."
+    else:
+        r = consorcio.analisar_texto(mat.completo)
+        sit, trecho = r["situacao"], r["trecho"]
+        if sit == consorcio.NAO_INFORMADO and mat.falhas:      # não afirma "não diz" sem ter lido todos os arquivos
+            sit, trecho = consorcio.CONFERIR, "Não consegui abrir: " + ", ".join(mat.falhas)
+    _gravar_consorcio(lic_id, sit, trecho, "edital")
+    return {"consorcio": sit, "trecho": trecho, "fonte": "edital"}
 
 
 @app.get("/licitacoes/{lic_id:path}/itens", tags=["licitações"])

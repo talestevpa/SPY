@@ -146,6 +146,7 @@ input.ctl:focus,select.ctl:focus{border-color:var(--primary);outline:none;box-sh
 .tag.cons{border-color:transparent;font-weight:700}
 .tag.cons.ok{background:var(--green-soft);color:var(--teal)}
 .tag.cons.nao{background:var(--red-soft);color:var(--red)}
+.tag.cons.conf{background:var(--amber-soft,rgba(245,166,35,.15));color:var(--amber)}
 .tag.cons.ni,.tag.cons.ver{background:var(--bg);color:var(--muted);font-weight:600}
 button.tag.cons{cursor:pointer;font:inherit;font-size:inherit}
 .ia-acervo{width:100%;border-collapse:collapse;font-size:.88rem;margin:4px 0 8px}
@@ -154,6 +155,12 @@ button.tag.cons{cursor:pointer;font:inherit;font-size:inherit}
 .ia-acervo td.q{white-space:nowrap;font-weight:700}
 .ia-acervo .rel{display:inline-block;font-size:.7rem;font-weight:700;color:var(--amber);margin-left:6px}
 .ia-sub{font-size:.8rem;color:var(--muted);margin:10px 0 2px;font-weight:700}
+.selo{display:inline-block;font-size:.72rem;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.selo.ok{background:var(--green-soft);color:var(--teal)}.selo.conf{background:rgba(245,166,35,.15);color:var(--amber)}
+.ia-acervo tr.nconf td{background:rgba(245,166,35,.06)}
+.cit{margin-top:4px;font-size:.78rem}.cit summary{cursor:pointer;color:var(--primary)}.cit q{display:block;margin-top:4px;padding:6px 10px;border-left:3px solid var(--line2);color:var(--muted);font-style:italic}
+.conf-cons{margin:6px 0 10px;font-size:.9rem;line-height:1.5}
+.aviso-conf{background:rgba(245,166,35,.1);border-radius:10px;padding:8px 12px;font-size:.86rem;margin:6px 0}
 .wa-dest{position:relative}
 .wa-dest>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-width:120px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-dest>summary::-webkit-details-marker{display:none}
@@ -2171,7 +2178,8 @@ function tagOrigem(x){
 function tagConsorcio(x){var c=x.consorcio,tr=x.consorcio_trecho?" – "+x.consorcio_trecho:"",fx={aviso:"Pelo aviso",edital:"Pelo edital",ia:"Pela análise com IA"}[x.consorcio_fonte]||"";
   if(c==="permitido")return"<span class=\"tag cons ok\" title=\""+esc(fx+tr)+"\">🤝 Aceita consórcio</span>";
   if(c==="vedado")return"<span class=\"tag cons nao\" title=\""+esc(fx+tr)+"\">🚫 Não aceita consórcio</span>";
-  if(c==="nao_informado")return"<span class=\"tag cons ni\" title=\"O edital não fala de consórcio. Pela Lei 14.133 (art. 15) é permitido, salvo vedação justificada: confirme com o órgão.\">🤝 Consórcio: edital não diz</span>";
+  if(c==="nao_informado")return"<span class=\"tag cons ni\" title=\"O Spy leu todos os arquivos do edital e a palavra consórcio não aparece como regra de participação. Pela Lei 14.133 (art. 15) o silêncio não é vedação: confirme com o órgão por pedido de esclarecimento.\">🤝 Edital não fala de consórcio</span>";
+  if(c==="conferir")return"<span class=\"tag cons conf\" title=\""+esc("O Spy não afirma sem prova. "+(x.consorcio_trecho||""))+"\">⚠ Consórcio: conferir no edital</span>";
   return x.fonte==="pncp"?"<button type=\"button\" class=\"tag cons ver\" data-cons=\"1\" title=\"Ler o edital e ver se aceita empresas em consórcio\">🤝 Aceita consórcio? ver</button>":""}
 function consultarConsorcio(id,btn,quieto){if(btn){btn.disabled=true;btn.textContent="🤝 Lendo o edital…"}
   return api("POST","/licitacoes/"+idPath(id)+"/consorcio").then(function(r){
@@ -3440,7 +3448,7 @@ function renderAnalise(r,id){
   var a=r.analise||{},hab=a.habilitacao||{},cat={};(catalogoDecl||[]).forEach(function(c){cat[c.chave]=c.titulo});
   var fatos=[["Número",a.numero],["Processo",a.processo],["Modalidade",a.modalidade],["Critério",a.criterio_julgamento],["Abertura",a.data_abertura?dtBr(String(a.data_abertura).replace(" ","T")):null],
     ["Onde disputa",a.plataforma],["Valor estimado",a.valor_estimado],["ME/EPP",a.participacao_me_epp],["Registro de preços",a.registro_de_precos===true?"Sim":a.registro_de_precos===false?"Não":null],
-    ["Origem dos recursos",(function(fr){if(!fr)return null;var o=(fr.origens||[]).map(function(k){return ORIG[k]||k}).join(" + ");return[o,fr.financiador,fr.programa].filter(Boolean).join(" · ")||null})(a.fonte_recursos)],["Entrega/execução",a.prazo_entrega_execucao],["Vigência",a.vigencia],["Garantia",a.garantia],["Consórcio",(function(c){if(!c)return null;var t=c.permitido===true?"Aceita":c.permitido===false?"Não aceita":"Edital não diz";return c.detalhe?t+" · "+c.detalhe:t})(a.consorcio)],["Visita técnica",a.visita_tecnica],["Amostra",a.amostra]].filter(function(f){return f[1]});
+    ["Origem dos recursos",(function(fr){if(!fr)return null;var o=(fr.origens||[]).map(function(k){return ORIG[k]||k}).join(" + ");return[o,fr.financiador,fr.programa].filter(Boolean).join(" · ")||null})(a.fonte_recursos)],["Entrega/execução",a.prazo_entrega_execucao],["Vigência",a.vigencia],["Garantia",a.garantia],["Consórcio",(function(v){var c=v&&v.consorcio;if(!c)return null;return{permitido:"✓ Aceita",vedado:"✓ Não aceita",nao_informado:"✓ Edital não fala de consórcio",conferir:"⚠ Conferir no edital"}[c.situacao]+(c.item?" (item "+c.item+")":"")})(a.verificacao)],["Visita técnica",a.visita_tecnica],["Amostra",a.amostra]].filter(function(f){return f[1]});
   var cruz=cruzarDocumentos(hab);
   return"<div class=\"ia-res\"><p class=\"ia-resumo\">"+esc(a.resumo||"")+"</p>"+
   "<div class=\"fatos\">"+fatos.map(function(f){return"<div><small>"+f[0]+"</small><b>"+esc(String(f[1]))+"</b></div>"}).join("")+"</div>"+
@@ -3453,17 +3461,26 @@ function renderAnalise(r,id){
   "<h4>Declarações exigidas</h4>"+li((a.declaracoes_exigidas||[]).map(function(k){return cat[k]||k}).concat(a.outras_declaracoes||[]))+
   "<div class=\"row-end\"><button type=\"button\" class=\"btn\" data-iare=\""+esc(id)+"\">Refazer análise</button><button type=\"button\" class=\"btn-primary\" data-dclic=\""+esc(id)+"\">Gerar declarações</button></div>"+
   "<p class=\"meta\" style=\"margin-top:10px\">Fonte: "+esc(r.fonte||"")+". A IA pode errar: confira sempre no edital antes de participar.</p></div>"}
-function acervoIA(a){var q=a.qualificacao_tecnica;
-  if(!q)return"<h4>🏗 Acervo e atestados técnicos</h4><p class=\"meta\">Esta análise foi feita antes de o Spy separar o acervo técnico. Toque em <b>Refazer análise</b> para ver os atestados e CATs exigidos.</p>";
-  var emp=q.atestados_empresa||[],pro=q.acervo_profissional||[],out=q.outras_exigencias||[];
-  if(!emp.length&&!pro.length&&!q.registro_conselho&&!q.vinculo_profissional&&!out.length)return"<h4>🏗 Acervo e atestados técnicos</h4><p class=\"meta\">O edital não pede atestado de capacidade técnica nem acervo (CAT).</p>";
-  function tab(l,prof){return l.length?"<table class=\"ia-acervo\"><thead><tr><th>O que comprovar</th>"+(prof?"<th>Profissional</th>":"")+"<th>Mínimo</th></tr></thead><tbody>"+l.map(function(x){
-    return"<tr><td>"+esc(x.servico||"")+(x.parcela_relevante?"<span class=\"rel\">PARCELA RELEVANTE</span>":"")+"</td>"+(prof?"<td>"+esc(x.profissional||"—")+"</td>":"")+"<td class=\"q\">"+esc(x.quantidade_minima||"—")+"</td></tr>"}).join("")+"</tbody></table>":"<p class=\"meta\">Não exigido.</p>"}
-  return"<h4>🏗 Acervo e atestados técnicos</h4>"+
-    "<div class=\"ia-sub\">Atestados da empresa (capacidade técnico-operacional)</div>"+tab(emp,false)+
-    "<div class=\"ia-sub\">Acervo do profissional – CAT (capacidade técnico-profissional)</div>"+tab(pro,true)+
-    (q.registro_conselho||q.vinculo_profissional?"<div class=\"fatos\">"+(q.registro_conselho?"<div><small>Registro no conselho</small><b>"+esc(q.registro_conselho)+"</b></div>":"")+(q.vinculo_profissional?"<div><small>Vínculo do responsável técnico</small><b>"+esc(q.vinculo_profissional)+"</b></div>":"")+"</div>":"")+
-    (out.length?"<div class=\"ia-sub\">Outras exigências técnicas</div>"+li(out):"")}
+function selo(x){return x.conferido?"<span class=\"selo ok\" title=\"Trecho encontrado no edital\">✓ conferido</span>":"<span class=\"selo conf\" title=\""+esc(x.motivo||"")+"\">⚠ conferir"+(x.motivo?": "+esc(x.motivo):"")+"</span>"}
+function citacao(x){return x.trecho_literal||x.trecho?"<details class=\"cit\"><summary>"+(x.item?"Item "+esc(x.item)+" · ":"")+"ver no edital</summary><q>"+esc(x.trecho_literal||x.trecho)+"</q></details>":""}
+function acervoIA(a){var v=a.verificacao;
+  if(!v)return"<h4>🏗 Consórcio, atestados e acervo</h4><p class=\"meta\">Esta análise é de antes da conferência no edital. Toque em <b>Refazer análise</b> para ver consórcio, atestados e CATs conferidos trecho a trecho.</p>";
+  var h="<h4>🏗 Consórcio, atestados e acervo <small class=\"meta\" style=\"font-weight:400\">— cada item é conferido no texto do edital</small></h4>";
+  if(v.escaneado||!v.leu_edital)return h+"<p class=\"aviso-conf\">⚠ "+(v.escaneado?"O edital é uma imagem escaneada: não dá para conferir o texto. Leia consórcio e qualificação técnica direto no PDF.":"O edital não estava disponível no PNCP para conferir.")+"</p>";
+  var c=v.consorcio||{};
+  h+="<div class=\"conf-cons\"><b>Consórcio:</b> "+({permitido:"Aceita empresas em consórcio",vedado:"Não aceita consórcio",nao_informado:"O edital não fala de consórcio (a Lei 14.133 permite, salvo vedação: confirme com o órgão)",conferir:"Conferir no edital"}[c.situacao]||"—")+" "+selo(c)+citacao(c)+
+    (c.outro_trecho?"<details class=\"cit\"><summary>outro trecho que diz diferente</summary><q>"+esc(c.outro_trecho)+"</q></details>":"")+"</div>";
+  function tab(l,prof){return"<table class=\"ia-acervo\"><thead><tr><th>O que comprovar</th>"+(prof?"<th>Profissional</th>":"")+"<th>Mínimo</th><th></th></tr></thead><tbody>"+l.map(function(x){
+    return"<tr class=\""+(x.conferido?"":"nconf")+"\"><td>"+esc(x.servico||"")+(x.parcela_relevante?"<span class=\"rel\">PARCELA RELEVANTE</span>":"")+citacao(x)+"</td>"+(prof?"<td>"+esc(x.profissional||"—")+"</td>":"")+"<td class=\"q\">"+esc(x.quantidade_minima||"—")+"</td><td>"+selo(x)+"</td></tr>"}).join("")+"</tbody></table>"}
+  var emp=v.atestados_empresa||[],pro=v.acervo_profissional||[];
+  if(v.falhou)h+="<p class=\"aviso-conf\">⚠ A conferência do acervo não terminou ("+esc(v.falhou)+"). Toque em Refazer análise.</p>";
+  else if(!emp.length&&!pro.length)h+=v.menciona_acervo?"<p class=\"aviso-conf\">⚠ O edital fala de qualificação técnica, mas a leitura não separou as exigências. Confira no edital.</p>":"<p class=\"meta\">✓ Nenhum arquivo do edital fala de atestado, acervo ou CAT.</p>";
+  else{h+="<div class=\"ia-sub\">Atestados da empresa (capacidade técnico-operacional)</div>"+(emp.length?tab(emp,false):"<p class=\"meta\">Não exigido.</p>")+
+    "<div class=\"ia-sub\">Acervo do profissional – CAT (capacidade técnico-profissional)</div>"+(pro.length?tab(pro,true):"<p class=\"meta\">Não exigido.</p>")}
+  ["registro_conselho","vinculo_profissional"].forEach(function(k){var x=v[k];if(x)h+="<div class=\"conf-cons\"><b>"+(k==="registro_conselho"?"Registro no conselho":"Vínculo do responsável técnico")+":</b> "+esc(x.texto)+" "+selo(x)+citacao(x)+"</div>"});
+  if((v.contradicoes||[]).length)h+="<p class=\"aviso-conf\">⚠ <b>Atenção, o edital se contradiz:</b></p>"+li(v.contradicoes);
+  if(v.cortou)h+="<p class=\"aviso-conf\">⚠ O edital é muito longo e parte das menções a atestados ficou de fora da conferência. Confira a seção de qualificação técnica no edital.</p>";
+  return h}
 var catalogoDecl=null;
 function garantirCatalogo(){return catalogoDecl?Promise.resolve(catalogoDecl):api("GET","/declaracoes/modelos").then(function(c){catalogoDecl=c;return c})}
 function abrirAnalise(id,refazer){

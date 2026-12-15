@@ -358,13 +358,29 @@ class TesteAparelhosPlanosChat(TesteVenda):
             con.execute("INSERT INTO licitacoes (id, objeto, fonte) VALUES ('2-1-1/2026', 'Manutenção predial', 'pncp')")
         self.assertEqual(m.busca.obter(self.b, "1-1-1/2026")["consorcio"], "vedado")      # direto do aviso
         self.assertIsNone(m.busca.obter(self.b, "2-1-1/2026").get("consorcio"))
-        antes = m.ia.obter_texto
-        m.ia.obter_texto = lambda lic: ("7.3. Será permitida a participação de empresas reunidas em consórcio, limitado a 3 empresas.",
-                                        "Edital: edital.pdf", None)
+        antes = m.ia.obter_material
+        def material(texto, falhas=()):
+            mat = m.ia.Material("aviso")
+            mat.partes.append(("edital.pdf", texto + " " + "x " * 2000))
+            mat.falhas = list(falhas)
+            return lambda lic: mat
         try:
+            m.ia.obter_material = material("7.3. Será permitida a participação de empresas reunidas em consórcio, limitado a 3 empresas.")
             r = m.consultar_consorcio("2-1-1/2026", u)
+            # edital que se contradiz ou que só cita consórcio sem regra clara: nunca afirma, manda conferir
+            with self.b.escrita() as con:
+                con.execute("INSERT INTO licitacoes (id, objeto, fonte) VALUES ('3-1-1/2026', 'Obra', 'pncp'), ('4-1-1/2026', 'Obra', 'pncp'), "
+                            "('5-1-1/2026', 'Obra', 'pncp')")
+            m.ia.obter_material = material("4.1 É vedada a participação de empresas em consórcio. ... 9.2 Será permitida a participação "
+                                           "de empresas reunidas em consórcio.")
+            self.assertEqual(m.consultar_consorcio("3-1-1/2026", u)["consorcio"], "conferir")
+            m.ia.obter_material = material("No caso de consórcio, a empresa líder apresentará os documentos.")
+            self.assertEqual(m.consultar_consorcio("4-1-1/2026", u)["consorcio"], "conferir")
+            # sem a palavra consórcio, mas com um arquivo que não abriu: não afirma que o edital não fala
+            m.ia.obter_material = material("Objeto: manutenção predial.", falhas=["anexo.zip"])
+            self.assertEqual(m.consultar_consorcio("5-1-1/2026", u)["consorcio"], "conferir")
         finally:
-            m.ia.obter_texto = antes
+            m.ia.obter_material = antes
         self.assertEqual((r["consorcio"], r["fonte"]), ("permitido", "edital"))
         self.assertEqual(m.busca.obter(self.b, "2-1-1/2026")["consorcio"], "permitido")   # gravado para os próximos
 
@@ -426,3 +442,51 @@ class TesteAparelhosPlanosChat(TesteVenda):
         self.assertEqual(m.apagar_canais(m.ApagarCanais(canais=[lic]), u)["apagados"], [lic])
         self.assertEqual([c["canal"] for c in m.canais_do_chat(ana)["canais"]], ["geral"])
         self.assertEqual(m.mensagens_do_chat(u, canal=lic)["mensagens"], [])
+
+
+class TesteConferenciaEdital(unittest.TestCase):
+    """Acervo e consórcio: nada aparece como certo sem o trecho do edital que prova."""
+
+    def test_trecho_e_quantidade(self):
+        from radar import ia
+        edital = ("10.3.1. Comprovação de aptidão para execução de serviço de manutenção predial preventiva e corretiva em\n"
+                  "área mínima de 2.000 m² (dois mil metros quadrados), por meio de atestado. 4.2. É vedada a participação de "
+                  "empresas reunidas em consórcio.")
+        alvo = ia._norm(edital)
+        self.assertTrue(ia.confere_trecho("execução de serviço de manutenção predial preventiva e corretiva em área mínima de 2.000 m²", alvo))
+        self.assertFalse(ia.confere_trecho("execução de serviço de manutenção predial em área mínima de 5.000 m² de edificações públicas", alvo))
+        self.assertTrue(ia.confere_quantidade("2.000 m²", "área mínima de 2.000 m² (dois mil metros quadrados)"))
+        self.assertFalse(ia.confere_quantidade("3.000 m²", "área mínima de 2.000 m² (dois mil metros quadrados)"))
+
+    def test_verificar_descarta_o_que_nao_bate(self):
+        from radar import ia
+        mat = ia.Material("aviso")
+        mat.partes.append(("edital.pdf", ("10.3.1. Atestado de capacidade técnica de manutenção predial preventiva e corretiva em área "
+                                          "mínima de 2.000 m². 4.2. É vedada a participação de empresas reunidas em consórcio. ") + "y " * 2000))
+        resposta = {"consorcio": {"situacao": "vedado", "item": "4.2", "trecho_literal": "É vedada a participação de empresas reunidas em consórcio."},
+                    "atestados_empresa": [
+                        {"servico": "Manutenção predial", "quantidade_minima": "2.000 m²", "parcela_relevante": True, "item": "10.3.1",
+                         "trecho_literal": "Atestado de capacidade técnica de manutenção predial preventiva e corretiva em área mínima de 2.000 m²"},
+                        {"servico": "Climatização", "quantidade_minima": "50 TR", "item": "10.3.2",
+                         "trecho_literal": "Atestado de manutenção de sistemas de climatização com capacidade mínima de 50 TR"}],
+                    "acervo_profissional": []}
+        antes = ia._chamar
+        ia._chamar = lambda conteudo: json.dumps(resposta)
+        try:
+            v = ia.verificar(mat)
+        finally:
+            ia._chamar = antes
+        self.assertEqual((v["consorcio"]["situacao"], v["consorcio"]["conferido"]), ("vedado", True))
+        self.assertEqual([x["conferido"] for x in v["atestados_empresa"]], [True, False])   # o 2º não está no edital
+
+    def test_ia_e_texto_discordam(self):
+        from radar import ia
+        mat = ia.Material("aviso")
+        mat.partes.append(("edital.pdf", "4.2. É vedada a participação de empresas reunidas em consórcio. " + "y " * 2000))
+        antes = ia._chamar
+        ia._chamar = lambda c: json.dumps({"consorcio": {"situacao": "permitido", "trecho_literal": "inventado pela IA, não está no edital, empresas em consórcio"}})
+        try:
+            v = ia.verificar(mat)
+        finally:
+            ia._chamar = antes
+        self.assertEqual(v["consorcio"]["situacao"], "vedado")        # vale o texto; o trecho inventado foi descartado

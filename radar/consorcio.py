@@ -1,45 +1,60 @@
 """Se a licitação aceita empresas reunidas em consórcio.
 
-Lê o texto do aviso ou do edital (sem IA, de graça) e procura as frases de praxe:
+Lê o texto do aviso ou do edital inteiro (sem IA) e procura as frases de praxe:
 "é vedada a participação de empresas reunidas em consórcio", "será permitida a
-participação de consórcios" etc. A análise com IA, quando feita, tem a palavra final.
+participação de consórcios" etc.
+
+Regra de segurança: o Spy só afirma "aceita" ou "não aceita" quando o texto diz isso
+sem contradição. Se o edital fala de consórcio mas não de forma clara, ou se diz
+coisas diferentes em lugares diferentes, a resposta é CONFERIR — nunca um palpite.
 """
 import re
-import unicodedata
 
-PERMITIDO, VEDADO, NAO_INFORMADO = "permitido", "vedado", "nao_informado"
+PERMITIDO, VEDADO, NAO_INFORMADO, CONFERIR = "permitido", "vedado", "nao_informado", "conferir"
 
-_ORGAO = re.compile(r"\s*(intermunicipal|interfederativo|publico|de saude|de desenvolvimento|regional|metropolitano)")
-_VEDA = re.compile(r"vedad|proibid|impedid|nao (?:sera|serao|e|sao|ficara|fica) (?:permitid|admitid|aceit)|"
-                   r"nao (?:podera|poderao) participar|nao se admit|nao admit|nao serao admitid|nao e permitid|nao sera aceit|nao e aceit")
-_PERMITE = re.compile(r"(?:sera|serao|e|sao|fica|ficam) (?:permitid|admitid|aceit)|permitida a participacao|admitida a participacao|"
-                      r"poderao participar|podera participar|admite-se|admitir-se-a|e facultad|permite-se|autorizada a participacao")
+_DE = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ"
+_PARA = "aaaaaeeeeiiiiooooouuuucnaaaaaeeeeiiiiooooouuuucn"
+_TAB = str.maketrans(_DE, _PARA)
 
-
-def _plano(t: str) -> str:
-    """Minúsculas sem acento, mantendo o mesmo tamanho do texto original (para recortar o trecho)."""
-    t = unicodedata.normalize("NFD", t or "")
-    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
-    return t.lower()
+_ORGAO = re.compile(r"(?:o|os|a|as)?\s*(intermunicipal|interfederativ|public|de saude|de desenvolvimento|regional|metropolitan|"
+                    r"de municipios|multifinalitari)")
+_VEDA = re.compile(r"vedad|proibid|impedid|nao (?:sera|serao|e|sao|ficara|fica|esta|estao) (?:permitid|admitid|aceit|autorizad)|"
+                   r"nao (?:podera|poderao) participar|nao se admit|nao admit|nao e admissivel|nao sera aceit|nao e aceit")
+_PERMITE = re.compile(r"(?:sera|serao|e|sao|fica|ficam|esta|estao) (?:permitid|admitid|aceit|autorizad)|permitida a participacao|"
+                      r"admitida a participacao|poderao participar|podera participar|admite-se|admitir-se-a|e facultad|permite-se|"
+                      r"autorizada a participacao")
 
 
-def detectar(texto: str) -> tuple[str, str | None]:
-    """Devolve (situação, trecho do texto que decidiu)."""
-    original = unicodedata.normalize("NFC", texto or "")
-    plano = _plano(original)
-    if len(plano) != len(original):          # segurança: se o tamanho mudou, recorta do texto sem acento
-        original = plano
+def plano(t: str) -> str:
+    """Minúsculas sem acento, com o MESMO tamanho do texto original (para recortar o trecho certo)."""
+    return (t or "").translate(_TAB).lower()
+
+
+def analisar_texto(texto: str) -> dict:
+    """Lê o texto e devolve {situacao, trecho, menciona}.
+
+    situacao: permitido / vedado (texto claro e sem contradição), nao_informado (a palavra
+    consórcio nem aparece como regra de participação) ou conferir (aparece, mas sem frase
+    decisiva, ou com frases que se contradizem).
+    """
+    original = texto or ""
+    p = plano(original)
     votos = {PERMITIDO: 0, VEDADO: 0}
     trechos: dict[str, str] = {}
-    for m in re.finditer(r"consorci", plano):
+    menciona = None
+    for m in re.finditer(r"consorci", p):
         i = m.start()
-        if _ORGAO.match(plano, m.end() + 1 if plano[m.end():m.end() + 1] in "oa" else m.end()):
+        resto = p[m.end():m.end() + 40]
+        if _ORGAO.match(resto):
             continue                                       # "Consórcio Intermunicipal..." é o órgão, não a regra
-        antes = plano[max(0, i - 400):i]
-        depois = plano[m.end():m.end() + 120]
-        if not re.search(r"particip|admit|permit|vedad|aceit|proib|reunid|empresa", antes[-250:] + depois):
-            continue
-        # vale a frase mais próxima da palavra "consórcio" (antes dela, ou logo depois)
+        if menciona is None:
+            menciona = " ".join(original[max(0, i - 160):m.end() + 160].split())
+        antes = p[max(0, i - 400):i]
+        # só a frase atual e as anteriores do MESMO item (para no começo de outro item numerado, ex.: "9.2 ")
+        corte = list(re.finditer(r"(?:^|\n|\.\s)\s*\d+(?:\.\d+)+[.)]?\s", antes))
+        if corte and len(antes) - corte[-1].start() < len(antes):
+            antes = antes[corte[-1].start():]
+        depois = re.split(r"[.;]\s|\n\s*\d+(?:\.\d+)*[.)]?\s", p[m.end():m.end() + 120])[0]   # só a mesma frase
         cand = []
         for rx, sit in ((_VEDA, VEDADO), (_PERMITE, PERMITIDO)):
             for x in rx.finditer(antes):
@@ -51,26 +66,27 @@ def detectar(texto: str) -> tuple[str, str | None]:
         dist, sit = min(cand, key=lambda c: (c[0], c[1] != VEDADO))
         if dist > 330:
             continue
-        votos[sit] += 2 if dist < 120 else 1
+        votos[sit] += 1
         if sit not in trechos:
             ini = max(0, i - min(dist + 40, 260))
             trechos[sit] = " ".join(original[ini:m.end() + 90].split())
-    if not votos[PERMITIDO] and not votos[VEDADO]:
-        return NAO_INFORMADO, None
-    sit = VEDADO if votos[VEDADO] >= votos[PERMITIDO] else PERMITIDO
-    return sit, trechos.get(sit)
+    if votos[PERMITIDO] and votos[VEDADO]:
+        return {"situacao": CONFERIR, "menciona": menciona,
+                "trecho": f"O edital diz coisas diferentes. Num ponto: “{trechos[VEDADO]}” Em outro: “{trechos[PERMITIDO]}”"}
+    if votos[VEDADO] or votos[PERMITIDO]:
+        sit = VEDADO if votos[VEDADO] else PERMITIDO
+        return {"situacao": sit, "trecho": trechos[sit], "menciona": menciona}
+    if menciona:
+        return {"situacao": CONFERIR, "trecho": menciona, "menciona": menciona}
+    return {"situacao": NAO_INFORMADO, "trecho": None, "menciona": None}
+
+
+def detectar(texto: str) -> tuple[str, str | None]:
+    r = analisar_texto(texto)
+    return r["situacao"], r["trecho"]
 
 
 def do_aviso(lic: dict) -> str | None:
-    """Situação só pelo texto do aviso (objeto + informação complementar). None se o aviso não fala de consórcio."""
+    """Situação só pelo aviso (objeto + informação complementar), quando ele é claro. Senão None (ver o edital)."""
     sit, _ = detectar(f"{lic.get('objeto') or ''}\n{lic.get('informacao') or ''}")
-    return None if sit == NAO_INFORMADO else sit
-
-
-def da_analise(analise: dict) -> tuple[str, str | None] | None:
-    c = analise.get("consorcio") if isinstance(analise, dict) else None
-    if not isinstance(c, dict):
-        return None
-    p = c.get("permitido")
-    sit = PERMITIDO if p is True else VEDADO if p is False else NAO_INFORMADO
-    return sit, (c.get("detalhe") or None)
+    return sit if sit in (PERMITIDO, VEDADO) else None
