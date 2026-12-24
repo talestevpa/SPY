@@ -192,7 +192,7 @@ def importar(banco: Banco, controle: str, buscar=None) -> dict:
     base = acompanhamento._base({"id": controle})
     if not base:
         raise ValueError("Número da licitação inválido")
-    c = buscar(base)
+    c = buscar(acompanhamento._detalhe(base))
     if not c or not c.get("numeroControlePNCP"):
         raise LookupError("Licitação não encontrada no PNCP")
     reg = pncp.converter(c)

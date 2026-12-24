@@ -28,6 +28,7 @@ class TesteRotas(unittest.TestCase):
         self.b = Banco(os.path.join(self.dir.name, "t.db"))
         auth.garantir_admin(self.b, "admin", "senha12345")
         self.m.estado["banco"] = self.b
+        self.m.estado["segredo"] = "segredo-de-teste"
         self.u = {"uid": 1, "adm": True}
         pncp.salvar(self.b, [pncp.converter(item_pncp(1, "Merenda escolar", 250000, dias=5)),
                              pncp.converter(item_pncp(2, "Obra BID", 9e6, dias=20))])
@@ -73,6 +74,35 @@ class TesteRotas(unittest.TestCase):
             self.assertNotEqual(novo["url"], l["url"])
             with self.assertRaises(self.H()):
                 m.agenda_ics(token)                                           # o antigo para de funcionar
+
+    def test_agenda_de_cada_conta(self):
+        """Cada pessoa tem link, nome e eventos próprios; aberturas são da empresa e não passam para outra."""
+        m = self.m
+        A, B = "11222333000181", "11444777000161"
+        with self.b.escrita() as con:
+            for i, nome, cnpj, gestor, mods in ((11, "Ana", A, 1, None), (12, "Beto", A, 0, None), (13, "Caio", B, 1, None),
+                                                (14, "Duda", A, 0, '["agenda"]')):
+                con.execute("INSERT INTO usuarios (id, usuario, nome, senha_hash, cnpj, gestor, modulos, ativo) VALUES (?,?,?,'x',?,?,?,1)",
+                            (i, nome.lower() + "@x.com", nome, cnpj, gestor, mods))
+        us = {i: {"uid": i, "adm": False} for i in (11, 12, 13, 14)}
+        m.salvar(m.NovoSalvo(licitacao_id=self.lic, nota=None, etapa=None), us[11])
+        for i, t in ((11, "Reuniao da Ana"), (12, "Reuniao do Beto"), (13, "Reuniao do Caio")):
+            agenda.criar_evento(self.b, i, t, agenda._fmt(agenda.agora_br() + m.timedelta(days=2)))
+        ics = {}
+        for i, u in us.items():
+            corpo = m.agenda_ics(m.assinatura_agenda(u, None)["url"].split("t=")[1]).body
+            ics[i] = (corpo.decode() if isinstance(corpo, bytes) else corpo).replace("\r\n ", "")
+        eventos = {i: {n for n in ("Ana", "Beto", "Caio") if f"SUMMARY:Reuniao d{'a' if n == 'Ana' else 'o'} {n}" in x} for i, x in ics.items()}
+        self.assertEqual(eventos, {11: {"Ana"}, 12: {"Beto"}, 13: {"Caio"}, 14: set()})
+        self.assertEqual([i for i, x in ics.items() if "Abertura: Merenda" in x], [11, 12])   # Duda não tem o módulo
+        self.assertEqual(len({x.split("X-WR-CALNAME:")[1].split("\r\n")[0] for x in ics.values()}), 4)
+        self.assertIn("Abertura", str([x["tipo"].title() for x in m.ver_agenda(us[12])["itens"]]))
+        # master vendo a empresa A: só o que é da empresa, sem eventos pessoais e sem ligar o calendário errado
+        vendo = {**self.u, "ver_cnpj": A, "amb": 11}
+        agenda.criar_evento(self.b, 1, "Do master", agenda._fmt(agenda.agora_br() + m.timedelta(days=2)))
+        self.assertEqual({x["tipo"] for x in m.ver_agenda(vendo)["itens"]}, {"abertura"})
+        with self.assertRaises(self.H()):
+            m.assinatura_agenda(vendo, None)
 
     def test_etapa_em_lote(self):
         m = self.m

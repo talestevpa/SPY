@@ -36,6 +36,8 @@ class PncpFalso:
         if url.endswith("/itens/1/resultados"):
             return self.resultado
         if "/compras/2026/1" in url:
+            if "/api/consulta/" not in url:   # o PNCP desativou o endereço antigo do detalhe
+                raise AssertionError("endereço antigo do PNCP: " + url)
             return {"situacaoCompraNome": self.situacao, "dataEncerramentoProposta": self.sessao,
                     "valorTotalHomologado": 900.0 if self.resultado else None}
         if "api/search" in url:

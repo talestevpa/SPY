@@ -2761,10 +2761,12 @@ function editarEvento(x){$("ev-id").value=x.id;$("ev-tit").value=x.titulo;$("ev-
 $("bnovo-ev").onclick=function(){novoEvento(calSel)};
 function modalSync(l){
   abrirModal("Agenda no Google ou no celular",
+    "<p>Calendário desta conta: <b>"+esc(l.nome)+"</b></p>"+
     "<p class=\"meta\">Adicione uma vez e pronto: os eventos, as aberturas das licitações da carteira e os vencimentos de documentos aparecem sozinhos no seu calendário, e o que mudar no Spy é atualizado lá.</p>"+
     "<h4 style=\"margin:16px 0 6px\">iPhone ou iPad</h4><a class=\"btn-primary\" style=\"display:inline-block;text-decoration:none\" href=\""+esc(l.webcal)+"\">Adicionar ao Calendário do iPhone</a>"+
     "<p class=\"meta\" style=\"margin-top:6px\">Toque em <b>Assinar</b> na tela que abrir.</p>"+
     "<h4 style=\"margin:16px 0 6px\">Google Agenda (Android e computador)</h4><a class=\"btn-primary\" style=\"display:inline-block;text-decoration:none\" href=\""+esc(l.google)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Adicionar ao Google Agenda</a>"+
+    "<p class=\"meta\" style=\"margin-top:6px\">Usa mais de uma conta Google? <a href=\""+esc(l.google_outra)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Escolher em qual conta adicionar</a></p>"+
     "<p class=\"meta\" style=\"margin-top:6px\">Abre o Google Agenda; confirme em <b>Adicionar</b>. No celular Android, a agenda aparece no app depois de alguns minutos. O Google atualiza a cada poucas horas.</p>"+
     "<h4 style=\"margin:16px 0 6px\">Outlook ou outro aplicativo</h4><div class=\"reset\"><input class=\"ctl\" id=\"sync-url\" readonly value=\""+esc(l.url)+"\"><button class=\"btn\" type=\"button\" id=\"sync-cp\">Copiar</button></div>"+
     "<p class=\"meta\" style=\"margin-top:6px\">Use a opção “assinar calendário pela internet” e cole o link.</p>"+

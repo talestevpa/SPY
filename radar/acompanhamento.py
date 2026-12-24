@@ -34,6 +34,12 @@ def _base(lic: dict) -> str | None:
     return f"{config.PNCP_API}/v1/orgaos/{lic['orgao_cnpj']}/compras/{lic['ano']}/{lic['sequencial']}"
 
 
+def _detalhe(base: str) -> str:
+    """Dados gerais da compra: o PNCP mudou só este endereço para /api/consulta (o antigo devolve 301);
+    itens, arquivos e resultados continuam em /api/pncp."""
+    return base.replace(config.PNCP_API, config.PNCP_CONSULTA, 1)
+
+
 def _lista(dados) -> list:
     if isinstance(dados, list):
         return dados
@@ -69,7 +75,7 @@ def foto(lic: dict, buscar=None) -> dict:
     base = _base(lic)
     if not base:
         raise ValueError("Licitação sem número do PNCP")
-    c = buscar(base) or {}
+    c = buscar(_detalhe(base)) or {}
     arquivos = []
     try:
         for a in _lista(buscar(f"{base}/arquivos")):

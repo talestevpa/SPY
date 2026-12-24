@@ -160,7 +160,7 @@ def _compra(banco: Banco, controle: str, buscar) -> dict:
     if not p:
         return {}
     try:
-        j = buscar(f"{config.PNCP_API}/v1/orgaos/{p[0]}/compras/{p[1]}/{p[2]}") or {}
+        j = buscar(f"{config.PNCP_CONSULTA}/v1/orgaos/{p[0]}/compras/{p[1]}/{p[2]}") or {}
     except Exception as e:
         log.info("Compra %s não encontrada no PNCP: %s", controle, e)
         return {}

@@ -2401,7 +2401,16 @@ def _evento(eid: int, uid: int) -> dict:
     return e
 
 
-def _itens_agenda(uid: int, de: str, ate: str) -> list[dict]:
+def _so_na_minha_conta(u: dict):
+    """Eventos e link do calendário são de cada pessoa: o master não mexe neles enquanto vê outra empresa."""
+    if u.get("ver_cnpj"):
+        raise HTTPException(409, "Você está vendo o ambiente de outra empresa. Volte para a sua conta para criar eventos "
+                                 "ou ligar o Google Agenda.")
+
+
+def _itens_agenda(uid: int | None, amb: int, mods: list[str], de: str, ate: str) -> list[dict]:
+    """Eventos são da pessoa (uid; None = não mostra); aberturas e vencimentos são da empresa dela (amb),
+    só dos módulos que ela pode ver."""
     itens = []
     with banco().conexao() as con:
         for r in con.execute("SELECT * FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+1 day') "
@@ -2413,13 +2422,13 @@ def _itens_agenda(uid: int, de: str, ate: str) -> list[dict]:
                           "avisar_eu": bool(e["avisar_eu"])})
         for r in con.execute("SELECT l.id, l.objeto, l.data_sessao, l.orgao_nome, l.municipio, l.uf, l.link_pncp, l.link_origem, "
                              "s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id WHERE s.usuario_id=? AND l.data_sessao >= ? "
-                             "AND l.data_sessao < date(?, '+1 day')", (uid, de, ate)):
+                             "AND l.data_sessao < date(?, '+1 day')", (amb if "licitacoes" in mods else None, de, ate)):
             itens.append({"tipo": "abertura", "licitacao_id": r["id"], "titulo": r["objeto"], "quando": r["data_sessao"],
                           "descricao": r["orgao_nome"], "etapa": r["etapa"],
                           "local": " / ".join(x for x in (r["municipio"], r["uf"]) if x),
                           "link": r["link_pncp"] or (r["link_origem"] if (r["link_origem"] or "").startswith("http") else None)})
         for r in con.execute("SELECT * FROM documentos WHERE usuario_id=? AND validade >= ? AND validade <= ?",
-                             (uid, de, ate)):
+                             (amb if "certidoes" in mods else None, de, ate)):
             itens.append({"tipo": "documento", "id": r["id"], "titulo": f"Vence: {r['nome']}",
                           "quando": r["validade"] + " 00:00:00", "descricao": r["observacao"]})
     itens.sort(key=lambda x: x["quando"])
@@ -2433,7 +2442,8 @@ def ver_agenda(u: Usuario, de: str | None = None, ate: str | None = None):
     hoje = agenda.agora_br().date()
     de = de or (hoje.replace(day=1)).isoformat()
     ate = ate or (hoje.replace(day=28) + timedelta(days=40)).isoformat()
-    return {"de": de, "ate": ate, "itens": _itens_agenda(u["uid"], de, ate)}
+    return {"de": de, "ate": ate, "itens": _itens_agenda(None if u.get("ver_cnpj") else u["uid"], _amb(u),
+                                                         u.get("_mods", auth.CHAVES_MODULOS), de, ate)}
 
 
 # ---------------------------------------------------------------- agenda no Google Agenda / calendário do celular
@@ -2445,14 +2455,27 @@ def _link_agenda(token: str, request: Request | None = None) -> dict:
         base = str(request.base_url).rstrip("/")
     https = f"{base}/agenda.ics?t={token}"
     webcal = re.sub(r"^https?://", "webcal://", https)
+    google = "https://calendar.google.com/calendar/r?cid=" + urllib.parse.quote(webcal, safe="")
     return {"url": https, "webcal": webcal,
-            "google": "https://calendar.google.com/calendar/r?cid=" + urllib.parse.quote(webcal, safe="")}
+            "google": google, "google_outra": "https://accounts.google.com/AccountChooser?continue=" + urllib.parse.quote(google, safe="")}
+
+
+def _nome_agenda(uid: int) -> str:
+    """Nome do calendário, diferente para cada pessoa e empresa (senão todos aparecem iguais no Google Agenda)."""
+    with banco().conexao() as con:
+        r = con.execute("SELECT u.nome, u.usuario, a.nome_fantasia, a.razao_social FROM usuarios u "
+                        "LEFT JOIN assinantes a ON a.cnpj=u.cnpj AND u.admin=0 WHERE u.id=?", (uid,)).fetchone()
+    if not r:
+        return "Spy"
+    empresa = r["nome_fantasia"] or r["razao_social"]
+    return f"Spy – {r['nome'] or r['usuario']}" + (f" ({empresa})" if empresa else "")
 
 
 @app.get("/agenda/assinatura", tags=["agenda"])
 def assinatura_agenda(u: Usuario, request: Request):
     """Link secreto para assinar a agenda do Spy no Google Agenda, no iPhone ou no Outlook (atualiza sozinho)."""
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     with banco().conexao() as con:
         r = con.execute("SELECT agenda_token FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
     token = r["agenda_token"] if r else None
@@ -2460,17 +2483,18 @@ def assinatura_agenda(u: Usuario, request: Request):
         token = secrets.token_urlsafe(24)
         with banco().escrita() as con:
             con.execute("UPDATE usuarios SET agenda_token=? WHERE id=?", (token, u["uid"]))
-    return _link_agenda(token, request)
+    return {**_link_agenda(token, request), "nome": _nome_agenda(u["uid"])}
 
 
 @app.post("/agenda/assinatura/nova", tags=["agenda"])
 def nova_assinatura_agenda(u: Usuario, request: Request):
     """Troca o link (o antigo para de funcionar). Use se ele foi compartilhado com quem não devia."""
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     token = secrets.token_urlsafe(24)
     with banco().escrita() as con:
         con.execute("UPDATE usuarios SET agenda_token=? WHERE id=?", (token, u["uid"]))
-    return _link_agenda(token, request)
+    return {**_link_agenda(token, request), "nome": _nome_agenda(u["uid"])}
 
 
 def _ics_txt(t) -> str:
@@ -2498,9 +2522,9 @@ def _utc(quando: str) -> str:
     return d.strftime("%Y%m%dT%H%M%SZ")
 
 
-def gerar_ics(itens: list[dict], agora_utc: str) -> str:
+def gerar_ics(itens: list[dict], agora_utc: str, nome: str = "Spy – licitações", dono: int = 0) -> str:
     linhas = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Spy//Agenda//PT-BR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-              "X-WR-CALNAME:Spy – licitações", "X-WR-TIMEZONE:America/Fortaleza", "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+              "X-WR-CALNAME:" + _ics_txt(nome), "X-WR-TIMEZONE:America/Fortaleza", "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
               "X-PUBLISHED-TTL:PT1H"]
     for x in itens:
         quando = x.get("quando") or ""
@@ -2512,7 +2536,7 @@ def gerar_ics(itens: list[dict], agora_utc: str) -> str:
         desc = [x.get("descricao") or ""]
         if x["tipo"] == "abertura":
             desc = [x.get("descricao") or "", x.get("local") or "", x.get("link") or "", "Licitação da sua carteira no Spy"]
-        ev = ["BEGIN:VEVENT", f"UID:{uid}@spylicita", f"DTSTAMP:{agora_utc}", "SUMMARY:" + _ics_txt(titulo[:250])]
+        ev = ["BEGIN:VEVENT", f"UID:{uid}-u{dono}@spylicita", f"DTSTAMP:{agora_utc}", "SUMMARY:" + _ics_txt(titulo[:250])]
         if x["tipo"] == "documento":
             dia = quando[:10].replace("-", "")
             from datetime import date as _d
@@ -2551,9 +2575,10 @@ def agenda_ics(t: str = ""):
     if not r or not r["ativo"] or "agenda" not in mods:
         raise HTTPException(404, "Agenda não encontrada")
     hoje = agenda.agora_br().date()
-    itens = _itens_agenda(r["id"], (hoje - timedelta(days=60)).isoformat(), (hoje + timedelta(days=400)).isoformat())
+    itens = _itens_agenda(r["id"], _dono_do_ambiente(r["id"], r["cnpj"], bool(r["admin"])), mods,
+                          (hoje - timedelta(days=60)).isoformat(), (hoje + timedelta(days=400)).isoformat())
     from datetime import datetime as _dt, timezone as _tz
-    corpo = gerar_ics(itens, _dt.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"))
+    corpo = gerar_ics(itens, _dt.now(_tz.utc).strftime("%Y%m%dT%H%M%SZ"), _nome_agenda(r["id"]), r["id"])
     return Response(corpo, media_type="text/calendar; charset=utf-8",
                     headers={"Content-Disposition": 'inline; filename="spy-agenda.ics"', "Cache-Control": "no-cache"})
 
@@ -2561,6 +2586,7 @@ def agenda_ics(t: str = ""):
 @app.post("/eventos", tags=["agenda"], status_code=201)
 def criar_evento(dados: NovoEvento, u: Usuario):
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     eid = agenda.criar_evento(banco(), u["uid"], dados.titulo, _data_evento(dados.inicio), dados.descricao or "",
                               dados.lembretes, dados.contato_ids, dados.licitacao_id, dados.avisar_eu)
     return _evento(eid, u["uid"])
@@ -2569,6 +2595,7 @@ def criar_evento(dados: NovoEvento, u: Usuario):
 @app.put("/eventos/{eid}", tags=["agenda"])
 def atualizar_evento(eid: int, dados: NovoEvento, u: Usuario):
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     _evento(eid, u["uid"])
     inicio = _data_evento(dados.inicio)
     lembretes = sorted({int(m) for m in dados.lembretes if int(m) >= 0}, reverse=True)
@@ -2584,6 +2611,7 @@ def atualizar_evento(eid: int, dados: NovoEvento, u: Usuario):
 @app.delete("/eventos/{eid}", tags=["agenda"])
 def remover_evento(eid: int, u: Usuario):
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     with banco().escrita() as con:
         con.execute("DELETE FROM eventos WHERE id=? AND usuario_id=?", (eid, u["uid"]))
     return {"ok": True}
@@ -2593,6 +2621,7 @@ def remover_evento(eid: int, u: Usuario):
 def evento_da_licitacao(lic_id: str, dados: EventoDaLicitacao, u: Usuario):
     """Cria na agenda a abertura da licitação, com lembretes no WhatsApp."""
     _exige(u, "agenda")
+    _so_na_minha_conta(u)
     lic = _licitacao(lic_id)
     try:
         eid = agenda.evento_da_licitacao(banco(), u["uid"], lic, dados.lembretes, dados.contato_ids)
