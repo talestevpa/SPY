@@ -227,11 +227,13 @@ def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials
     if ver and r["admin"]:
         with banco().conexao() as con:
             dono = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY gestor DESC, id LIMIT 1", (ver,)).fetchone()
-        if not dono:
+        caminho = getattr(getattr(request, "url", None), "path", "") or ""
+        if not dono and not caminho.startswith("/auth/"):   # entrar e sair funcionam sempre: o master nunca fica preso para fora
             raise HTTPException(404, "Empresa sem usuários no Spy")
-        dados["amb"] = _dono_do_ambiente(dono[0], ver)
-        dados["ver_cnpj"] = ver
-        dados["cnpj"] = ver   # equipe e assinatura também são as da empresa aberta, não as do master
+        if dono:
+            dados["amb"] = _dono_do_ambiente(dono[0], ver)
+            dados["ver_cnpj"] = ver
+            dados["cnpj"] = ver   # equipe e assinatura também são as da empresa aberta, não as do master
     if a:
         s = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
         caminho = getattr(getattr(request, "url", None), "path", "") or ""

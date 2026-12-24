@@ -125,6 +125,16 @@ class TesteSeparacao(unittest.TestCase):
         self.assertEqual({x["id"] for x in m.minha_equipe(u)["usuarios"]}, {11, 12, 14})
         self.assertEqual(m.painel(u)["agenda"], [])
 
+    def test_master_nao_fica_preso_em_empresa_sem_usuarios(self):
+        m = self.m
+        cred = type("C", (), {"credentials": auth.criar_token(1, True, "s", 1)})()
+        req = lambda p: type("R", (), {"url": type("U", (), {"path": p})(), "client": None, "headers": {"x-spy-empresa": C}})()
+        u = m.usuario_atual(req("/auth/eu"), cred)
+        self.assertNotIn("ver_cnpj", u)
+        self.assertNotIn("vendo_empresa", m.eu(u))
+        with self.assertRaises(m.HTTPException):
+            m.usuario_atual(req("/salvos"), cred)
+
 
 if __name__ == "__main__":
     unittest.main()

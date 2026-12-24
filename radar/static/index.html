@@ -2604,7 +2604,7 @@ function desenhaUsuarios(){
   var ls=linhas(E.sem_empresa);if(ls)h+="<section class=\"emp-bloco\"><header class=\"emp-cab\"><div><b>Sem empresa</b><small>Usuários sem CNPJ: cada um tem o próprio ambiente.</small></div></header>"+ls+"</section>";
   $("ulist").innerHTML=h||"<div class=\"empty\" style=\"padding:22px\"><b>Nada encontrado</b>Tente outro nome, e-mail ou CNPJ.</div>"}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-emp]");if(!b)return;var p=b.dataset.emp.split(":"),c=p[1],emp=(EMPADM&&EMPADM.empresas||[]).filter(function(x){return x.cnpj===c})[0];
-  if(p[0]==="entrar"){try{sessionStorage.setItem("spy_ver_emp",c)}catch(x){}toast("Abrindo o ambiente de "+(emp?emp.nome:c)+"…",2500);setTimeout(function(){location.hash="";location.reload()},400);return}
+  if(p[0]==="entrar"){if(emp&&!emp.usuarios.length){toast("Essa empresa ainda não tem usuários, então não há ambiente para abrir.",5000);return}try{sessionStorage.setItem("spy_ver_emp",c)}catch(x){}toast("Abrindo o ambiente de "+(emp?emp.nome:c)+"…",2500);setTimeout(function(){location.hash="";location.reload()},400);return}
   if(p[0]==="modulos"){EMPMOD[c]=emp?emp.modulos.slice():[];desenhaUsuarios();return}
   if(p[0]==="fecharmod"){delete EMPMOD[c];desenhaUsuarios();return}
   if(p[0]==="todos"){EMPMOD[c]=(MODS||[]).map(function(m){return m.chave});desenhaUsuarios();return}
@@ -3038,7 +3038,7 @@ function pode(m){return!me||!!me.admin||(me.modulos||[]).indexOf(m)>-1}
 function podeVer(v){return v==="adm"||v==="ven"?!!(me&&me.admin):v==="ass"?!!(me&&!me.admin&&me.cnpj):v==="doc"?pode("certidoes")||pode("declaracoes"):!VMOD[v]||pode(VMOD[v])}
 function primeiraView(){return"ini"}
 function aplicarModulos(){TODOS_MODS.forEach(function(m){document.body.classList.toggle("sem-"+m,!pode(m))})}
-function avisoMaster(){var ve=me&&me.vendo_empresa;$("aver").hidden=!ve;if(ve)$("aver-t").textContent=ve.nome===ve.cnpj_fmt?"CNPJ "+ve.cnpj_fmt:ve.nome+" · CNPJ "+ve.cnpj_fmt;else try{sessionStorage.removeItem("spy_ver_emp")}catch(x){}}
+function avisoMaster(){var ve=me&&me.vendo_empresa;$("aver").hidden=!ve;if(ve)$("aver-t").textContent=ve.nome===ve.cnpj_fmt?"CNPJ "+ve.cnpj_fmt:ve.nome+" · CNPJ "+ve.cnpj_fmt;else try{if(sessionStorage.getItem("spy_ver_emp")){sessionStorage.removeItem("spy_ver_emp");toast("Essa empresa ainda não tem usuários, então não há ambiente para abrir. Você está na sua conta.",7000)}}catch(x){}}
 function iniciarPerfil(){return api("GET","/auth/eu").then(function(u){me=u;avisoMaster();aplicarModulos();avisoCadastro();mostrarAmbiente();avisoAssinatura();$("uname").textContent=u.usuario;$("av").textContent=(u.usuario||"?").charAt(0);$("t-adm").hidden=!u.admin;$("bcoleta").hidden=!u.admin;return u})}
 function pedirNovaSenha(){
   var d=document.createElement("div");d.className="senha-tela";d.id="tsenha";
