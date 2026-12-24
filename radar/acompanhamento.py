@@ -12,7 +12,7 @@ import logging
 import re
 from datetime import datetime
 
-from . import avisos, config, pncp
+from . import auth, avisos, config, pncp
 from .db import Banco
 
 log = logging.getLogger("radar.acompanhamento")
@@ -155,10 +155,13 @@ def comparar(antes: dict, agora: dict) -> list[dict]:
 
 
 def _seguidores(banco: Banco, lic_id: str) -> list[dict]:
+    """Quem acompanha: a equipe de cada empresa que tem a licitação na carteira."""
     with banco.conexao() as con:
-        return [dict(r) for r in con.execute(
-            "SELECT u.id, u.cnpj FROM salvos s JOIN usuarios u ON u.id=s.usuario_id WHERE s.licitacao_id=? AND s.acompanhar=1 "
-            "AND u.ativo=1 AND COALESCE(s.etapa,'analisando') NOT IN ('perdeu','desistiu')", (lic_id,))]
+        donos = [r[0] for r in con.execute(
+            "SELECT usuario_id FROM salvos WHERE licitacao_id=? AND acompanhar=1 "
+            "AND COALESCE(etapa,'analisando') NOT IN ('perdeu','desistiu')", (lic_id,))]
+        return [{"id": uid, "cnpj": con.execute("SELECT cnpj FROM usuarios WHERE id=?", (uid,)).fetchone()[0]}
+                for d in donos for uid in auth.equipe_do_ambiente(con, d, "licitacoes")]
 
 
 def verificar(banco: Banco, lic_id: str, buscar=None, avisar: bool = True) -> list[dict]:

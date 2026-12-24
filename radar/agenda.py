@@ -10,7 +10,7 @@ import os
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
-from . import avisos, busca, config
+from . import auth, avisos, busca, config
 from .db import Banco
 
 log = logging.getLogger("radar.agenda")
@@ -189,10 +189,12 @@ def processar_alertas(banco: Banco) -> int:
 def processar_documentos(banco: Banco, hoje: date | None = None) -> int:
     hoje = hoje or agora_br().date()
     with banco.conexao() as con:
-        docs = [dict(r) for r in con.execute("SELECT d.* FROM documentos d JOIN usuarios u ON u.id=d.usuario_id WHERE u.ativo=1 "
-            "AND (u.admin=1 OR u.modulos IS NULL OR u.modulos LIKE '%\"certidoes\"%')")]
+        docs = [dict(r) for r in con.execute("SELECT * FROM documentos")]
+        equipes = {uid: auth.equipe_do_ambiente(con, uid, "certidoes") for uid in {d["usuario_id"] for d in docs}}
     avisados = 0
     for d in docs:
+        if not equipes[d["usuario_id"]]:
+            continue
         try:
             validade = date.fromisoformat(d["validade"][:10])
         except ValueError:
@@ -213,7 +215,8 @@ def processar_documentos(banco: Banco, hoje: date | None = None) -> int:
         texto = f"Validade: {validade.strftime('%d/%m/%Y')}. Renove para não ser desclassificado."
         if d.get("observacao"):
             texto += "\n" + d["observacao"]
-        avisos.avisar(banco, d["usuario_id"], titulo, texto)
+        for uid in equipes[d["usuario_id"]]:
+            avisos.avisar(banco, uid, titulo, texto)
         with banco.escrita() as con:
             con.execute("UPDATE documentos SET ultimo_aviso=? WHERE id=?", (hoje.isoformat(), d["id"]))
         avisados += 1

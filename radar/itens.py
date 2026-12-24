@@ -176,8 +176,10 @@ def enriquecer_resultados(banco: Banco, limite: int = 300, pausa: float = 0.3, b
 
 
 def _avisar_resultado(banco: Banco, lic: dict, res: list[dict], avisos):
+    from . import auth
     with banco.conexao() as con:
-        donos = [r[0] for r in con.execute("SELECT usuario_id FROM salvos WHERE licitacao_id=?", (lic["id"],))]
+        donos = [uid for r in con.execute("SELECT usuario_id FROM salvos WHERE licitacao_id=?", (lic["id"],)).fetchall()
+                 for uid in auth.equipe_do_ambiente(con, r[0], "licitacoes")]
     if not donos:
         return
     venc = {}

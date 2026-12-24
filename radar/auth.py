@@ -57,6 +57,43 @@ def modulos_efetivos(row, modulos_empresa: str | None = None) -> list[str]:
     return [m for m in mods if m in emp]
 
 
+def dono_do_ambiente(con, uid: int, cnpj: str | None = None, admin: bool | None = None) -> int:
+    """Os dados da empresa ficam no nome de quem cuida da conta (gestor) e valem para toda a equipe do CNPJ."""
+    if admin is None:
+        r = con.execute("SELECT cnpj, admin FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not r:
+            return uid
+        cnpj, admin = r[0], bool(r[1])
+    if admin or not cnpj:
+        return uid
+    r = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND gestor=1 ORDER BY id LIMIT 1", (cnpj,)).fetchone()
+    return r[0] if r else uid
+
+
+def mods_do_usuario(con, row) -> list[str]:
+    """Módulos liberados: os da empresa e, dentro deles, os da pessoa."""
+    d = dict(row)
+    emp = None
+    if not d.get("admin") and d.get("cnpj"):
+        a = con.execute("SELECT modulos FROM assinantes WHERE cnpj=?", (d["cnpj"],)).fetchone()
+        emp = a[0] if a else None
+    return modulos_efetivos(d, emp)
+
+
+def equipe_do_ambiente(con, dono: int, modulo: str) -> list[int]:
+    """Quem deve ser avisado sobre um dado da empresa guardado no nome de `dono`:
+    as pessoas ativas do mesmo ambiente que têm o módulo. Nunca alguém de outra empresa."""
+    r = con.execute("SELECT id, cnpj, admin, modulos, ativo FROM usuarios WHERE id=?", (dono,)).fetchone()
+    if not r:
+        return []
+    gente = [r]
+    if r["cnpj"] and not r["admin"]:
+        gente = con.execute("SELECT id, cnpj, admin, modulos, ativo FROM usuarios WHERE cnpj=? AND admin=0 ORDER BY id",
+                            (r["cnpj"],)).fetchall()
+    return [p["id"] for p in gente if p["ativo"] and dono_do_ambiente(con, p["id"], p["cnpj"], bool(p["admin"])) == dono
+            and modulo in mods_do_usuario(con, p)]
+
+
 def limpar_modulos(lista) -> str | None:
     """Guarda a escolha: None quando todos estão marcados (novos módulos entram liberados)."""
     if lista is None:

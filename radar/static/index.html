@@ -2047,7 +2047,7 @@ function api(method,path,body){
   try{var ve=sessionStorage.getItem("spy_ver_emp");if(ve&&token)o.headers["X-Spy-Empresa"]=ve}catch(x){}
   if(body!==undefined){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
   return fetch(path,o).then(function(r){
-    if(r.status===401&&path!=="/auth/login"&&path!=="/auth/sair")return r.json().catch(function(){return{}}).then(function(j){var m=(j&&typeof j.detail==="string"&&j.detail)||"Sua sessão expirou. Entre de novo.";token=null;sair();$("lerr").textContent=m;throw new Error(m)});
+    if(r.status===401&&path!=="/auth/login"&&path!=="/auth/sair")return r.json().catch(function(){return{}}).then(function(j){var m=(j&&typeof j.detail==="string"&&j.detail)||"Sua sessão expirou. Entre de novo.";token=null;sair(m);$("lerr").textContent=m;throw new Error(m)});
     if(r.status===402)return r.json().catch(function(){return{}}).then(function(j){var m=(j&&j.detail)||"A assinatura do Spy da sua empresa está vencida.";mostrarBloqueio(m);throw new Error(m)});
     return r.json().catch(function(){return{}}).then(function(j){
       if(!r.ok){var d=j&&j.detail;throw new Error(typeof d==="string"?d:(Array.isArray(d)&&d[0]&&d[0].msg)||"Erro "+r.status)}
@@ -2056,8 +2056,11 @@ function idPath(id){return id.split("/").map(encodeURIComponent).join("/")}
 function erro(e){$("gerr").textContent=e.message||String(e)}
 
 /* ---------- login ---------- */
-function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus();entrarComSenhaGuardada()}
-function sair(){if(token){var t=token;fetch("/auth/sair",{method:"POST",headers:{Authorization:"Bearer "+t}}).catch(function(){})}token=null;var tb=$("tbloq");if(tb)tb.remove();try{localStorage.removeItem(KT);sessionStorage.removeItem(KT);sessionStorage.setItem("spy_saiu","1")}catch(e){}if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess().catch(function(){});mostrarLogin()}
+function mostrarLogin(){$("app").hidden=true;$("login").hidden=false;if(window.fecharSplash)fecharSplash();if(window.radarCeu)radarCeu();var u="";try{u=localStorage.getItem("radar_usuario")||""}catch(e){}if(u&&!$("lu").value){$("lu").value=u;$("lp").focus()}else $("lu").focus();try{var ms=sessionStorage.getItem("spy_msg_saida");if(ms){$("lerr").textContent=ms;sessionStorage.removeItem("spy_msg_saida")}}catch(e){}entrarComSenhaGuardada()}
+function sair(msg){if(window.SAINDO)return;var tinha=false;try{tinha=!!(localStorage.getItem(KT)||sessionStorage.getItem(KT))}catch(e){}if(token){var t=token;fetch("/auth/sair",{method:"POST",keepalive:true,headers:{Authorization:"Bearer "+t}}).catch(function(){})}token=null;var tb=$("tbloq");if(tb)tb.remove();try{localStorage.removeItem(KT);sessionStorage.removeItem(KT);sessionStorage.setItem("spy_saiu","1");sessionStorage.removeItem("spy_ver_emp");localStorage.removeItem("spy_wa_sel");if(typeof msg==="string")sessionStorage.setItem("spy_msg_saida",msg)}catch(e){}if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess().catch(function(){});
+  /* recarrega a página: nada da conta anterior fica na tela ou na memória para quem entrar depois */
+  if(tinha){window.SAINDO=true;try{history.replaceState(null,"","/")}catch(e){}location.reload();return}
+  mostrarLogin()}
 /* Chrome/Android: preenche e entra sozinho com a senha guardada (não depois de tocar em Sair) */
 function entrarComSenhaGuardada(){
   try{if(sessionStorage.getItem("spy_saiu")||!window.PasswordCredential||!navigator.credentials)return}catch(e){return}
@@ -2076,7 +2079,7 @@ $("lform").addEventListener("submit",function(e){
     if(promptInstalar)try{if(!localStorage.getItem("spy_ofereceu_app")){localStorage.setItem("spy_ofereceu_app","1");promptInstalar.prompt();promptInstalar.userChoice.then(function(){promptInstalar=null;$("binstalar").hidden=true}).catch(function(){})}}catch(x){}
     setTimeout(function(){$("lp").value=""},1500);iniciar()})
   .catch(function(x){if(x.message==="codigo_2fa"){$("l2fa").hidden=false;$("lcod").focus();$("lerr").textContent=""}else $("lerr").textContent=x.message}).then(function(){b.disabled=false})});
-$("sair").onclick=sair;
+$("sair").onclick=function(){sair()};
 
 /* ---------- cadastro de empresa (teste grátis): 1) CNPJ  2) responsável ---------- */
 var PLANO=null,CADEMP=null;
@@ -2810,7 +2813,7 @@ function carregarAparelhos(){api("GET","/auth/aparelhos").then(function(r){
   $("ap-sair").hidden=r.aparelhos.length<2}).catch(function(){})}
 $("ap-sair").onclick=function(){api("POST","/auth/aparelhos/sair-outros").then(function(r){toast(r.encerradas?"Os outros aparelhos saíram da sua conta.":"Nenhum outro aparelho conectado.",4000);carregarAparelhos()}).catch(function(x){toast(x.message,4000)})};
 function carregarConta(){carregarAparelhos();
-  api("GET","/conta").then(function(c){CTR.conta=c;$("c-zap").value=c.whatsapp||"";$("c-mail").value=c.email||"";$("c-nome").value=c.nome||"";$("c-cpf").value=c.cpf_fmt||"";$("c-cnpj").value=c.cnpj_fmt||"";
+  api("GET","/conta").then(function(c){CTR.conta=c;$("c-zap").value=c.whatsapp||"";$("c-mail").value=c.email||"";$("c-nome").value=c.nome||"";$("c-cpf").value=c.cpf_fmt||"";$("c-cnpj").value=c.cnpj_fmt||"";$("c-cnpj").readOnly=!!c.cnpj_fmt&&!(me&&me.admin);$("c-cnpj").title=$("c-cnpj").readOnly?"Para trocar o CNPJ, fale com o administrador do Spy":"";
     $("cta-status").innerHTML=(c.whatsapp_automatico?"WhatsApp: <b>envio automático ligado</b>.":"WhatsApp: os avisos aparecem no sino com o botão <b>Toque para enviar</b>, que abre o WhatsApp com a mensagem pronta.")+"<br>"+
       (c.email_configurado?"E-mail: <b>ligado</b>.":"E-mail: o envio ainda não foi configurado no servidor.");
     $("c-resumo").checked=c.resumo_diario!==false;desenha2fa(c.dois_fatores)}).catch(erro);
@@ -3815,7 +3818,7 @@ function mostrarBloqueio(msg){if(me&&me.admin)return;var d=$("tbloq");
   if(!d){d=document.createElement("div");d.className="senha-tela";d.id="tbloq";
     d.innerHTML="<div class=\"panel\"><h2>Assinatura do Spy</h2><div id=\"tbloq-ass\"><div class=\"carregando\"><span class=\"spin\"></span> Carregando…</div></div>"+
       "<div class=\"ass-acts\" style=\"justify-content:space-between\"><a class=\"link\" href=\"https://wa.me/?text="+encodeURIComponent("Olá! Preciso de ajuda com a assinatura do Spy.")+"\" target=\"_blank\" rel=\"noopener\">Precisa de ajuda?</a><button type=\"button\" class=\"btn\" id=\"tbloq-sair\">Sair</button></div></div>";
-    document.body.appendChild(d);$("tbloq-sair").onclick=sair;carregarAssinatura()}
+    document.body.appendChild(d);$("tbloq-sair").onclick=function(){sair()};carregarAssinatura()}
   var m=d.querySelector(".ass-msg");if(m&&msg)m.textContent=msg}
 var EQMOD={};
 function eqMods(u){var nome={};(EQ.modulos||[]).forEach(function(m){nome[m.chave]=m.nome});var l=u.modulos||[],tot=(EQ.modulos||[]).length;

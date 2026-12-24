@@ -170,11 +170,8 @@ TABELAS_DA_EMPRESA = ("salvos", "contatos", "documentos", "empresa", "cnpjs", "c
 
 
 def _dono_do_ambiente(uid: int, cnpj: str | None, admin: bool = False) -> int:
-    if admin or not cnpj:
-        return uid
     with banco().conexao() as con:
-        r = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND gestor=1 ORDER BY id LIMIT 1", (cnpj,)).fetchone()
-    return r[0] if r else uid
+        return auth.dono_do_ambiente(con, uid, cnpj, admin)
 
 
 def _amb(u: dict) -> int:
@@ -234,6 +231,7 @@ def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials
             raise HTTPException(404, "Empresa sem usuários no Spy")
         dados["amb"] = _dono_do_ambiente(dono[0], ver)
         dados["ver_cnpj"] = ver
+        dados["cnpj"] = ver   # equipe e assinatura também são as da empresa aberta, não as do master
     if a:
         s = assinaturas.situacao(dict(a), _hoje(), int(assinaturas.ajustes(banco())["tolerancia"]))
         caminho = getattr(getattr(request, "url", None), "path", "") or ""
@@ -247,14 +245,7 @@ NOMES_MODULOS = {m[0]: m[1] for m in auth.MODULOS}
 
 def _mods(con, row) -> list[str]:
     """Módulos que a pessoa pode usar: os da empresa (CNPJ) e, dentro deles, os do usuário. Master tem tudo."""
-    if not row:
-        return []
-    d = dict(row)
-    emp = None
-    if not d.get("admin") and d.get("cnpj"):
-        a = con.execute("SELECT modulos FROM assinantes WHERE cnpj=?", (d["cnpj"],)).fetchone()
-        emp = a[0] if a else None
-    return auth.modulos_efetivos(row, emp)
+    return auth.mods_do_usuario(con, row) if row else []
 
 
 def _emp(u: dict) -> str:
@@ -728,7 +719,7 @@ def licitacoes_sugeridas(u: Usuario, limite: int = 30):
     _exige(u, "licitacoes")
     r = sugestoes.sugerir(banco(), u["uid"], agenda.agora_br().replace(tzinfo=None), max(1, min(limite, 100)))
     with banco().conexao() as con:
-        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (u["uid"],))}
+        salvos = {x[0] for x in con.execute("SELECT licitacao_id FROM salvos WHERE usuario_id=?", (_amb(u),))}
     for x in r["itens"]:
         x["salvo"] = x["id"] in salvos
     return r
@@ -1402,9 +1393,19 @@ def editar_usuario(uid: int, dados: DadosPessoa, adm: Admin):
     if uid == adm["uid"] and (not dados.admin or not dados.ativo):
         raise HTTPException(400, "Você não pode tirar o seu próprio acesso de administrador nem se bloquear")
     with banco().escrita() as con:
-        r = con.execute("SELECT usuario, email FROM usuarios WHERE id=?", (uid,)).fetchone()
+        r = con.execute("SELECT usuario, email, cnpj, gestor, admin FROM usuarios WHERE id=?", (uid,)).fetchone()
         if not r:
             raise HTTPException(404, "Usuário não encontrado")
+        saiu = not r["admin"] and r["cnpj"] and (r["cnpj"] != v["cnpj"] or dados.admin)
+        if saiu and r["gestor"]:   # os dados ficam com a empresa antiga, não vão junto com a pessoa
+            outro = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND id<>? ORDER BY ativo DESC, id LIMIT 1",
+                                (r["cnpj"], uid)).fetchone()
+            if outro:
+                _passar_ambiente(con, uid, outro[0])
+                con.execute("UPDATE usuarios SET gestor=1 WHERE id=?", (outro[0],))
+        if saiu or (r["admin"] and not dados.admin):
+            tem = con.execute("SELECT 1 FROM usuarios WHERE cnpj=? AND admin=0 AND gestor=1 AND id<>?", (v["cnpj"], uid)).fetchone()
+            con.execute("UPDATE usuarios SET gestor=? WHERE id=?", (int(not dados.admin and not tem), uid))
         login = v["email"] if (not r["email"] or r["usuario"] == r["email"] or "@" in r["usuario"]) else r["usuario"]
         con.execute("UPDATE usuarios SET nome=?, email=?, cpf=?, cnpj=?, admin=?, usuario=?, cargo=?, modulos=?, ativo=? WHERE id=?",
                     (v["nome"], v["email"], v["cpf"], v["cnpj"], int(dados.admin), login, (dados.cargo or "").strip()[:80] or None,
@@ -1506,7 +1507,9 @@ def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str 
                    dias_teste: int | None = None, trocar_senha: bool = False, receita: dict | None = None) -> int:
     aj = assinaturas.ajustes(banco())
     with banco().conexao() as con:
-        if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (v["cnpj"],)).fetchone():
+        if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (v["cnpj"],)).fetchone() or (
+                origem == "site" and con.execute("SELECT 1 FROM usuarios WHERE cnpj=? UNION SELECT 1 FROM contratos WHERE empresa=?",
+                                                 (v["cnpj"], v["cnpj"])).fetchone()):
             raise HTTPException(409, "Essa empresa já tem conta no Spy. Peça acesso a quem cuida da conta dela.")
     teste = assinaturas.teste_ate(_hoje(), aj["dias_teste"] if dias_teste is None else dias_teste)
     with banco().escrita() as con:
@@ -2170,6 +2173,14 @@ def atualizar_conta(dados: Conta, u: Usuario):
             novo["cnpj"] = cadastro.cnpj(dados.cnpj) if cadastro.digitos(dados.cnpj) else None
     except cadastro.Invalido as e:
         raise HTTPException(422, str(e))
+    if novo["cnpj"] != atual["cnpj"] and not u.get("adm"):
+        # o CNPJ define de qual empresa são os dados que a pessoa vê: ninguém troca o próprio
+        if atual["cnpj"]:
+            raise HTTPException(403, "O CNPJ da empresa não pode ser trocado por aqui. Fale com o administrador do Spy.")
+        with banco().conexao() as con:
+            if con.execute("SELECT 1 FROM usuarios WHERE cnpj=? AND id<>? UNION SELECT 1 FROM assinantes WHERE cnpj=? "
+                           "UNION SELECT 1 FROM contratos WHERE empresa=?", (novo["cnpj"], u["uid"], novo["cnpj"], novo["cnpj"])).fetchone():
+                raise HTTPException(409, "Essa empresa já está no Spy. Peça acesso a quem cuida da conta dela.")
     if email:
         with banco().conexao() as con:
             if con.execute("SELECT 1 FROM usuarios WHERE (email=? OR usuario=?) AND id<>?", (email, email, u["uid"])).fetchone():
@@ -3649,7 +3660,7 @@ def painel(u: Usuario):
         if "agenda" in mods:
             out["agenda"] = [dict(x) for x in con.execute(
                 "SELECT id, titulo, inicio FROM eventos WHERE usuario_id=? AND inicio >= ? AND inicio < date(?, '+8 day') ORDER BY inicio LIMIT 5",
-                (uid, agora_s, hoje.isoformat()))]
+                (None if u.get("ver_cnpj") else uid, agora_s, hoje.isoformat()))]   # eventos são pessoais
     if "licitacoes" in mods:
         try:
             sg = sugestoes.sugerir(banco(), uid, agora.replace(tzinfo=None), 5)

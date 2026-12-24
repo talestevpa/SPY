@@ -13,7 +13,7 @@ import unicodedata
 import zipfile
 from datetime import date, datetime, timedelta
 
-from . import avisos, cadastro
+from . import auth, avisos, cadastro
 from .db import Banco
 
 log = logging.getLogger("radar.habilitacao")
@@ -185,20 +185,25 @@ def verificar_cnpj(banco: Banco, cid: int, consultar=None, avisar: bool = True) 
                     (json.dumps(novo, ensure_ascii=False), situacao, json.dumps(historico, ensure_ascii=False),
                      1 if mudou else 0, cid))
     nome = f"{r['apelido']} ({cadastro.fmt_cnpj(r['cnpj'])})"
+    with banco.conexao() as con:
+        equipe = auth.equipe_do_ambiente(con, r["usuario_id"], "certidoes")
     if avisar and situacao and situacao.upper() != "ATIVA" and (r.get("situacao") or "").upper() != situacao.upper():
-        avisos.avisar(banco, r["usuario_id"], f"CNPJ {nome} está {situacao.lower()} na Receita",
-                      "Com o CNPJ fora da situação ativa a empresa não consegue se habilitar. Confira com o contador.")
+        for uid in equipe:
+            avisos.avisar(banco, uid, f"CNPJ {nome} está {situacao.lower()} na Receita",
+                          "Com o CNPJ fora da situação ativa a empresa não consegue se habilitar. Confira com o contador.")
     elif avisar and mudou:
-        avisos.avisar(banco, r["usuario_id"], f"Mudou o cadastro do CNPJ {nome}",
-                      "A Receita mostra mudança em: " + ", ".join(mudou) + ". Atualize o cartão CNPJ e os dados da "
-                      "empresa no Spy, e confira se o contrato social está de acordo.")
+        for uid in equipe:
+            avisos.avisar(banco, uid, f"Mudou o cadastro do CNPJ {nome}",
+                          "A Receita mostra mudança em: " + ", ".join(mudou) + ". Atualize o cartão CNPJ e os dados da "
+                          "empresa no Spy, e confira se o contrato social está de acordo.")
     return {"id": cid, "situacao": situacao, "mudou": mudou, "dados": novo}
 
 
 def verificar_todos(banco: Banco, dias: int = 7, consultar=None, pausa: float = 1.5) -> dict:
     """Roda todo dia: confere na Receita os CNPJs que não são verificados há uma semana."""
     with banco.conexao() as con:
-        uids = [r[0] for r in con.execute("SELECT id FROM usuarios WHERE ativo=1")]
+        uids = [r[0] for r in con.execute("SELECT id FROM usuarios WHERE ativo=1").fetchall()
+                if auth.dono_do_ambiente(con, r[0]) == r[0]]   # uma lista por empresa, não por pessoa da equipe
     for uid in uids:
         try:
             garantir_principal(banco, uid)

@@ -11,7 +11,7 @@ import smtplib
 import ssl
 from email.message import EmailMessage
 
-from . import config, whatsapp
+from . import auth, config, whatsapp
 from .db import Banco
 
 log = logging.getLogger("radar.avisos")
@@ -64,7 +64,8 @@ def avisar(banco: Banco, usuario_id: int, titulo: str, texto: str, contato_ids: 
         if contato_ids:
             ph = ",".join("?" * len(contato_ids))
             contatos = [dict(r) for r in con.execute(
-                f"SELECT id, nome, whatsapp FROM contatos WHERE usuario_id=? AND id IN ({ph})", [usuario_id, *contato_ids])]
+                f"SELECT id, nome, whatsapp FROM contatos WHERE usuario_id=? AND id IN ({ph})",
+                [auth.dono_do_ambiente(con, usuario_id), *contato_ids])]   # contatos são da empresa
     if not u:
         return {"ok": False}
     mensagem = f"*{titulo}*\n{texto}".strip()

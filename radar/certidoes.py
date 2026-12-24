@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 
-from . import avisos, config
+from . import auth, avisos, config
 from .db import Banco
 
 log = logging.getLogger("radar.certidoes")
@@ -166,8 +166,11 @@ def renovar(banco: Banco, hoje: date | None = None) -> dict:
                 r = emitir(banco, u["id"], tipo, u["cnpj"])
                 emitidas += 1
                 if not r["negativa"]:
-                    avisos.avisar(banco, u["id"], f"Certidão com pendência: {r['nome']}",
-                                  "A emissão automática não saiu negativa. Abra a certidão no Spy e confira as pendências.")
+                    with banco.conexao() as con:
+                        equipe = auth.equipe_do_ambiente(con, u["id"], "certidoes")
+                    for uid in equipe:
+                        avisos.avisar(banco, uid, f"Certidão com pendência: {r['nome']}",
+                                      "A emissão automática não saiu negativa. Abra a certidão no Spy e confira as pendências.")
             except Exception as e:
                 falhas += 1
                 log.warning("Certidão %s do usuário %s não emitida: %s", tipo, u["id"], e)

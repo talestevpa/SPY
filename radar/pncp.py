@@ -173,11 +173,12 @@ def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
 
 def avisar_alteracoes(banco: Banco, mudancas: list):
     """Quem tem a licitação no funil fica sabendo quando o órgão altera algo no PNCP."""
-    from . import avisos
+    from . import auth, avisos
     with banco.conexao() as con:
         donos = {}
         for lid, *_ in mudancas:
-            donos[lid] = [x[0] for x in con.execute("SELECT usuario_id FROM salvos WHERE licitacao_id=?", (lid,))]
+            donos[lid] = [uid for x in con.execute("SELECT usuario_id FROM salvos WHERE licitacao_id=?", (lid,)).fetchall()
+                          for uid in auth.equipe_do_ambiente(con, x[0], "licitacoes")]
     for lid, objeto, sessao_antes, sessao_agora in mudancas:
         if not donos.get(lid):
             continue

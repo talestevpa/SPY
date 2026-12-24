@@ -2,7 +2,7 @@
 import logging
 from datetime import date, datetime, timedelta
 
-from . import avisos, config, sugestoes
+from . import auth, avisos, config, sugestoes
 from .db import Banco
 
 log = logging.getLogger("radar.resumo")
@@ -48,14 +48,16 @@ def montar(banco: Banco, uid: int, agora: datetime | None = None, max_novas: int
             partes.append(f"✨ {len(novas)} nova{'s' if len(novas) > 1 else ''} para você:\n" + "\n".join(linhas) + mais)
 
     with banco.conexao() as con:
+        eu = con.execute("SELECT id, cnpj, admin, modulos FROM usuarios WHERE id=?", (uid,)).fetchone()
+        amb, mods = auth.dono_do_ambiente(con, uid), (auth.mods_do_usuario(con, eu) if eu else [])   # carteira e certidões são da empresa
         prox = [dict(r) for r in con.execute(
             "SELECT l.objeto, l.data_sessao, s.etapa FROM salvos s JOIN licitacoes l ON l.id=s.licitacao_id "
             "WHERE s.usuario_id=? AND s.etapa NOT IN ('perdeu','desistiu','ganhou') AND l.data_sessao >= ? AND l.data_sessao < ? "
             "ORDER BY l.data_sessao LIMIT 8",
-            (uid, agora.strftime("%Y-%m-%d %H:%M"), (hoje + timedelta(days=4)).isoformat()))]
+            (amb if "licitacoes" in mods else None, agora.strftime("%Y-%m-%d %H:%M"), (hoje + timedelta(days=4)).isoformat()))]
         docs = [dict(r) for r in con.execute(
             "SELECT nome, validade FROM documentos WHERE usuario_id=? AND validade <= ? ORDER BY validade LIMIT 8",
-            (uid, (hoje + timedelta(days=7)).isoformat()))]
+            (amb if "certidoes" in mods else None, (hoje + timedelta(days=7)).isoformat()))]
     if prox:
         contagem["aberturas"] = len(prox)
         partes.append("📅 Aberturas do seu funil nos próximos dias:\n" + "\n".join(

@@ -4,7 +4,7 @@ import re
 import urllib.parse
 from datetime import date, timedelta
 
-from . import avisos
+from . import auth, avisos
 from .db import Banco
 
 log = logging.getLogger("radar.contratos")
@@ -378,8 +378,8 @@ MARCOS = [120, 90, 60, 30, 15, 7, 3, 1, 0]
 def _usuarios_da_empresa(con, empresa: str) -> list[int]:
     if empresa.startswith("u"):
         return [int(empresa[1:])]
-    return [r[0] for r in con.execute("SELECT id FROM usuarios WHERE cnpj=? AND ativo=1 AND (admin=1 OR modulos IS NULL "
-                                      "OR modulos LIKE '%\"contratos\"%')", (empresa,))]
+    return [r["id"] for r in con.execute("SELECT id, cnpj, admin, modulos FROM usuarios WHERE cnpj=? AND ativo=1", (empresa,)).fetchall()
+            if "contratos" in auth.mods_do_usuario(con, r)]
 
 
 def processar_avisos(banco: Banco, hoje: date | None = None) -> int:
