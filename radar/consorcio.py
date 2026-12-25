@@ -25,6 +25,9 @@ _PERMITE = re.compile(r"(?:sera|serao|e|sao|fica|ficam|esta|estao) (?:permitid|a
                       r"autorizada a participacao")
 
 
+_TEM = re.compile(r"cons[oóòôõö]r[cç][iíìîï]", re.I)
+
+
 def plano(t: str) -> str:
     """Minúsculas sem acento, com o MESMO tamanho do texto original (para recortar o trecho certo)."""
     return (t or "").translate(_TAB).lower()
@@ -38,6 +41,8 @@ def analisar_texto(texto: str) -> dict:
     decisiva, ou com frases que se contradizem).
     """
     original = texto or ""
+    if not _TEM.search(original):   # quase todos os avisos nem falam de consórcio: não gasta tempo com eles
+        return {"situacao": NAO_INFORMADO, "trecho": None, "menciona": None}
     p = plano(original)
     votos = {PERMITIDO: 0, VEDADO: 0}
     trechos: dict[str, str] = {}

@@ -1,9 +1,9 @@
 """Pesquisa de licitações com filtros."""
 import re
+from array import array
 from dataclasses import dataclass, field
 
-from . import segmentos
-from . import consorcio
+from . import consorcio, memoria, segmentos
 from .db import Banco
 
 ORDENS = {
@@ -158,12 +158,24 @@ def pesquisar(banco: Banco, f: Filtros) -> dict:
     por_pagina = max(1, min(f.por_pagina, 100))
     pagina = max(1, f.pagina)
 
-    with banco.conexao() as con:
-        total = con.execute(f"SELECT COUNT(*) FROM licitacoes l {join} {sql_where}", params).fetchone()[0]
-        linhas = con.execute(
-            f"SELECT l.* FROM licitacoes l {join} {sql_where} ORDER BY {ordem} LIMIT ? OFFSET ?",
-            params + [por_pagina, (pagina - 1) * por_pagina],
-        ).fetchall()
+    def _achar():
+        with banco.conexao() as con:
+            return array("q", (r[0] for r in con.execute(
+                f"SELECT l.rowid FROM licitacoes l {join} {sql_where} ORDER BY {ordem}", params)))
+
+    # a lista de quais licitações casam (e a ordem) é igual para todos: calcula uma vez e serve para todas as páginas.
+    # Os dados de cada licitação são sempre lidos na hora.
+    ids = memoria.lembrar(("busca", banco.caminho, sql_where, ordem, tuple(params)), 45, _achar)
+    total = len(ids)
+    pag = ids[(pagina - 1) * por_pagina:pagina * por_pagina]
+    linhas = []
+    if pag:
+        with banco.conexao() as con:
+            achadas = {r["_rid"]: r for r in con.execute(
+                f"SELECT l.*, l.rowid AS _rid FROM licitacoes l WHERE l.rowid IN ({','.join('?' * len(pag))})", list(pag))}
+        for i in pag:
+            if i in achadas:
+                linhas.append({k: achadas[i][k] for k in achadas[i].keys() if k != "_rid"})
     return {
         "total": total,
         "pagina": pagina,
@@ -194,7 +206,22 @@ def obter(banco: Banco, lic_id: str) -> dict | None:
 
 
 def opcoes(banco: Banco) -> dict:
-    """Valores disponíveis para montar os filtros no site."""
+    """Valores disponíveis para montar os filtros no site (iguais para todos; refeitos a cada minuto)."""
+    return memoria.lembrar(("opcoes", banco.caminho), 60, lambda: _opcoes(banco))
+
+
+def contagens(banco: Banco, agora_s: str, sete: str) -> dict:
+    """Números gerais do painel (iguais para todos; refeitos a cada minuto)."""
+    def fazer():
+        with banco.conexao() as con:
+            um = lambda sql, *p: con.execute(sql, p).fetchone()[0]
+            return {"abertas": um("SELECT COUNT(*) FROM licitacoes WHERE data_sessao IS NULL OR data_sessao >= ?", agora_s),
+                    "novas_24h": um("SELECT COUNT(*) FROM licitacoes WHERE inserido_em >= datetime('now','-1 day')"),
+                    "abrem_7_dias": um("SELECT COUNT(*) FROM licitacoes WHERE data_sessao >= ? AND data_sessao <= ?", agora_s, sete)}
+    return memoria.lembrar(("contagens", banco.caminho), 60, fazer)
+
+
+def _opcoes(banco: Banco) -> dict:
     with banco.conexao() as con:
         ufs = [r[0] for r in con.execute("SELECT DISTINCT uf FROM licitacoes WHERE uf IS NOT NULL ORDER BY uf")]
         mods = [dict(r) for r in con.execute(

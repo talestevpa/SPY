@@ -3,7 +3,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from . import busca, segmentos
+from . import busca, memoria, segmentos
 from .db import Banco
 
 UFS = {"AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ",
@@ -62,6 +62,12 @@ def sugerir(banco: Banco, uid: int, agora: datetime, limite: int = 30) -> dict:
     p = ler(banco, uid)
     if not configurado(p):
         return {"configurado": False, "perfil": p, "itens": []}
+    chave = ("sugestoes", banco.caminho, json.dumps(p, sort_keys=True), agora.strftime("%Y-%m-%d %H:%M"), limite)
+    r = memoria.lembrar(chave, 60, lambda: _sugerir(banco, p, agora, limite))
+    return {**r, "perfil": p, "itens": [dict(x) for x in r["itens"]]}
+
+
+def _sugerir(banco: Banco, p: dict, agora: datetime, limite: int) -> dict:
     agora_s = agora.strftime("%Y-%m-%d %H:%M:%S")
     prazo_bom = (agora + timedelta(days=3)).strftime("%Y-%m-%d %H:%M:%S")
     base = "l.data_sessao >= ?"
@@ -87,14 +93,15 @@ def sugerir(banco: Banco, uid: int, agora: datetime, limite: int = 30) -> dict:
         linhas = []
         for k in range(0, len(ids), 500):
             parte = ids[k:k + 500]
-            linhas += [dict(r) for r in con.execute(f"SELECT * FROM licitacoes WHERE id IN ({','.join('?' * len(parte))})", parte)]
+            linhas += [dict(r) for r in con.execute(f"SELECT id, objeto, segmento, uf, valor_estimado, data_sessao FROM licitacoes WHERE id IN ({','.join('?' * len(parte))})", parte)]
     excl = [segmentos.normalizar(t) for t in p["excluir"]]
     n_pal = max(1, min(len(p["palavras"]), 3))
     itens = []
     for r in linhas:
-        obj = segmentos.normalizar(r["objeto"])
-        if any(t and t in obj for t in excl):
-            continue
+        if excl:
+            obj = segmentos.normalizar(r["objeto"])
+            if any(t and t in obj for t in excl):
+                continue
         nota, motivos = 0, []
         pal = sorted(acertos.get(r["id"], ()))
         if pal:
@@ -120,9 +127,13 @@ def sugerir(banco: Banco, uid: int, agora: datetime, limite: int = 30) -> dict:
                 nota -= 10
         if (r.get("data_sessao") or "") >= prazo_bom:
             nota += 5
-        r = busca.formatar(r)
         r["nota"] = max(1, min(100, nota))
         r["motivos"] = motivos
         itens.append(r)
     itens.sort(key=lambda x: (-x["nota"], x.get("data_sessao") or ""))
-    return {"configurado": True, "perfil": p, "total": len(itens), "itens": itens[:limite]}
+    completas = []   # os dados completos só das que vão aparecer
+    for x in itens[:limite]:
+        r = busca.obter(banco, x["id"])
+        if r:
+            completas.append({**r, "nota": x["nota"], "motivos": x["motivos"]})
+    return {"configurado": True, "perfil": p, "total": len(itens), "itens": completas}

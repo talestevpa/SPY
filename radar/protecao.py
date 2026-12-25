@@ -13,6 +13,7 @@ _eventos: dict[str, deque] = defaultdict(deque)
 
 # (quantidade, janela em segundos)
 PEDIDOS_POR_IP = (900, 300)        # 900 pedidos a cada 5 minutos por endereço (uso normal fica bem abaixo)
+PEDIDOS_POR_REDE = (9000, 300)     # soma de todos os logins do mesmo endereço (escritório com muita gente)
 LOGIN_FALHAS_IP = (15, 900)        # 15 senhas erradas em 15 minutos pelo mesmo endereço
 LOGIN_FALHAS_CONTA = (6, 900)      # 6 senhas erradas em 15 minutos na mesma conta
 CADASTROS_POR_IP = (5, 3600)       # 5 cadastros de empresa por hora pelo mesmo endereço
@@ -92,5 +93,8 @@ def cadastro(ip: str):
         raise Excesso(espera, f"Muitos cadastros seguidos deste endereço. Tente de novo em {_minutos(espera)}.")
 
 
-def pedido(ip: str) -> int:
-    return contar(f"req:{ip}", PEDIDOS_POR_IP)
+def pedido(ip: str, acesso: str = "") -> int:
+    """Quem está com login tem limite próprio: uma empresa inteira na mesma internet não divide os 900 pedidos."""
+    if not acesso:
+        return contar(f"req:{ip}", PEDIDOS_POR_IP)
+    return contar(f"rede:{ip}", PEDIDOS_POR_REDE) or contar(f"req:{ip}:{acesso}", PEDIDOS_POR_IP)

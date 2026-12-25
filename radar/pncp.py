@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 
-from . import config
+from . import memoria, config
 from . import segmentos
 from .db import Banco
 from .estatais import eh_estatal
@@ -140,13 +140,18 @@ _SQL_UPSERT = (
         f"{c}=CASE WHEN licitacoes.origem_fonte IN ('pncp','ia') THEN licitacoes.{c} ELSE excluded.{c} END"
         if c in ("origens", "origem_detalhe", "origem_fonte") else f"{c}=excluded.{c}"
         for c in _CAMPOS if c != "id")
-    + ", atualizado_em=datetime('now')"
+    + ", atualizado_em=datetime('now') "
+    # igual ao que já está guardado: não regrava (a coleta relê milhares de avisos sem mudança)
+    + "WHERE " + " OR ".join(f"licitacoes.{c} IS NOT excluded.{c}" for c in _CAMPOS
+                             if c not in ("id", "origens", "origem_detalhe", "origem_fonte"))
+    + " OR (licitacoes.origem_fonte IS NULL OR licitacoes.origem_fonte NOT IN ('pncp','ia')) AND ("
+    + " OR ".join(f"licitacoes.{c} IS NOT excluded.{c}" for c in ("origens", "origem_detalhe", "origem_fonte")) + ")"
 )
 
 
 def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
     """Grava licitações de qualquer fonte (campos ausentes ficam vazios)."""
-    novas = atualizadas = 0
+    novas = atualizadas = gravou = 0
     mudancas = []
     with banco.escrita() as con:
         for r in registros:
@@ -161,11 +166,13 @@ def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
             existe = con.execute("SELECT data_sessao, pncp_atualizado FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
             if existe and r.get("pncp_atualizado") and existe[1] and r["pncp_atualizado"] > existe[1]:
                 mudancas.append((r["id"], r["objeto"], existe[0], r.get("data_sessao")))
-            con.execute(_SQL_UPSERT, r)
+            gravou += con.execute(_SQL_UPSERT, r).rowcount > 0
             if existe:
                 atualizadas += 1
             else:
                 novas += 1
+    if gravou:
+        memoria.mudou()
     if mudancas:
         avisar_alteracoes(banco, mudancas)
     return novas, atualizadas

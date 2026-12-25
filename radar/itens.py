@@ -267,6 +267,11 @@ def itens_que_casam(banco: Banco, ids: list[str], q: str) -> dict:
     expr = _fts(q)
     if not expr or not ids:
         return {}
+    from . import memoria
+    return memoria.lembrar(("itens", banco.caminho, expr, tuple(ids)), 45, lambda: _itens_que_casam(banco, ids, expr))
+
+
+def _itens_que_casam(banco: Banco, ids: list[str], expr: str) -> dict:
     out: dict = {}
     with banco.conexao() as con:
         for lid, desc in con.execute(

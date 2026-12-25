@@ -56,7 +56,8 @@ CREATE TRIGGER IF NOT EXISTS lic_ad AFTER DELETE ON licitacoes BEGIN
   INSERT INTO licitacoes_fts(licitacoes_fts, rowid, objeto, informacao, orgao_nome)
   VALUES ('delete', old.rowid, old.objeto, old.informacao, old.orgao_nome);
 END;
-CREATE TRIGGER IF NOT EXISTS lic_au AFTER UPDATE ON licitacoes BEGIN
+CREATE TRIGGER IF NOT EXISTS lic_au AFTER UPDATE ON licitacoes
+WHEN old.objeto IS NOT new.objeto OR old.informacao IS NOT new.informacao OR old.orgao_nome IS NOT new.orgao_nome BEGIN
   INSERT INTO licitacoes_fts(licitacoes_fts, rowid, objeto, informacao, orgao_nome)
   VALUES ('delete', old.rowid, old.objeto, old.informacao, old.orgao_nome);
   INSERT INTO licitacoes_fts(rowid, objeto, informacao, orgao_nome)
@@ -432,6 +433,8 @@ CREATE TABLE IF NOT EXISTS uasgs (
 );
 """
 
+GATILHO_TEXTO = ESQUEMA[ESQUEMA.index("CREATE TRIGGER IF NOT EXISTS lic_au"):].split("END;")[0] + "END"
+
 _lock = threading.Lock()
 _local = threading.local()   # uma conexão aberta por linha de execução (thread) e por arquivo de banco
 
@@ -522,6 +525,15 @@ class Banco:
             if gatilho:
                 c.execute(gatilho[0])
         c.execute("CREATE INDEX IF NOT EXISTS ix_lic_segmento ON licitacoes(segmento)")
+        for nome, onde in (("ix_usu_cnpj", "usuarios(cnpj)"), ("ix_evt_usuario", "eventos(usuario_id, inicio)"),
+                           ("ix_bus_usuario", "buscas(usuario_id)"), ("ix_doc_usuario", "documentos(usuario_id, validade)"),
+                           ("ix_sal_licitacao", "salvos(licitacao_id)")):
+            c.execute(f"CREATE INDEX IF NOT EXISTS {nome} ON {onde}")
+        # o índice de palavras só é refeito quando o texto muda (antes, qualquer atualização refazia)
+        g = c.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='lic_au'").fetchone()
+        if g and "WHEN" not in g[0]:
+            c.execute("DROP TRIGGER lic_au")
+            c.execute(GATILHO_TEXTO)
         ccols = {r[1] for r in c.execute("PRAGMA table_info(contratos)")}
         for col in ("data_base", "indice_reajuste"):
             if col not in ccols:

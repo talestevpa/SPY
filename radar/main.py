@@ -126,15 +126,16 @@ class LimiteDePedidos:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("path", "").startswith("/asaas/webhook"):
             return await self.app(scope, receive, send)
-        ip = "?"
+        ip, acesso = None, b""
         for k, v in scope.get("headers") or []:
             if k == b"x-forwarded-for":
                 ip = v.decode("latin-1").split(",")[-1].strip()
-                break
-        else:
+            elif k == b"authorization":
+                acesso = v[-24:]
+        if ip is None:
             cli = scope.get("client")
             ip = cli[0] if cli else "?"
-        espera = protecao.pedido(ip)
+        espera = protecao.pedido(ip, acesso.decode("latin-1"))
         if espera:
             corpo = json.dumps({"detail": "Muitos acessos seguidos. Espere um pouco e tente de novo."}).encode()
             await send({"type": "http.response.start", "status": 429,
@@ -3632,9 +3633,7 @@ def painel(u: Usuario):
         if "licitacoes" in mods:
             sete = (agora + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
             out["licitacoes"] = {
-                "abertas": con.execute("SELECT COUNT(*) FROM licitacoes WHERE data_sessao IS NULL OR data_sessao >= ?", (agora_s,)).fetchone()[0],
-                "novas_24h": con.execute("SELECT COUNT(*) FROM licitacoes WHERE inserido_em >= datetime('now','-1 day')").fetchone()[0],
-                "abrem_7_dias": con.execute("SELECT COUNT(*) FROM licitacoes WHERE data_sessao >= ? AND data_sessao <= ?", (agora_s, sete)).fetchone()[0],
+                **busca.contagens(banco(), agora_s, sete),
                 "funil": {e: 0 for e in agenda.ETAPAS},
                 "alertas": con.execute("SELECT COUNT(*) FROM buscas WHERE usuario_id=? AND alerta=1", (uid,)).fetchone()[0],
             }
@@ -3709,8 +3708,14 @@ def guardar_senha_no_navegador():
 
 
 @app.get("/", include_in_schema=False)
-def site():
-    return FileResponse(SITE, headers={"Cache-Control": "no-cache"})
+def site(request: Request = None):
+    """A página do Spy. O navegador confere se mudou; se não mudou, não baixa de novo (são 500 KB)."""
+    st = os.stat(SITE)
+    marca = f"{st.st_mtime_ns:x}-{st.st_size:x}"
+    cab = {"Cache-Control": "no-cache", "ETag": f'"{marca}"'}
+    if request is not None and marca in (request.headers.get("if-none-match") or ""):
+        return Response(status_code=304, headers=cab)
+    return FileResponse(SITE, headers=cab)
 
 
 ESTATICOS = os.path.join(os.path.dirname(__file__), "static")
