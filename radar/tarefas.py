@@ -1,8 +1,9 @@
 """Tarefas automáticas: coleta no PNCP e limpeza das licitações salvas que já aconteceram."""
 import logging
 import threading
+import time
 
-from . import acompanhamento, agenda, config, fontes, itens, pncp, recursos
+from . import acompanhamento, agenda, config, fontes, itens, pncp, recursos, ritmo
 from .db import Banco
 
 log = logging.getLogger("radar.tarefas")
@@ -44,6 +45,8 @@ class Agendador:
         self.parar = threading.Event()
         self.coletando = threading.Lock()
         self.thread = threading.Thread(target=self._loop, daemon=True, name="radar-agendador")
+        self.thread_completar = threading.Thread(target=self._loop_completar, daemon=True, name="radar-completar")
+        self.outras_em = float("-inf")   # última vez que leu as outras fontes
         self.thread_avisos = threading.Thread(target=self._loop_avisos, daemon=True, name="radar-avisos")
         self.thread_acomp = threading.Thread(target=self._loop_acompanhar, daemon=True, name="radar-acompanhamento")
 
@@ -54,6 +57,7 @@ class Agendador:
         self.thread.start()
         self.thread_avisos.start()
         self.thread_acomp.start()
+        self.thread_completar.start()
 
     def _loop_avisos(self):
         """A cada minuto: lembretes da agenda; uma vez por dia: alertas, documentos e backup."""
@@ -78,7 +82,8 @@ class Agendador:
         self.parar.wait(90)
         while not self.parar.is_set():
             try:
-                r = acompanhamento.rodar(self.banco)
+                with ritmo.com_calma():
+                    r = acompanhamento.rodar(self.banco)
                 if r["verificadas"]:
                     log.info("Acompanhamento: %s", r)
             except Exception:
@@ -86,21 +91,15 @@ class Agendador:
             self.parar.wait(300)
 
     def coletar_agora(self) -> dict | None:
+        """Licitações novas e mudadas (PNCP) e, a cada COLETA_INTERVALO_HORAS, as outras fontes."""
         if not self.coletando.acquire(blocking=False):
             return None  # já tem uma coleta rodando
         try:
-            res = pncp.coletar(self.banco)
-            res["outras_fontes"] = [fontes.rodar(self.banco, f) for f in config.FONTES if f in fontes.COLETORES]
-            try:
-                res["origem_recursos"] = recursos.enriquecer(self.banco)
-            except Exception:
-                log.exception("Falha ao consultar fontes orçamentárias")
-            for nome, tarefa in (("itens", itens.enriquecer_itens), ("resultados", itens.enriquecer_resultados)):
-                try:
-                    res[nome] = tarefa(self.banco)
-                except Exception:
-                    log.exception("Falha ao buscar %s no PNCP", nome)
-            res["antigas_removidas"] = limpar_antigas(self.banco)
+            res = pncp.atualizar(self.banco)
+            if time.monotonic() - self.outras_em >= config.COLETA_INTERVALO_HORAS * 3600 - 300:
+                self.outras_em = time.monotonic()
+                res["outras_fontes"] = [fontes.rodar(self.banco, f) for f in config.FONTES if f in fontes.COLETORES]
+                res["antigas_removidas"] = limpar_antigas(self.banco)
             return res
         finally:
             self.coletando.release()
@@ -109,10 +108,40 @@ class Agendador:
         while not self.parar.is_set():
             try:
                 if config.COLETA_AUTOMATICA:
-                    log.info("Coleta iniciada: %s", self.coletar_agora())
+                    log.info("Coleta terminada: %s", self.coletar_agora())
             except Exception:
                 log.exception("Falha na tarefa automática")
-            # coleta no intervalo configurado (as vencidas ficam na carteira até o usuário apagar)
-            espera = config.COLETA_INTERVALO_HORAS * 3600
-            while espera > 0 and not self.parar.wait(min(900, espera)):
-                espera -= 900
+            self.parar.wait(config.COLETA_MUDANCAS_MIN * 60)
+
+    def completar_dados(self) -> int:
+        """Itens, resultados e origem dos recursos, em lotes pequenos. Devolve quantas consultas de licitação fez."""
+        feitos = 0
+        for nome, tarefa, limite, chave in (("itens", itens.enriquecer_itens, 60, "itens_baixados"),
+                                            ("origem dos recursos", recursos.enriquecer, 60, "verificadas"),
+                                            ("resultados", itens.enriquecer_resultados, 20, "licitacoes")):
+            while self.coletando.locked() and not self.parar.wait(5):   # licitação nova tem preferência
+                pass
+            if self.parar.is_set():
+                break
+            try:
+                with ritmo.com_calma():
+                    r = tarefa(self.banco, limite=limite, pausa=0)
+                feitos += r.get(chave) or 0
+            except Exception:
+                log.exception("Falha ao buscar %s no PNCP", nome)
+        return feitos
+
+    def _loop_completar(self):
+        self.parar.wait(60)
+        rodadas = total = 0
+        while not self.parar.is_set():
+            if not config.COLETA_AUTOMATICA:
+                self.parar.wait(300)
+                continue
+            n = self.completar_dados()
+            rodadas, total = rodadas + 1, total + n
+            if rodadas % 10 == 0:
+                log.info("Itens, origens e resultados: %s licitações conferidas nas últimas 10 rodadas", total)
+                total = 0
+            # sem nada pendente (ou com o PNCP fora do ar) espera mais; resultados ainda não publicados não são reconsultados sem parar
+            self.parar.wait(30 if n >= 60 else 900)

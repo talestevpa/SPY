@@ -113,11 +113,17 @@ def gravar_resultados(banco: Banco, res: list[dict]):
 # ---------------------------------------------------------------- tarefas de fundo
 
 
+def tentou(banco: Banco, lic_id: str, coluna: str):
+    """Anota a tentativa, para uma licitação sem resposta não ficar sempre na frente das outras."""
+    with banco.escrita() as con:
+        con.execute(f"UPDATE licitacoes SET {coluna}=datetime('now') WHERE id=?", (lic_id,))
+
+
 def enriquecer_itens(banco: Banco, limite: int = 500, pausa: float = 0.3, buscar=None) -> dict:
     """Baixa os itens das licitações abertas do PNCP (primeiro as do funil, depois as que abrem antes)."""
     with banco.conexao() as con:
         lics = [dict(r) for r in con.execute(
-            "SELECT l.* FROM licitacoes l WHERE l.fonte='pncp' AND l.itens_ok IS NULL AND l.data_sessao >= datetime('now','-3 hours') "
+            "SELECT l.* FROM licitacoes l WHERE l.fonte='pncp' AND l.itens_ok IS NULL AND (l.itens_tentado IS NULL OR l.itens_tentado < datetime('now','-6 hours')) AND l.data_sessao >= datetime('now','-3 hours') "
             "ORDER BY (l.id IN (SELECT licitacao_id FROM salvos)) DESC, l.data_sessao LIMIT ?", (limite,))]
     feitas = erros = seguidos = 0
     for lic in lics:
@@ -129,6 +135,7 @@ def enriquecer_itens(banco: Banco, limite: int = 500, pausa: float = 0.3, buscar
             erros += 1
             seguidos += 1
             log.info("Itens de %s não baixados: %s", lic["id"], e)
+            tentou(banco, lic["id"], "itens_tentado")
             if seguidos >= 10:
                 break
         if pausa:
@@ -142,10 +149,12 @@ def enriquecer_resultados(banco: Banco, limite: int = 300, pausa: float = 0.3, b
     with banco.conexao() as con:
         lics = [dict(r) for r in con.execute(
             "SELECT l.* FROM licitacoes l WHERE l.fonte='pncp' AND l.resultados_ok IS NULL "
+            "AND (l.resultados_tentado IS NULL OR l.resultados_tentado < datetime('now','-12 hours')) "
             "AND l.data_sessao < datetime('now','-1 day') AND l.data_sessao > datetime('now','-120 days') "
             "ORDER BY (l.id IN (SELECT licitacao_id FROM salvos)) DESC, l.data_sessao DESC LIMIT ?", (limite,))]
     feitas = com_resultado = erros = seguidos = 0
     for lic in lics:
+        tentou(banco, lic["id"], "resultados_tentado")   # sem resultado ainda: volta para a fila daqui a 12 horas
         try:
             itens = baixar_itens(lic, buscar)
             gravar_itens(banco, lic["id"], itens)

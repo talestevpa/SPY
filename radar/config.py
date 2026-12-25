@@ -19,6 +19,7 @@ TOKEN_HORAS = int(os.getenv("TOKEN_HORAS", "72"))
 # Coleta automática no PNCP
 COLETA_AUTOMATICA = _bool(os.getenv("COLETA_AUTOMATICA"), True)
 COLETA_INTERVALO_HORAS = float(os.getenv("COLETA_INTERVALO_HORAS", "3"))
+COLETA_MUDANCAS_MIN = float(os.getenv("COLETA_MUDANCAS_MIN", "60"))   # de quantos em quantos minutos busca o que mudou no PNCP
 COLETA_DIAS_A_FRENTE = int(os.getenv("COLETA_DIAS_A_FRENTE", "60"))
 PNCP_CONSULTA = os.getenv("PNCP_CONSULTA", "https://pncp.gov.br/api/consulta")
 PNCP_API = os.getenv("PNCP_API", "https://pncp.gov.br/api/pncp")

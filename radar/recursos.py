@@ -185,6 +185,7 @@ def enriquecer(banco: Banco, limite: int = 1500, pausa: float = 0.35) -> dict:
     with banco.conexao() as con:
         lics = [dict(r) for r in con.execute(
             "SELECT * FROM licitacoes WHERE fonte='pncp' AND origem_verificada=0 "
+            "AND (origem_tentada IS NULL OR origem_tentada < datetime('now','-6 hours')) "
             "AND (data_sessao IS NULL OR data_sessao >= datetime('now','-3 hours')) "
             "ORDER BY data_sessao IS NULL, data_sessao LIMIT ?", (limite,))]
     feitas = achadas = erros = 0
@@ -197,6 +198,8 @@ def enriquecer(banco: Banco, limite: int = 1500, pausa: float = 0.35) -> dict:
         except Exception as e:
             erros += 1
             log.info("Fonte orçamentária de %s indisponível: %s", lic["id"], e)
+            with banco.escrita() as con:
+                con.execute("UPDATE licitacoes SET origem_tentada=datetime('now') WHERE id=?", (lic["id"],))
             if erros >= 10:
                 break  # o PNCP está recusando; tenta de novo na próxima rodada
         time.sleep(pausa)

@@ -538,7 +538,7 @@ class Banco:
         for col in ("data_base", "indice_reajuste"):
             if col not in ccols:
                 c.execute(f"ALTER TABLE contratos ADD COLUMN {col} TEXT")
-        for col in ("itens_ok", "resultados_ok"):
+        for col in ("itens_ok", "resultados_ok", "itens_tentado", "resultados_tentado", "origem_tentada"):
             if col not in cols:
                 c.execute(f"ALTER TABLE licitacoes ADD COLUMN {col} TEXT")
         if "pncp_atualizado" not in cols:

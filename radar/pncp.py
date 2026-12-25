@@ -13,9 +13,9 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from . import memoria, config
+from . import memoria, config, ritmo
 from . import segmentos
 from .db import Banco
 from .estatais import eh_estatal
@@ -152,6 +152,7 @@ _SQL_UPSERT = (
 def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
     """Grava licitações de qualquer fonte (campos ausentes ficam vazios)."""
     novas = atualizadas = gravou = 0
+    agora = _agora_br().strftime("%Y-%m-%d %H:%M:%S")
     mudancas = []
     with banco.escrita() as con:
         for r in registros:
@@ -164,7 +165,8 @@ def salvar(banco: Banco, registros: list[dict]) -> tuple[int, int]:
             if not r.get("segmento"):
                 r["segmento"] = segmentos.classificar(r["objeto"])
             existe = con.execute("SELECT data_sessao, pncp_atualizado FROM licitacoes WHERE id=?", (r["id"],)).fetchone()
-            if existe and r.get("pncp_atualizado") and existe[1] and r["pncp_atualizado"] > existe[1]:
+            if existe and r.get("pncp_atualizado") and existe[1] and r["pncp_atualizado"] > existe[1] \
+                    and (r.get("data_sessao") or "9") >= agora:   # depois da abertura, quem avisa é o acompanhamento
                 mudancas.append((r["id"], r["objeto"], existe[0], r.get("data_sessao")))
             gravou += con.execute(_SQL_UPSERT, r).rowcount > 0
             if existe:
@@ -203,12 +205,21 @@ def avisar_alteracoes(banco: Banco, mudancas: list):
                 log.exception("Aviso de alteração falhou")
 
 
+def _agora_br() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=3)
+
+
 def _get_json(url: str, tentativas: int = 4):
     espera = 3
+    r_ = ritmo.da(url)
     for n in range(tentativas):
+        if r_:
+            time.sleep(r_.reservar())
         try:
             req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "Spy/1.0"})
             with urllib.request.urlopen(req, timeout=90) as r:
+                if r_:
+                    r_.deu_certo()
                 if r.status == 204:
                     return None
                 corpo = r.read()
@@ -219,6 +230,10 @@ def _get_json(url: str, tentativas: int = 4):
             if e.code < 500 and e.code != 429:
                 raise
             erro = e
+            if r_ and e.code == 429:      # as tarefas de fundo param juntas e voltam mais devagar
+                cab = (e.headers.get("Retry-After") or "") if e.headers else ""
+                r_.recusado(float(cab) if cab.isdigit() else None)
+                continue
         except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
             erro = e
         log.warning("PNCP falhou (%s), tentando de novo em %ss", erro, espera)
@@ -251,6 +266,8 @@ def coletar(banco: Banco, dias_a_frente: int | None = None, max_paginas: int | N
         with banco.escrita() as con:
             con.execute("UPDATE coletas SET novas=?, atualizadas=? WHERE id=?", (total_novas, total_atual, coleta_id))
 
+    inicio = _agora_br()
+
     def percorrer(mod):
         nonlocal total_novas, total_atual, paginas_lidas
         pagina, total_pag, seguidas = 1, None, 0
@@ -269,13 +286,7 @@ def coletar(banco: Banco, dias_a_frente: int | None = None, max_paginas: int | N
             itens = (dados or {}).get("data") or []
             if not itens:
                 break
-            regs = []
-            for i in itens:
-                try:
-                    if i.get("numeroControlePNCP"):
-                        regs.append(converter(i))
-                except Exception as e:  # um registro estranho não derruba a página
-                    log.warning("Registro ignorado (%s): %s", i.get("numeroControlePNCP"), e)
+            regs = _converter_lista(itens)
             n, a = salvar(banco, regs)
             total_novas += n
             total_atual += a
@@ -287,12 +298,16 @@ def coletar(banco: Banco, dias_a_frente: int | None = None, max_paginas: int | N
             if pagina >= total_pag or (max_paginas and pagina >= max_paginas):
                 break
             pagina += 1
-            time.sleep(0.25)  # gentileza com o servidor do governo
 
     for mod in sorted(MODALIDADES):
+        antes = len(falhas)
         percorrer(mod)
+        if len(falhas) == antes:
+            _marcar(banco, f"pncp:ate:{mod}", inicio)
     if paginas_lidas == 0:  # se o filtro por modalidade não funcionar, busca tudo de uma vez
         percorrer(None)
+    if paginas_lidas and len(falhas) < 5 and not max_paginas:
+        _marcar(banco, "pncp:completa", inicio)
     erro = None
     if falhas:
         erro = f"{len(falhas)} página(s) falharam e serão tentadas de novo: " + "; ".join(falhas[:8])
@@ -302,6 +317,122 @@ def coletar(banco: Banco, dias_a_frente: int | None = None, max_paginas: int | N
             (total_novas, total_atual, erro, coleta_id),
         )
     return {"novas": total_novas, "atualizadas": total_atual, "paginas": paginas_lidas, "erro": erro}
+
+
+def _converter_lista(itens: list) -> list[dict]:
+    regs = []
+    for i in itens:
+        try:
+            if i.get("numeroControlePNCP"):
+                regs.append(converter(i))
+        except Exception as e:  # um registro estranho não derruba a página
+            log.warning("Registro ignorado (%s): %s", i.get("numeroControlePNCP"), e)
+    return regs
+
+
+def _marcar(banco: Banco, chave: str, quando: datetime):
+    with banco.escrita() as con:
+        con.execute("INSERT INTO controle (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor",
+                    (chave, quando.strftime("%Y-%m-%d %H:%M:%S")))
+
+
+def _marca(banco: Banco, chave: str) -> datetime | None:
+    with banco.conexao() as con:
+        r = con.execute("SELECT valor FROM controle WHERE chave=?", (chave,)).fetchone()
+    try:
+        return datetime.strptime(r[0], "%Y-%m-%d %H:%M:%S") if r else None
+    except (TypeError, ValueError):
+        return None
+
+
+def precisa_completa(banco: Banco, agora: datetime | None = None) -> bool:
+    """A leitura de tudo é uma conferência diária, de madrugada; no resto do dia bastam as mudanças."""
+    agora = agora or _agora_br()
+    ult = _marca(banco, "pncp:completa")
+    if not ult:
+        return True
+    horas = (agora - ult).total_seconds() / 3600
+    return horas > 30 or (horas > 18 and 1 <= agora.hour <= 5)
+
+
+def _pagina_mudancas(de: str, ate: str, pagina: int, modalidade: int):
+    q = {"dataInicial": de, "dataFinal": ate, "codigoModalidadeContratacao": modalidade, "pagina": pagina, "tamanhoPagina": 50}
+    return _get_json(f"{config.PNCP_CONSULTA}/v1/contratacoes/atualizacao?{urllib.parse.urlencode(q)}", tentativas=5)
+
+
+def coletar_mudancas(banco: Banco) -> dict:
+    """Lê só o que entrou ou mudou no PNCP desde a última vez.
+
+    A lista vem da mudança mais antiga para a mais nova: lê do fim para o começo e para quando chega no que já conhece.
+    Se um dia vier fora de ordem, lê todas as páginas do período.
+    """
+    inicio = _agora_br()
+    with banco.escrita() as con:
+        coleta_id = con.execute("INSERT INTO coletas (fonte) VALUES ('pncp')").lastrowid
+    tot = {"novas": 0, "atualizadas": 0, "paginas": 0}
+    falhas: list[str] = []
+
+    def guardar(itens: list):
+        agora = _agora_br().strftime("%Y-%m-%d %H:%M:%S")
+        regs = _converter_lista(itens)
+        with banco.conexao() as con:
+            # as encerradas só interessam se já estavam no Spy
+            regs = [r for r in regs if (r["data_sessao"] or "") >= agora
+                    or con.execute("SELECT 1 FROM licitacoes WHERE id=?", (r["id"],)).fetchone()]
+        n, a = salvar(banco, regs)
+        tot["novas"] += n
+        tot["atualizadas"] += a
+
+    for mod in sorted(MODALIDADES):
+        desde = (_marca(banco, f"pncp:ate:{mod}") or inicio - timedelta(days=2)) - timedelta(minutes=20)
+        corte = desde.strftime("%Y-%m-%d %H:%M:%S")
+        de, ate = desde.strftime("%Y%m%d"), inicio.strftime("%Y%m%d")
+        antes = len(falhas)
+
+        def ler(pag):
+            dados = _pagina_mudancas(de, ate, pag, mod) or {}
+            itens = dados.get("data") or []
+            guardar(itens)
+            tot["paginas"] += 1
+            return [_data(i.get("dataAtualizacaoGlobal")) or "" for i in itens], dados.get("totalPaginas") or 1
+
+        try:
+            _, total = ler(1)
+        except Exception as e:
+            falhas.append(f"mod {mod}: {type(e).__name__}")
+            log.warning("Mudanças do PNCP (%s) falharam: %s", MODALIDADES[mod], e)
+            continue
+        em_ordem, menor, seguidas = True, "9", 0
+        for pag in range(total, 1, -1):
+            try:
+                horas, _ = ler(pag)
+                seguidas = 0
+            except Exception as e:
+                falhas.append(f"mod {mod} pág {pag}: {type(e).__name__}")
+                seguidas += 1
+                if seguidas >= 3:
+                    break
+                continue
+            if horas:
+                em_ordem = em_ordem and "" not in horas and horas == sorted(horas) and horas[-1] <= menor
+                menor = horas[0]
+                if em_ordem and menor < corte:
+                    break
+        if len(falhas) == antes:
+            _marcar(banco, f"pncp:ate:{mod}", inicio)
+    erro = f"{len(falhas)} consulta(s) falharam e serão refeitas: " + "; ".join(falhas[:8]) if falhas else None
+    with banco.escrita() as con:
+        con.execute("UPDATE coletas SET fim=datetime('now'), novas=?, atualizadas=?, erro=? WHERE id=?",
+                    (tot["novas"], tot["atualizadas"], erro, coleta_id))
+    return {**tot, "erro": erro}
+
+
+def atualizar(banco: Banco) -> dict:
+    """Coleta automática: completa uma vez por dia, só as mudanças no resto do tempo. Sempre no ritmo do PNCP."""
+    completa = precisa_completa(banco)
+    with ritmo.com_calma():
+        r = coletar(banco) if completa else coletar_mudancas(banco)
+    return {"tipo": "completa" if completa else "mudanças", **r}
 
 
 def arquivos_edital(lic: dict) -> list[dict]:
