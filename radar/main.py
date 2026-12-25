@@ -23,6 +23,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 import base64
+import hmac
 import urllib.parse
 import zipfile
 
@@ -1507,8 +1508,10 @@ def _completar_assinante(cnpj: str, uid: int | None):
 
 
 def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str = "teste",
-                   dias_teste: int | None = None, trocar_senha: bool = False, receita: dict | None = None) -> int:
+                   dias_teste: int | None = None, trocar_senha: bool = False, receita: dict | None = None,
+                   senha_hash: str | None = None) -> int:
     aj = assinaturas.ajustes(banco())
+    cartao = origem == "site" and status == "teste" and assinaturas.cadastro_pede_cartao(aj)   # o teste só começa com o cartão
     with banco().conexao() as con:
         if con.execute("SELECT 1 FROM assinantes WHERE cnpj=?", (v["cnpj"],)).fetchone() or (
                 origem == "site" and con.execute("SELECT 1 FROM usuarios WHERE cnpj=? UNION SELECT 1 FROM contratos WHERE empresa=?",
@@ -1519,17 +1522,17 @@ def _criar_empresa(v: dict, senha: str, telefone: str, origem: str, status: str 
         uid = con.execute(
             "INSERT INTO usuarios (usuario, senha_hash, admin, nome, email, cpf, cnpj, whatsapp, gestor, ativo, trocar_senha) "
             "VALUES (?, ?, 0, ?, ?, ?, ?, ?, 1, 1, ?)",
-            (v["email"], auth.hash_senha(senha), v["nome"], v["email"], v["cpf"], v["cnpj"], telefone or None, int(trocar_senha))).lastrowid
+            (v["email"], senha_hash or auth.hash_senha(senha), v["nome"], v["email"], v["cpf"], v["cnpj"], telefone or None, int(trocar_senha))).lastrowid
         rf = receita or {}
         con.execute("INSERT INTO assinantes (cnpj, email, telefone, responsavel, status, teste_ate, origem, razao_social, nome_fantasia, "
-                    "cidade, uf) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (v["cnpj"], v["email"], telefone or None, v["nome"], status, teste if status == "teste" else None, origem,
-                     rf.get("razao_social"), rf.get("nome_fantasia"), rf.get("cidade"), rf.get("uf")))
+                    "cidade, uf, exige_cartao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (v["cnpj"], v["email"], telefone or None, v["nome"], status, teste if status == "teste" and not cartao else None, origem,
+                     rf.get("razao_social"), rf.get("nome_fantasia"), rf.get("cidade"), rf.get("uf"), int(cartao)))
         if rf:   # já deixa a tela Empresa preenchida com os dados da Receita
             dados_emp = {k: x for k, x in rf.items() if k in declaracoes.CAMPOS_EMPRESA}
             con.execute("INSERT OR IGNORE INTO empresa (usuario_id, dados) VALUES (?, ?)", (uid, json.dumps(dados_emp, ensure_ascii=False)))
         assinaturas.evento(con, v["cnpj"], "cadastro", ("Cadastro pelo site" if origem == "site" else "Cadastrada pelo administrador")
-                           + (f"; teste grátis até {teste[8:10]}/{teste[5:7]}/{teste[:4]}" if status == "teste" else f"; situação {status}"))
+                           + ("; esperando o cartão para começar o teste" if cartao else f"; teste grátis até {teste[8:10]}/{teste[5:7]}/{teste[:4]}" if status == "teste" else f"; situação {status}"))
     _completar_assinante(v["cnpj"], uid)
     return uid
 
@@ -1546,7 +1549,8 @@ def plano_publico():
     """Preço e dias de teste (para a página de entrada)."""
     aj = assinaturas.ajustes(banco())
     return {"valor": aj["valor"], "valor_anual": aj["valor_anual"], "dias_teste": aj["dias_teste"],
-            "max_usuarios": aj["max_usuarios"], "planos": assinaturas.planos(aj), "cadastro_aberto": True}
+            "max_usuarios": aj["max_usuarios"], "planos": assinaturas.planos(aj), "cadastro_aberto": True,
+            "pede_cartao": assinaturas.cadastro_pede_cartao(aj)}
 
 
 _CNPJS_CONSULTADOS: dict = {}   # cnpj -> dados da Receita (do passo 1 do cadastro)
@@ -1594,9 +1598,86 @@ def cadastrar_empresa(dados: CadastroEmpresa, request: Request):
     rf = _CNPJS_CONSULTADOS.get(v["cnpj"]) or {}
     if rf.get("situacao") and rf["situacao"].upper() != "ATIVA":
         raise HTTPException(422, f"A Receita mostra este CNPJ como {rf['situacao'].lower()}. Só empresas ativas podem criar conta.")
-    uid = _criar_empresa(v, dados.senha, tel, "site", receita=rf)
+    if assinaturas.ajustes(banco())["valida_email"] and avisos.email_configurado():
+        with banco().conexao() as con:   # avisa logo, sem gastar um código
+            if con.execute("SELECT 1 FROM assinantes WHERE cnpj=? UNION SELECT 1 FROM usuarios WHERE cnpj=?", (v["cnpj"], v["cnpj"])).fetchone():
+                raise HTTPException(409, "Essa empresa já tem conta no Spy. Peça acesso a quem cuida da conta dela.")
+        pid = secrets.token_urlsafe(24)
+        guardado = {"v": v, "tel": tel, "rf": rf, "senha": auth.hash_senha(dados.senha)}
+        with banco().escrita() as con:
+            con.execute("DELETE FROM cadastros_pendentes WHERE vence_em < ? OR email=?", (time.time(), v["email"]))
+            con.execute("INSERT INTO cadastros_pendentes (id, email, dados, codigo, enviado_em, vence_em) VALUES (?, ?, ?, '', 0, ?)",
+                        (pid, v["email"], json.dumps(guardado, ensure_ascii=False), time.time() + 1800))
+        _mandar_codigo(pid, v["email"])
+        return {"confirmar": pid, "email": v["email"]}
+    return _entrar_na_empresa_nova(v, tel, rf, request, senha=dados.senha)
+
+
+def _entrar_na_empresa_nova(v: dict, tel: str, rf: dict, request, senha: str = "", senha_hash: str | None = None) -> dict:
+    uid = _criar_empresa(v, senha, tel, "site", receita=rf, senha_hash=senha_hash)
     token = _nova_sessao(uid, False, 24 * 30, request)
-    return {"token": token, "usuario": v["nome"], "admin": False, "expira_em_horas": 24 * 30}
+    return {"token": token, "usuario": v["nome"], "admin": False, "expira_em_horas": 24 * 30,
+            "falta_cartao": assinaturas.cadastro_pede_cartao(assinaturas.ajustes(banco()))}
+
+
+def _codigo_hash(pid: str, codigo: str) -> str:
+    return hmac.new(estado["segredo"].encode(), f"{pid}:{codigo}".encode(), "sha256").hexdigest()
+
+
+def _mandar_codigo(pid: str, email: str):
+    codigo = f"{secrets.randbelow(10**6):06d}"
+    with banco().escrita() as con:
+        con.execute("UPDATE cadastros_pendentes SET codigo=?, tentativas=0, enviado_em=? WHERE id=?", (_codigo_hash(pid, codigo), time.time(), pid))
+    if not avisos.enviar_email(email, f"{codigo} é o seu código do Spy",
+                               f"Seu código para criar a conta no Spy é {codigo}.\n\nEle vale por 30 minutos. "
+                               "Se você não pediu, ignore este e-mail: nenhuma conta será criada."):
+        raise HTTPException(502, "Não foi possível enviar o código para esse e-mail. Confira o endereço e tente de novo.")
+
+
+class CodigoCadastro(BaseModel):
+    confirmar: str
+    codigo: str = ""
+
+
+def _pendente(pid: str):
+    with banco().conexao() as con:
+        r = con.execute("SELECT * FROM cadastros_pendentes WHERE id=? AND vence_em > ?", (pid, time.time())).fetchone()
+    if not r:
+        raise HTTPException(410, "Esse código venceu. Faça o cadastro de novo.")
+    return r
+
+
+@app.post("/cadastro/confirmar", tags=["venda"], status_code=201)
+def confirmar_cadastro(dados: CodigoCadastro, request: Request):
+    """Confere o código do e-mail e só então cria a conta da empresa."""
+    r = _pendente(dados.confirmar)
+    with banco().escrita() as con:   # conta a tentativa antes de conferir
+        ok = con.execute("UPDATE cadastros_pendentes SET tentativas=tentativas+1 WHERE id=? AND tentativas < 5", (r["id"],)).rowcount
+    if not ok:
+        raise HTTPException(429, "Muitas tentativas. Peça um código novo.")
+    if not hmac.compare_digest(_codigo_hash(r["id"], re.sub(r"\D", "", dados.codigo)), r["codigo"]):
+        raise HTTPException(422, "Código incorreto. Confira os 6 números do e-mail.")
+    g = json.loads(r["dados"])
+    with banco().conexao() as con:
+        if con.execute("SELECT 1 FROM usuarios WHERE email=? OR usuario=?", (r["email"], r["email"])).fetchone():
+            raise HTTPException(409, "Já existe um usuário com esse e-mail")
+    saida = _entrar_na_empresa_nova(g["v"], g["tel"], g["rf"], request, senha_hash=g["senha"])
+    with banco().escrita() as con:
+        con.execute("DELETE FROM cadastros_pendentes WHERE id=?", (r["id"],))
+    return saida
+
+
+@app.post("/cadastro/reenviar", tags=["venda"])
+def reenviar_codigo(dados: CodigoCadastro):
+    r = _pendente(dados.confirmar)
+    if time.time() - r["enviado_em"] < 60:
+        raise HTTPException(429, "Espere 1 minuto para pedir outro código.")
+    with banco().escrita() as con:
+        ok = con.execute("UPDATE cadastros_pendentes SET envios=envios+1 WHERE id=? AND envios < 4", (r["id"],)).rowcount
+    if not ok:
+        raise HTTPException(429, "Muitos códigos pedidos. Confira a caixa de spam ou faça o cadastro de novo mais tarde.")
+    _mandar_codigo(r["id"], r["email"])
+    return {"ok": True}
 
 
 def _gestor(u: dict) -> str:
@@ -1914,6 +1995,8 @@ def painel_vendas(adm: Admin):
     p["webhook_token"] = aj.get("webhook_token")
     p["asaas_ligado"] = assinaturas.configurado()
     p["nota_pronta"] = assinaturas.nota_configurada(aj)
+    p["email_ligado"] = avisos.email_configurado()
+    p["pede_cartao"] = assinaturas.cadastro_pede_cartao(aj)
     return p
 
 
@@ -1932,7 +2015,29 @@ def testar_asaas(adm: Admin):
         r = assinaturas.chamar(assinaturas.ajustes(banco()), "GET", "/finance/balance")
     except assinaturas.ErroCobranca as e:
         raise HTTPException(502, str(e))
-    return {"ok": True, "saldo": r.get("balance")}
+    with banco().conexao() as con:
+        eu = con.execute("SELECT email FROM usuarios WHERE id=?", (adm["uid"],)).fetchone()
+    webhook, erro = None, None
+    try:
+        webhook = assinaturas.ligar_avisos(banco(), (config.SITE_URL or "https://spylicita.com.br") + "/asaas/webhook",
+                                           (eu and eu["email"]) or config.SMTP_USUARIO)
+    except assinaturas.ErroCobranca as e:
+        erro = str(e)
+    return {"ok": True, "saldo": r.get("balance"), "webhook": webhook, "webhook_erro": erro}
+
+
+@app.post("/admin/email/testar", tags=["administração"])
+def testar_email(adm: Admin):
+    """Manda um e-mail de teste para o administrador."""
+    if not avisos.email_configurado():
+        raise HTTPException(422, "Preencha o servidor, o e-mail e a senha primeiro.")
+    with banco().conexao() as con:
+        eu = con.execute("SELECT email FROM usuarios WHERE id=?", (adm["uid"],)).fetchone()
+    if not (eu and eu["email"]):
+        raise HTTPException(422, "Cadastre o seu e-mail em Minha conta para receber o teste.")
+    if not avisos.enviar_email(eu["email"], "Teste do e-mail do Spy", "Se você recebeu esta mensagem, o e-mail do Spy está funcionando."):
+        raise HTTPException(502, "O e-mail não saiu. Confira o servidor, o endereço e a senha da caixa.")
+    return {"ok": True, "email": eu["email"]}
 
 
 class NovaEmpresa(BaseModel):

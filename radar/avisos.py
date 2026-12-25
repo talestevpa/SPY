@@ -17,15 +17,19 @@ from .db import Banco
 log = logging.getLogger("radar.avisos")
 
 
+def _remetente() -> str:
+    return config.SMTP_REMETENTE or config.SMTP_USUARIO
+
+
 def email_configurado() -> bool:
-    return bool(config.SMTP_HOST and config.SMTP_REMETENTE)
+    return bool(config.SMTP_HOST and _remetente())
 
 
 def enviar_email(destino: str, assunto: str, texto: str) -> bool:
     if not (email_configurado() and destino):
         return False
     msg = EmailMessage()
-    msg["From"] = f"Spy <{config.SMTP_REMETENTE}>"
+    msg["From"] = f"Spy <{_remetente()}>"
     msg["To"] = destino
     msg["Subject"] = assunto
     msg.set_content(texto)

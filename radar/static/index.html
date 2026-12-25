@@ -1449,7 +1449,7 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
       <iframe name="spy-guarda" id="spy-guarda" title="" tabindex="-1" aria-hidden="true" hidden></iframe>
       <p class="err" id="lerr" role="alert"></p>
       <button class="btn-primary" type="submit">Entrar</button>
-      <p class="l-troca">Ainda não tem conta? <button type="button" class="link" data-cadastro="1" id="l-criar">Testar grátis por 7 dias</button></p>
+      <p class="l-troca">Ainda não tem conta? <button type="button" class="link" data-cadastro="1" id="l-criar">Testar grátis por 2 dias</button></p>
       <div class="l-app" id="lapp" hidden>
         <div class="l-app-h"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2M12 7v6M9.5 10.5 12 13l2.5-2.5"/></svg>
           <div><b>Spy no seu celular</b><small>Ícone na tela inicial, abre em tela cheia. Android e iPhone.</small></div></div>
@@ -1462,10 +1462,10 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
       </div>
     </form>
       <form id="cadform" novalidate hidden>
-        <div class="cad-passos" aria-hidden="true"><span class="on" id="cad-p1">1 · Empresa</span><span id="cad-p2">2 · Responsável</span></div>
+        <div class="cad-passos" aria-hidden="true"><span class="on" id="cad-p1">1 · Empresa</span><span id="cad-p2">2 · Responsável</span><span id="cad-p3">3 · E-mail</span></div>
         <div class="cad-plano" id="cad-plano" hidden></div>
         <h1 id="cad-h1">Teste o Spy de graça</h1>
-        <p class="s" id="cad-c-sub">Sem cartão. Depois do teste, assine com Pix ou cartão de crédito.</p>
+        <p class="s" id="cad-c-sub">Teste e depois assine com Pix ou cartão de crédito.</p>
         <div id="cad-e1">
           <label for="cad-c-cnpj">CNPJ da empresa</label><input id="cad-c-cnpj" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" maxlength="18" required>
           <small class="cad-dica">Cada CNPJ tem o seu próprio ambiente no Spy, com carteira, contratos e documentos da empresa.</small>
@@ -1483,6 +1483,14 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
           <p class="err" id="cad-cerr" role="alert"></p>
           <button class="btn-primary" type="submit" id="cad-enviar">Começar meu teste grátis</button>
           <p class="l-troca"><button type="button" class="link" id="cad-voltar">← Trocar o CNPJ</button></p>
+        </div>
+        <div id="cad-e3" hidden>
+          <p class="s">Mandamos um código de 6 números para <b id="cad-email-ver"></b>. Digite aqui para confirmar que o e-mail é seu.</p>
+          <label for="cad-cod">Código do e-mail</label><input id="cad-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+          <small class="cad-dica">Não chegou? Olhe também a caixa de spam. O código vale por 30 minutos.</small>
+          <p class="err" id="cad-err3" role="alert"></p>
+          <button class="btn-primary" type="button" id="cad-confirmar">Confirmar e-mail</button>
+          <p class="l-troca"><button type="button" class="link" id="cad-reenviar">Mandar outro código</button> · <button type="button" class="link" id="cad-corrigir">Corrigir o e-mail</button></p>
         </div>
         <p class="l-troca">Já tem conta? <button type="button" class="link" id="cad-c-entrar">Entrar</button></p>
       </form>
@@ -1946,6 +1954,11 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
         <div class="reset"><input class="ctl" id="k-ia" type="password" autocomplete="off" placeholder="sk-ant-..."><button class="btn" type="button" data-kset="ANTHROPIC_API_KEY:k-ia">Salvar</button><button class="btn" type="button" data-kdel="ANTHROPIC_API_KEY">Remover</button></div></div>
       <div class="chave"><label for="k-cert">Certidões automáticas (token da Infosimples)</label><small id="k-cert-at"></small>
         <div class="reset"><input class="ctl" id="k-cert" type="password" autocomplete="off" placeholder="token"><button class="btn" type="button" data-kset="CERTIDOES_TOKEN:k-cert">Salvar</button><button class="btn" type="button" data-kdel="CERTIDOES_TOKEN">Remover</button></div></div>
+      <div class="chave"><label for="k-smtp-h">E-mail do Spy (código do cadastro e avisos)</label><small id="k-smtp-at"></small>
+        <div class="reset"><input class="ctl" id="k-smtp-h" autocomplete="off" placeholder="Servidor. Ex.: smtp.hostinger.com" aria-label="Servidor de e-mail"><button class="btn" type="button" data-kset="SMTP_HOST:k-smtp-h">Salvar</button></div>
+        <div class="reset"><input class="ctl" id="k-smtp-u" type="email" autocomplete="off" placeholder="E-mail. Ex.: contato@spylicita.com.br" aria-label="Endereço de e-mail"><button class="btn" type="button" data-kset="SMTP_USUARIO:k-smtp-u">Salvar</button></div>
+        <div class="reset"><input class="ctl" id="k-smtp-s" type="password" autocomplete="new-password" placeholder="Senha da caixa de e-mail" aria-label="Senha do e-mail"><button class="btn" type="button" data-kset="SMTP_SENHA:k-smtp-s">Salvar</button></div>
+        <div class="reset"><button class="btn" type="button" id="k-smtp-t">Mandar e-mail de teste para mim</button></div></div>
       <p class="err" id="kerr" role="alert"></p>
     </div>
     <div class="panel" style="padding:20px">
@@ -2092,7 +2105,7 @@ mascara($("cad-c-cnpj"),"cnpj");mascara($("cad-c-cpf"),"cpf");mascara($("cad-c-t
 function carregarPlano(){api("GET","/publico/plano").then(function(p){PLANO=p;var d=p.dias_teste||0,pl=p.planos||{};
   $("l-criar").textContent=d?"Testar grátis por "+d+" dias":"Criar conta";
   var menor=(pl.faixas||[]).filter(function(f){return f.mensal>0})[0];
-  $("cad-c-sub").textContent=(d?d+" dias grátis, sem cartão. ":"")+(menor?"Depois, planos a partir de "+brl(menor.mensal)+" por mês, no Pix ou cartão de crédito. ":"")+"Sem fidelidade além do ciclo: o mês ou o ano pago vale até o fim.";
+  $("cad-c-sub").textContent=(d?d+" dias grátis"+(p.pede_cartao?". O cartão é cadastrado no começo e só é cobrado no fim do teste, se você não cancelar. ":", sem cartão. "):"")+(menor?"Depois, planos a partir de "+brl(menor.mensal)+" por mês, no Pix ou cartão de crédito. ":"")+"Sem fidelidade além do ciclo: o mês ou o ano pago vale até o fim.";
   desenhaVitrine()}).catch(function(){})}
 var ECICLO="mensal",CADPLANO=null;
 function desenhaVitrine(){var p=PLANO;if(!p)return;var pl=p.planos||{},d=p.dias_teste||0,fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),box=$("e-preco"),an=ECICLO==="anual";
@@ -2103,7 +2116,7 @@ function desenhaVitrine(){var p=PLANO;if(!p)return;var pl=p.planos||{},d=p.dias_
       return"<div class=\"e-plano"+(i===mid&&fs.length>1?" destaque":"")+"\"><small>"+esc(f.nome)+(an&&f.desconto_anual?" <em>-"+f.desconto_anual+"%</em>":"")+"</small><b>"+(ok?brl(v):"—")+"<span style=\"font-size:.8rem;font-weight:500\">"+(ok?(an?"/ano":"/mês"):"")+"</span></b>"+
         "<span class=\"u\">"+(f.usuarios===1?"1 usuário":"até "+f.usuarios+" usuários")+"</span><span class=\"an\">"+(an?(ok?brl(f.anual_por_mes)+"/mês no anual":"Sem plano anual"):(f.anual?"ou "+brl(f.anual)+"/ano":"&nbsp;"))+"</span>"+
         "<button type=\"button\" class=\"e-assinar\" data-eplano=\""+esc(f.id)+"\""+(ok?"":" disabled")+">Assinar "+esc(f.nome)+"</button></div>"}).join("")+
-    "<div class=\"e-plano-cta\"><span>"+(d?"Assinando, a 1ª cobrança vem só depois dos "+d+" dias grátis · ":"")+"Pix ou cartão · o plano vale até o fim do ciclo</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Só testar grátis</button></div>"}
+    "<div class=\"e-plano-cta\"><span>"+(d?"Assinando, a 1ª cobrança vem só depois dos "+d+" dias grátis · ":"")+(p.pede_cartao?"cancele antes e não paga nada · ":"Pix ou cartão · ")+"o plano vale até o fim do ciclo</span><button type=\"button\" class=\"e-teste\" data-cadastro=\"1\">Só testar grátis</button></div>"}
 function mostraPlanoEscolhido(){var c=$("cad-plano"),f=CADPLANO&&((PLANO.planos.faixas||[]).filter(function(x){return x.id===CADPLANO.faixa})[0]);
   if(!f){c.hidden=true;$("cad-enviar").textContent="Começar meu teste grátis";$("cad-h1").textContent="Teste o Spy de graça";return}
   $("cad-h1").textContent="Assine o Spy";
@@ -2111,8 +2124,9 @@ function mostraPlanoEscolhido(){var c=$("cad-plano"),f=CADPLANO&&((PLANO.planos.
   $("cad-enviar").textContent="Criar conta e assinar";$("cad-sem-plano").onclick=function(){CADPLANO=null;mostraPlanoEscolhido()}}
 document.addEventListener("click",function(e){var c=e.target.closest("[data-eciclo]");if(c){ECICLO=c.dataset.eciclo;desenhaVitrine();return}
   var b=e.target.closest("[data-eplano]");if(b&&!b.disabled){CADPLANO={faixa:b.dataset.eplano,ciclo:ECICLO};mostraPlanoEscolhido();telaCadastro(true)}});
-function cadEtapa(n){$("cad-e1").hidden=n!==1;$("cad-e2").hidden=n!==2;$("cad-p1").classList.toggle("on",n===1);$("cad-p2").classList.toggle("on",n===2);
-  (n===1?$("cad-c-cnpj"):$("cad-c-nome")).focus()}
+var CADPEND=null;
+function cadEtapa(n){[1,2,3].forEach(function(i){$("cad-e"+i).hidden=n!==i;$("cad-p"+i).classList.toggle("on",n===i)});
+  (n===1?$("cad-c-cnpj"):n===2?$("cad-c-nome"):$("cad-cod")).focus()}
 function telaCadastro(on){$("lform").hidden=on;$("cadform").hidden=!on;if(on){cadEtapa(CADEMP?2:1);var c=document.querySelector(".e-cartao");if(c&&c.scrollIntoView)c.scrollIntoView({behavior:"smooth",block:"start"})}else $("lu").focus()}
 document.addEventListener("click",function(e){if(e.target.closest("[data-cadastro]")){e.preventDefault();CADPLANO=null;if(PLANO)mostraPlanoEscolhido();telaCadastro(true)}});
 $("cad-c-entrar").onclick=function(){telaCadastro(false)};
@@ -2130,23 +2144,32 @@ $("cad-continuar").onclick=function(){var b=this,c=$("cad-c-cnpj").value.replace
     if(r.ativa===false){$("cad-err1").textContent="Só empresas com CNPJ ativo na Receita podem criar conta.";b.textContent="Continuar";return}
     b.textContent="É esta empresa · continuar";setTimeout(function(){cadEtapa(2)},r.encontrado?900:300)})
   .catch(function(x){$("cad-err1").textContent=x.message;b.textContent="Continuar"}).then(function(){b.disabled=false})};
+/* conta criada: entra e, se o teste pede cartão, vai para a página segura do Asaas */
+function entrarNaContaNova(r){token=r.token;try{localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("cad-c-email").value.trim())}catch(x){}
+  try{sessionStorage.removeItem("spy_saiu")}catch(x){}$("cad-c-senha").value="";CADEMP=null;CADPEND=null;cadEtapa(1);telaCadastro(false);var plano=CADPLANO;CADPLANO=null;
+  if(r.falta_cartao){if(plano){ASSFAIXA=plano.faixa;ASSCICLO=plano.ciclo}iniciar();return}      /* a tela seguinte mostra preço, data da cobrança e o botão do cartão */
+  if(!plano){iniciar();setTimeout(function(){toast("Pronto! O ambiente da sua empresa está criado e o teste grátis começou.",6000)},800);return}
+  return api("POST","/assinatura/assinar",plano).then(function(a){iniciar();setTimeout(function(){show("ass")},700);
+      if(a.link){toast("Conta criada! Abrindo o pagamento. Você pode pagar agora ou até o fim do teste grátis.",8000);abrirPagamento(a.link)}
+      else toast("Conta criada e assinatura feita. A cobrança aparece em Assinatura.",7000)})
+    .catch(function(er){iniciar();setTimeout(function(){show("ass")},700);toast("Conta criada e teste grátis liberado. A assinatura não foi concluída agora ("+er.message+"). Termine em Assinatura.",9000)})}
+$("cad-confirmar").onclick=function(){var b=this,c=$("cad-cod").value.replace(/\D/g,"");$("cad-err3").textContent="";if(c.length!==6){$("cad-err3").textContent="Digite os 6 números do código.";return}
+  b.disabled=true;api("POST","/cadastro/confirmar",{confirmar:CADPEND,codigo:c}).then(entrarNaContaNova).catch(function(x){$("cad-err3").textContent=x.message}).then(function(){b.disabled=false})};
+$("cad-cod").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();$("cad-confirmar").click()}});
+$("cad-reenviar").onclick=function(){$("cad-err3").textContent="";api("POST","/cadastro/reenviar",{confirmar:CADPEND}).then(function(){toast("Código novo enviado.",4000)}).catch(function(x){$("cad-err3").textContent=x.message})};
+$("cad-corrigir").onclick=function(){cadEtapa(2);$("cad-c-email").focus()};
 $("cadform").addEventListener("submit",function(e){e.preventDefault();$("cad-cerr").textContent="";
+  if(!$("cad-e3").hidden){$("cad-confirmar").click();return}
   if($("cad-e2").hidden){$("cad-continuar").click();return}
   if(!$("cad-c-aceite").checked){$("cad-cerr").textContent="Marque que aceita os termos de uso e a política de privacidade.";return}
   if($("cad-c-senha").value.length<8){$("cad-cerr").textContent="A senha precisa ter pelo menos 8 caracteres.";return}
   var b=this.querySelector("button[type=submit]");b.disabled=true;b.textContent="Criando o ambiente da sua empresa…";
   api("POST","/cadastro/empresa",{nome:$("cad-c-nome").value.trim(),email:$("cad-c-email").value.trim(),telefone:$("cad-c-tel").value.trim(),cpf:$("cad-c-cpf").value.trim(),
     cnpj:$("cad-c-cnpj").value.trim(),senha:$("cad-c-senha").value,aceite:true})
-  .then(function(r){token=r.token;try{localStorage.setItem(KT,token);localStorage.setItem("radar_usuario",$("cad-c-email").value.trim())}catch(x){}
-    try{sessionStorage.removeItem("spy_saiu")}catch(x){}$("cad-c-senha").value="";CADEMP=null;telaCadastro(false);var plano=CADPLANO;CADPLANO=null;
-    if(!plano){iniciar();setTimeout(function(){toast("Pronto! O ambiente da sua empresa está criado e o teste grátis começou.",6000)},800);return}
-    return api("POST","/assinatura/assinar",plano).then(function(a){iniciar();setTimeout(function(){show("ass")},700);
-        if(a.link){toast("Conta criada! Abrindo o pagamento. Você pode pagar agora ou até o fim do teste grátis.",8000);abrirPagamento(a.link)}
-        else toast("Conta criada e assinatura feita. A cobrança aparece em Assinatura.",7000)})
-      .catch(function(er){iniciar();setTimeout(function(){show("ass")},700);toast("Conta criada e teste grátis liberado. A assinatura não foi concluída agora ("+er.message+"). Termine em Assinatura.",9000)})})
+  .then(function(r){if(r.confirmar){CADPEND=r.confirmar;$("cad-email-ver").textContent=r.email;$("cad-cod").value="";$("cad-err3").textContent="";cadEtapa(3);return}return entrarNaContaNova(r)})
   .catch(function(x){$("cad-cerr").textContent=x.message}).then(function(){b.disabled=false;mostraPlanoEscolhido()})});
 if(/(^|[#&])(cadastro|teste)/.test(location.hash||""))setTimeout(function(){if(!token)telaCadastro(true)},300);
-carregarPlano();
+carregarPlano();setTimeout(voltaDoCartao,0);
 
 function renovarSessao(){var fixo=false;try{fixo=localStorage.getItem(KT)===token}catch(e){}if(!fixo)return;
   api("POST","/auth/renovar").then(function(r){if(r&&r.token){token=r.token;try{localStorage.setItem(KT,token)}catch(e){}}}).catch(function(){})}
@@ -2567,7 +2590,9 @@ function carregarColetas(){
   }).catch(function(x){$("aerr").textContent=x.message})}
 var usuariosAdm=[],MODS=null,ufil="todos";
 function garantirModulos(){return MODS?Promise.resolve(MODS):api("GET","/modulos").then(function(l){MODS=l;return l})}
-function carregarChaves(){api("GET","/admin/chaves").then(function(k){$("k-ia-at").textContent=k.ANTHROPIC_API_KEY?"Ligada: "+k.ANTHROPIC_API_KEY:"Não configurada";$("k-cert-at").textContent=k.CERTIDOES_TOKEN?"Ligado: "+k.CERTIDOES_TOKEN:"Não configurado"}).catch(function(){})}
+$("k-smtp-t").onclick=function(){var b=this;b.disabled=true;api("POST","/admin/email/testar").then(function(r){toast("E-mail de teste enviado para "+r.email+".",6000)}).catch(function(x){toast(x.message,8000)}).then(function(){b.disabled=false})};
+function carregarChaves(){api("GET","/admin/chaves").then(function(k){$("k-ia-at").textContent=k.ANTHROPIC_API_KEY?"Ligada: "+k.ANTHROPIC_API_KEY:"Não configurada";$("k-cert-at").textContent=k.CERTIDOES_TOKEN?"Ligado: "+k.CERTIDOES_TOKEN:"Não configurado";
+  var fs=[["servidor",k.SMTP_HOST],["e-mail",k.SMTP_USUARIO],["senha",k.SMTP_SENHA]].filter(function(x){return!x[1]}).map(function(x){return x[0]});$("k-smtp-at").textContent=fs.length?"Falta: "+fs.join(", "):"Ligado"}).catch(function(){})}
 document.addEventListener("click",function(e){var b=e.target.closest("button[data-kset],button[data-kdel]");if(!b)return;var pn=b.closest(".panel"),ke=(pn&&pn.querySelector(".err"))||$("kerr");ke.textContent="";
   var nome,valor,inp;if(b.dataset.kset){var p=b.dataset.kset.split(":");nome=p[0];inp=$(p[1]);valor=inp.value.trim();if(!valor){ke.textContent="Cole a chave antes de salvar.";return}}else{nome=b.dataset.kdel;valor=""}
   api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves();if(nome==="ASAAS_API_KEY")carregarVendas()}).catch(function(x){ke.textContent=x.message})});
@@ -3768,7 +3793,7 @@ var ASSCICLO=null,ASSFAIXA=null,ASSFORMA=null;
 var FORMAS={PIX:"Pix",CREDIT_CARD:"Cartão de crédito"};
 function htmlFormas(r){var f=ASSFORMA||r.forma||"PIX";return"<div class=\"ass-formas\"><span class=\"meta\">Forma de pagamento</span><div class=\"seg3 forma-esc\" role=\"group\" aria-label=\"Forma de pagamento\">"+
   Object.keys(FORMAS).map(function(k){return"<button type=\"button\" data-forma=\""+k+"\" aria-pressed=\""+(f===k)+"\">"+(k==="PIX"?"◈ ":"💳 ")+FORMAS[k]+"</button>"}).join("")+"</div>"+
-  "<span class=\"meta\" style=\"font-size:.78rem\">"+(f==="PIX"?"A cada vencimento chega o Pix para pagar.":"Você informa o cartão na 1ª cobrança e as próximas são debitadas sozinhas.")+"</span></div>"}
+  "<span class=\"meta\" style=\"font-size:.78rem\">"+(f==="PIX"?"A cada vencimento chega o Pix para pagar.":r.pede_checkout||r.primeira_cobranca?"As cobranças saem sozinhas do cartão cadastrado.":"Você informa o cartão na 1ª cobrança e as próximas são debitadas sozinhas.")+"</span></div>"}
 function htmlPlanos(r){var pl=r.planos||{},fs=(pl.faixas||[]).filter(function(f){return f.mensal>0}),c=ASSCICLO||r.ciclo||"mensal",fx=ASSFAIXA||pl.faixa;
   if(fs.length<2&&!pl.tem_anual)return"";
   var h=pl.tem_anual?"<div class=\"seg3 ciclo-esc\" role=\"group\" aria-label=\"Cobrança\"><button type=\"button\" data-ciclo=\"mensal\" aria-pressed=\""+(c==="mensal")+"\">Mensal</button><button type=\"button\" data-ciclo=\"anual\" aria-pressed=\""+(c==="anual")+"\">Anual"+(fs.some(function(f){return f.desconto_anual})?" <em>economize</em>":"")+"</button></div>":"";
@@ -3776,26 +3801,30 @@ function htmlPlanos(r){var pl=r.planos||{},fs=(pl.faixas||[]).filter(function(f)
     return"<button type=\"button\" class=\"plano-op\" data-plano=\""+esc(f.id)+"\" aria-pressed=\""+(fx===f.id)+"\""+(ok&&cabe?"":" disabled")+"><small>"+esc(f.nome)+(an&&f.desconto_anual?"<em>-"+f.desconto_anual+"%</em>":"")+"</small><b>"+(ok?brl(v):"—")+"</b><span>"+(ok?(an?"por ano · "+brl(f.anual_por_mes)+"/mês":"por mês"):"sem plano anual")+"</span>"+
       "<span class=\"pu\">"+(f.usuarios===1?"1 usuário":"até "+f.usuarios+" usuários")+(cabe?"":" · sua equipe tem mais")+"</span></button>"}).join("")+"</div>"}
 function htmlAssinatura(r){
-  var s=r.situacao,e=r.empresa||{},acts=[],esc_pl="",pl=r.planos||{},c=ASSCICLO||r.ciclo||"mensal",fx=ASSFAIXA||pl.faixa;
+  var s=r.situacao,e=r.empresa||{},acts=[],esc_pl="",esc_nota="",pl=r.planos||{},c=ASSCICLO||r.ciclo||"mensal",fx=ASSFAIXA||pl.faixa;
   var fsel=(pl.faixas||[]).filter(function(f){return f.id===fx})[0]||{};
   if(r.gestor&&s.status!=="cortesia"&&s.status!=="bloqueada"){
     var mudaForma=!!(ASSFORMA&&ASSFORMA!==(r.forma||"PIX"));
     var muda=(ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa)||mudaForma;
     var troca=r.tem_assinatura&&muda;
-    esc_pl=htmlPlanos(r)+htmlFormas(r)+"<p class=\"meta ass-ciclo\">📅 O plano vale pelo ciclo inteiro: o mês ou o ano pago vai até o fim. Trocar de plano ou cancelar passa a valer no próximo ciclo, sem reembolso proporcional.</p>";
+    var fz=ASSFORMA||r.forma||"PIX",noCheckout=r.pede_checkout&&fz==="CREDIT_CARD",prm=r.primeira_cobranca||"",vsel=c==="anual"?fsel.anual:fsel.mensal;
+    var futuro=noCheckout&&prm>new Date(Date.now()-108e5).toISOString().slice(0,10);
+    esc_pl=htmlPlanos(r)+htmlFormas(r)+(noCheckout&&vsel?"<p class=\"ass-msg ass-cobranca\">"+(futuro?"<b>Hoje você não paga nada.</b> Em <b>"+dBr(prm)+"</b>":"<b>Hoje</b>")+", o cartão paga <b>"+brl(vsel)+"</b> e a cobrança se repete todo "+(c==="anual"?"ano":"mês")+" até você cancelar."+(futuro?" Cancele antes dessa data, aqui mesmo em Assinatura, e nada é cobrado.":"")+" O cartão é digitado na página segura do Asaas; o Spy não vê o número.</p>":"");esc_nota="<p class=\"meta ass-ciclo\">📅 O plano vale pelo ciclo inteiro: o mês ou o ano pago vai até o fim. Trocar de plano ou cancelar passa a valer no próximo ciclo, sem reembolso proporcional.</p>";
     var nomePl=(fsel.nome?(/^plano\b/i.test(fsel.nome)?fsel.nome:"plano "+fsel.nome):"plano")+" "+(c==="anual"?"anual":"mensal");
     var soForma=mudaForma&&!((ASSCICLO&&ASSCICLO!==(r.ciclo||"mensal"))||(ASSFAIXA&&ASSFAIXA!==pl.faixa));
     if(troca)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">"+(soForma?"Passar a pagar no "+esc(FORMAS[ASSFORMA]):"Trocar para o "+esc(nomePl)+(mudaForma?" no "+esc(FORMAS[ASSFORMA]):""))+"</button>");
-    else if(r.pendente&&r.pendente.link){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · "+esc(FORMAS[r.forma||"PIX"]||"Pix ou cartão")+"</a>");
+    else if(noCheckout&&!r.tem_assinatura){acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">💳 Cadastrar cartão"+(futuro?" e começar o teste grátis":" e assinar")+"</button>");
+      acts.push("<button type=\"button\" class=\"btn\" data-ass=\"conferir\">Já cadastrei, conferir</button>")}
+    else if(r.pendente&&r.pendente.link&&!(s.status==="teste"&&r.forma==="CREDIT_CARD"&&r.empresa&&!r.pede_checkout&&r.primeira_cobranca)){acts.push("<a class=\"btn-primary\" href=\""+esc(r.pendente.link)+"\" target=\"_blank\" rel=\"noopener\">💳 Pagar "+brl(r.pendente.valor)+" · "+esc(FORMAS[r.forma||"PIX"]||"Pix ou cartão")+"</a>");
       acts.push("<button type=\"button\" class=\"btn\" data-ass=\"conferir\">Já paguei, conferir</button>")}
-    else if(!r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Assinar o "+esc(nomePl)+" no "+esc(FORMAS[ASSFORMA||r.forma||"PIX"])+(s.status==="teste"?" · cobra só no fim do teste":"")+"</button>");
-    if(r.tem_assinatura&&!troca)acts.push("<button type=\"button\" class=\"btn perigo\" data-ass=\"cancelar\">Cancelar renovação</button>")}
+    else if(!r.tem_assinatura)acts.push("<button type=\"button\" class=\"btn-primary\" data-ass=\"assinar\">Assinar o "+esc(nomePl)+" no "+esc(FORMAS[ASSFORMA||r.forma||"PIX"])+(s.status==="teste"?" · cobra só no fim do teste":s.status==="falta_cartao"?", sem teste grátis":"")+"</button>");
+    if(r.tem_assinatura&&!troca)acts.push("<button type=\"button\" class=\"btn perigo\" data-ass=\"cancelar\">"+(s.status==="teste"?"Cancelar e não ser cobrado":"Cancelar renovação")+"</button>")}
   var info=r.gestor?"":"<p class=\"meta\">Quem cuida da conta da sua empresa no Spy é quem assina e paga.</p>";
   if(r.gestor&&!r.cobranca_ligada&&!s.libera)info="<p class=\"meta\">O pagamento online está sendo ligado. Fale com o Spy para liberar o seu acesso.</p>";
   var anual=(r.ciclo||"mensal")==="anual";
   var h="<div class=\"panel ass-card\"><div class=\"ass-top\"><div><small>"+esc(r.faixa_nome||"Plano Spy")+" · "+(anual?"anual":"mensal")+"</small><b>"+(r.valor?brl(r.valor)+"<span class=\"muted\" style=\"font-size:.95rem;font-weight:500\">"+(anual?"/ano":"/mês")+"</span>":"—")+"</b></div>"+tagSit(s)+"</div>"+
-    "<p class=\"ass-msg\">"+esc(s.mensagem||"")+"</p>"+(e.razao_social||e.cnpj?"<p class=\"meta\">"+[esc(e.razao_social||""),e.cnpj?"CNPJ "+cnpjFmt(e.cnpj):"",r.max_usuarios?r.usuarios+" de "+r.max_usuarios+" usuários":""].filter(Boolean).join(" · ")+"</p>":"")+
-    info+esc_pl+(acts.length?"<div class=\"ass-acts\">"+acts.join("")+"</div>":"")+"<p class=\"err\" id=\"ass-err\" role=\"alert\"></p></div>";
+    (s.status==="falta_cartao"&&r.gestor?"":"<p class=\"ass-msg\">"+esc(s.mensagem||"")+"</p>")+(e.razao_social||e.cnpj?"<p class=\"meta\">"+[esc(e.razao_social||""),e.cnpj?"CNPJ "+cnpjFmt(e.cnpj):"",r.max_usuarios?r.usuarios+" de "+r.max_usuarios+" usuários":""].filter(Boolean).join(" · ")+"</p>":"")+
+    info+esc_pl+(acts.length?"<div class=\"ass-acts\">"+acts.join("")+"</div>":"")+"<p class=\"err\" id=\"ass-err\" role=\"alert\"></p>"+esc_nota+"</div>";
   var pags=(r.pagamentos||[]);
   if(pags.length)h+="<div class=\"panel pag-l\"><h3>Pagamentos e notas fiscais</h3>"+pags.map(function(p){return linhaPag(p,false)}).join("")+"</div>";
   return h}
@@ -3806,14 +3835,22 @@ function abrirPagamento(link){var w=null;try{w=window.open(link,"_blank","noopen
 document.addEventListener("click",function(e){var b=e.target.closest("[data-ass]");if(!b||b.disabled)return;var a=b.dataset.ass,err=document.querySelectorAll("#ass-err");
   var falha=function(x){b.disabled=false;[].forEach.call(err,function(el){el.textContent=x.message})};
   if(a==="assinar"){b.disabled=true;b.textContent="Preparando o pagamento…";
-    api("POST","/assinatura/assinar",{ciclo:ASSCICLO||(ASS&&ASS.ciclo)||"mensal",faixa:ASSFAIXA||(ASS&&ASS.planos&&ASS.planos.faixa)||null,forma:ASSFORMA||(ASS&&ASS.forma)||"PIX"}).then(function(r){ASSCICLO=null;ASSFAIXA=null;ASSFORMA=null;carregarAssinatura();if(r.link===undefined)toast("Plano trocado.",4000);if(r.link){toast("Abrindo a página de pagamento do Asaas…",4000);abrirPagamento(r.link)}else toast("Assinatura criada. A cobrança aparece aqui na data do vencimento.",6000)}).catch(falha)}
+    api("POST","/assinatura/assinar",{ciclo:ASSCICLO||(ASS&&ASS.ciclo)||"mensal",faixa:ASSFAIXA||(ASS&&ASS.planos&&ASS.planos.faixa)||null,forma:ASSFORMA||(ASS&&ASS.forma)||"PIX"}).then(function(r){ASSCICLO=null;ASSFAIXA=null;ASSFORMA=null;carregarAssinatura();if(r.checkout&&r.link){location.href=r.link;return}if(r.link===undefined)toast("Plano trocado.",4000);if(r.link){toast("Abrindo a página de pagamento do Asaas…",4000);abrirPagamento(r.link)}else toast("Assinatura criada. A cobrança aparece aqui na data do vencimento.",6000)}).catch(falha)}
   else if(a==="conferir"){b.disabled=true;b.textContent="Conferindo…";
-    api("POST","/assinatura/atualizar").then(function(r){ASS=r;if(r.situacao.libera&&$("tbloq")){$("tbloq").remove();toast("Pagamento confirmado. Acesso liberado!",5000);iniciar();return}
-      carregarAssinatura();toast(r.situacao.status==="ativa"?"Pagamento confirmado. Obrigado!":"O pagamento ainda não caiu. Pix e cartão costumam confirmar em alguns minutos.",6000)}).catch(falha)}
-  else if(a==="cancelar"){if(!b.dataset.conf){b.dataset.conf="1";b.textContent="Confirmar: não renovar";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent="Cancelar renovação"}},4000);return}
-    b.disabled=true;api("POST","/assinatura/cancelar").then(function(){toast("Renovação cancelada. O ciclo já pago vai até o fim e não haverá novas cobranças.",7000);carregarAssinatura();iniciarPerfil().then(avisoAssinatura)}).catch(falha)}});
+    api("POST","/assinatura/atualizar").then(function(r){ASS=r;if(r.situacao.libera&&$("tbloq")){$("tbloq").remove();toast(r.situacao.status==="teste"?"Cartão confirmado. Seu teste grátis começou!":"Pagamento confirmado. Acesso liberado!",6000);iniciar();return}
+      carregarAssinatura();toast(r.situacao.status==="falta_cartao"?"O Asaas ainda não confirmou o cartão. Se acabou de cadastrar, tente de novo em um minuto.":r.situacao.status==="ativa"?"Pagamento confirmado. Obrigado!":"O pagamento ainda não caiu. Pix e cartão costumam confirmar em alguns minutos.",6000)}).catch(falha)}
+  else if(a==="cancelar"){if(!b.dataset.conf){var tx=b.textContent;b.dataset.conf="1";b.textContent="Confirmar cancelamento";setTimeout(function(){if(b.isConnected){delete b.dataset.conf;b.textContent=tx}},4000);return}
+    b.disabled=true;api("POST","/assinatura/cancelar").then(function(){toast("Cancelado. Não haverá novas cobranças, e o acesso segue até o fim do teste ou do ciclo já pago.",7000);carregarAssinatura();iniciarPerfil().then(avisoAssinatura)}).catch(falha)}});
 document.addEventListener("click",function(e){var b=e.target.closest("[data-plano],[data-ciclo],[data-forma]");if(!b||!ASS||b.disabled)return;if(b.dataset.forma)ASSFORMA=b.dataset.forma;else if(b.dataset.ciclo)ASSCICLO=b.dataset.ciclo;else ASSFAIXA=b.dataset.plano;var h=htmlAssinatura(ASS);
   $("ass-corpo").innerHTML=h;var tb=$("tbloq-ass");if(tb)tb.innerHTML=h});
+/* volta da página do Asaas: confere sozinho se o cartão foi confirmado */
+function voltaDoCartao(){var m=/[?&]cartao=(ok|nao)/.exec(location.search||"");if(!m)return;try{history.replaceState(null,"","/")}catch(e){}
+  if(m[1]==="nao"){setTimeout(function(){toast("O cartão não foi cadastrado. Você pode tentar de novo quando quiser.",7000)},900);return}
+  var n=0,tenta=function(){if(!token)return;n++;api("POST","/assinatura/atualizar").then(function(r){
+      if(r.situacao.libera){if($("tbloq"))$("tbloq").remove();toast("Cartão confirmado. Seu acesso está liberado!",7000);iniciar();return}
+      if(n<8)setTimeout(tenta,4000);else toast("O Asaas ainda está confirmando o cartão. Toque em “Já cadastrei, conferir” daqui a pouco.",9000)})
+    .catch(function(){if(n<8)setTimeout(tenta,4000)})};
+  setTimeout(function(){toast("Confirmando o seu cartão com o Asaas…",5000);tenta()},1200)}
 function mostrarBloqueio(msg){if(me&&me.admin)return;var d=$("tbloq");
   if(!d){d=document.createElement("div");d.className="senha-tela";d.id="tbloq";
     d.innerHTML="<div class=\"panel\"><h2>Assinatura do Spy</h2><div id=\"tbloq-ass\"><div class=\"carregando\"><span class=\"spin\"></span> Carregando…</div></div>"+
@@ -3867,6 +3904,8 @@ function desenhaVendas(){var r=VEN,c=r.contagem;
     .map(function(k){return"<div class=\"panel kpi\"><small>"+k[0]+"</small><b>"+k[1]+"</b></div>"}).join("");
   var av=[];if(!r.ajustes.valor)av.push("Defina o <b>preço mensal</b> do Spy em Configuração da venda.");
   if(!r.asaas_ligado)av.push("Para cobrar online, crie a conta no <b>Asaas</b> e cole a chave em Configuração da venda.");
+  if(!r.email_ligado)av.push("Para o cadastro <b>confirmar o e-mail</b>, configure o e-mail do Spy em Administração › Integrações. Até lá, a conta é criada sem confirmar.");
+  if(!r.pede_cartao&&r.ajustes.exige_cartao)av.push("O teste grátis só passa a <b>pedir o cartão</b> quando o Asaas estiver ligado e houver preço definido.");
   $("ven-aviso").innerHTML=av.length?"<div class=\"panel ven-aviso\">"+av.join("<br>")+"</div>":"";
   $("ven-fil").innerHTML=VEN_FILTROS.map(function(f){return"<button type=\"button\" class=\"pill\" data-venfil=\""+f[0]+"\" aria-pressed=\""+(VENFIL===f[0])+"\">"+f[1]+"</button>"}).join("");
   var q=semAcento(($("ven-q").value||"").trim()),qn=soNum(q);
@@ -3887,6 +3926,7 @@ function desenhaCfgVendas(){var a=VEN.ajustes;
       "<div class=\"ass-acts\"><button class=\"btn\" type=\"button\" id=\"fx-add\">+ Adicionar plano</button></div>"+
       "<div class=\"cfg-l\" style=\"margin-top:14px\">"+
       "<div><label for=\"vc-dias\">Dias de teste grátis</label><input class=\"ctl\" id=\"vc-dias\" inputmode=\"numeric\" value=\""+a.dias_teste+"\"></div>"+
+      "<label class=\"chk-l full\"><input type=\"checkbox\" id=\"vc-cartao\""+(a.exige_cartao?" checked":"")+"> Pedir o cartão para começar o teste e cobrar no fim, se não cancelar</label><label class=\"chk-l full\"><input type=\"checkbox\" id=\"vc-email\""+(a.valida_email?" checked":"")+"> Confirmar o e-mail com um código no cadastro</label>"+
       "<div><label for=\"vc-tol\">Dias de tolerância após vencer</label><input class=\"ctl\" id=\"vc-tol\" inputmode=\"numeric\" value=\""+a.tolerancia+"\"></div>"+
       "<div><label for=\"vc-ap\">Aparelhos ao mesmo tempo por usuário</label><select class=\"ctl\" id=\"vc-ap\">"+[1,2,3,0].map(function(n){return"<option value=\""+n+"\""+(+a.aparelhos===n?" selected":"")+">"+(n?n+" aparelho"+(n>1?"s":""):"Sem limite")+"</option>"}).join("")+"</select></div>"+
       "<div><label for=\"vc-desc\">Descrição na cobrança</label><input class=\"ctl\" id=\"vc-desc\" value=\""+esc(a.descricao)+"\"></div>"+
@@ -3895,7 +3935,7 @@ function desenhaCfgVendas(){var a=VEN.ajustes;
     "<div class=\"panel\" style=\"padding:20px\"><h3>Cobrança pelo Asaas "+(VEN.asaas_ligado?"<span class=\"tag fin\">Ligada</span>":"<span class=\"tag alerta\">Desligada</span>")+"</h3>"+
       "<ol class=\"passo\"><li>Crie a conta em <a href=\"https://www.asaas.com\" target=\"_blank\" rel=\"noopener\">asaas.com</a> (pode ser com CPF; depois troca para o CNPJ).</li>"+
       "<li>No Asaas: <b>Integrações › Chave de API</b>. Gere a chave e cole abaixo.</li>"+
-      "<li>No Asaas: <b>Integrações › Webhooks</b>. Crie um webhook com o endereço e o token abaixo, marque os eventos de <b>Cobranças</b> e de <b>Notas fiscais</b>.</li></ol>"+
+      "<li>Avisos automáticos: crie um webhook no Asaas com o endereço e o token abaixo, ou toque em <b>Testar conexão</b> aqui embaixo: o Spy cria e confere esse aviso sozinho.</li></ol>"+
       "<div class=\"chave\"><label for=\"k-asaas\">Chave de API do Asaas</label><small id=\"k-asaas-at\"></small><div class=\"reset\"><input class=\"ctl\" id=\"k-asaas\" type=\"password\" autocomplete=\"off\" placeholder=\"$aact_...\"><button class=\"btn\" type=\"button\" data-kset=\"ASAAS_API_KEY:k-asaas\">Salvar</button><button class=\"btn\" type=\"button\" data-kdel=\"ASAAS_API_KEY\">Remover</button></div></div>"+
       "<div class=\"chave\"><label for=\"vc-amb\">Ambiente</label><select class=\"ctl\" id=\"vc-amb\"><option value=\"producao\""+(a.ambiente==="producao"?" selected":"")+">Produção (cobranças de verdade)</option><option value=\"sandbox\""+(a.ambiente==="sandbox"?" selected":"")+">Sandbox (testes, sem dinheiro)</option></select></div>"+
       "<div class=\"chave\"><label>Endereço do webhook</label><div class=\"copiar\"><input class=\"ctl\" readonly value=\""+esc(VEN.webhook_url)+"\"><button class=\"btn\" type=\"button\" data-copiar=\""+esc(VEN.webhook_url)+"\">Copiar</button></div></div>"+
@@ -3925,11 +3965,11 @@ function desenhaCfgVendas(){var a=VEN.ajustes;
   $("fx-lista").onclick=function(e){var d=e.target.closest("[data-fxdel]");if(d&&!d.disabled){fxs.splice(+d.dataset.fxdel,1);desenhaFx()}};
   $("fx-add").onclick=function(){var u=fxs.length?Math.max.apply(null,fxs.map(function(f){return+f.usuarios||0}))*2:1;fxs.push({nome:"",usuarios:u,mensal:"",anual:""});desenhaFx()};
   $("vc-salvar").onclick=function(){$("fx-err").textContent="";var b=this,l=fxs.map(function(f){return{id:f.id,nome:f.nome,usuarios:parseInt(f.usuarios,10)||0,mensal:toN(f.mensal),anual:toN(f.anual)}});
-    b.disabled=true;api("PUT","/admin/vendas/ajustes",{faixas:l,dias_teste:$("vc-dias").value,tolerancia:$("vc-tol").value,aparelhos:$("vc-ap").value,descricao:$("vc-desc").value})
+    b.disabled=true;api("PUT","/admin/vendas/ajustes",{faixas:l,dias_teste:$("vc-dias").value,exige_cartao:$("vc-cartao").checked,valida_email:$("vc-email").checked,tolerancia:$("vc-tol").value,aparelhos:$("vc-ap").value,descricao:$("vc-desc").value})
     .then(function(){toast("Planos salvos.",3000);carregarVendas()}).catch(function(x){$("fx-err").textContent=x.message}).then(function(){b.disabled=false})};
   $("vc-nfsalvar").onclick=function(){salvarAjustesVenda({nfse_ligada:$("vc-nf").checked,nfse_servico_codigo:$("vc-nfcod").value,nfse_iss:$("vc-nfiss").value||0,nfse_servico_nome:$("vc-nfnome").value,nfse_texto:$("vc-nftxt").value},this)};
   $("vc-amb").onchange=function(){salvarAjustesVenda({ambiente:this.value},null)};
-  $("vc-testar").onclick=function(){var b=this;b.disabled=true;b.textContent="Testando…";api("POST","/admin/vendas/testar").then(function(r){toast("Asaas conectado. Saldo da conta: "+brl(r.saldo),6000)}).catch(function(x){$("kerr2").textContent=x.message}).then(function(){b.disabled=false;b.textContent="Testar conexão"})}}
+  $("vc-testar").onclick=function(){var b=this;b.disabled=true;b.textContent="Testando…";api("POST","/admin/vendas/testar").then(function(r){toast("Asaas conectado. Saldo da conta: "+brl(r.saldo)+(r.webhook?". Avisos automáticos ligados.":""),7000);if(r.webhook_erro)$("kerr2").textContent="A conexão funciona, mas os avisos automáticos não foram ligados: "+r.webhook_erro}).catch(function(x){$("kerr2").textContent=x.message}).then(function(){b.disabled=false;b.textContent="Testar conexão"})}}
 function salvarAjustesVenda(d,b){if(b)b.disabled=true;api("PUT","/admin/vendas/ajustes",d).then(function(){toast("Configuração salva.",3000);carregarVendas()}).catch(function(x){toast(x.message,6000)}).then(function(){if(b)b.disabled=false})}
 function htmlCliente(d){var e=d.empresa,s=d.situacao,n=e.razao_social||e.responsavel||cnpjFmt(e.cnpj),corte=s.status==="cortesia",bloq=e.status==="bloqueada";
   var g=[["Situação",tagSit(s)],["Teste grátis até",dBr(e.teste_ate)],["Pago até",dBr(e.pago_ate)],["Plano",corte?"Cortesia":esc(d.faixa_nome||"")+" · "+(d.ciclo==="anual"?brl(d.valor)+"/ano":brl(d.valor)+"/mês"+(e.valor?" (preço próprio)":""))],["Usuários",(d.usuarios_ativos!=null?d.usuarios_ativos:d.usuarios)+" ativos de "+d.max_usuarios],["Cadastro",dBr(e.criado_em)+" · "+({site:"pelo site",admin:"por você",migracao:"cliente antigo"}[e.origem]||e.origem)]];

@@ -82,6 +82,28 @@ CREATE TABLE IF NOT EXISTS sessoes (                  -- um registro por aparelh
     motivo      TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_ses_usuario ON sessoes(usuario_id, encerrada);
+CREATE TABLE IF NOT EXISTS checkouts (                -- página do Asaas onde o cliente cadastra o cartão (o Spy não vê o número)
+    id         TEXT PRIMARY KEY,
+    cnpj       TEXT NOT NULL,
+    ciclo      TEXT NOT NULL,
+    faixa      TEXT NOT NULL,
+    valor      REAL NOT NULL,
+    primeiro   TEXT NOT NULL,                         -- data da 1ª cobrança
+    status     TEXT NOT NULL DEFAULT 'aberto',        -- aberto, feito, repetido, fechado
+    assinatura TEXT,
+    criado_em  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_chk_cnpj ON checkouts(cnpj);
+CREATE TABLE IF NOT EXISTS cadastros_pendentes (      -- cadastro do site esperando o código do e-mail
+    id         TEXT PRIMARY KEY,
+    email      TEXT NOT NULL,
+    dados      TEXT NOT NULL,
+    codigo     TEXT NOT NULL,
+    tentativas INTEGER NOT NULL DEFAULT 0,
+    envios     INTEGER NOT NULL DEFAULT 1,
+    enviado_em REAL NOT NULL,
+    vence_em   REAL NOT NULL
+);
 """
 
 PAGOS = ("RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH", "DUNNING_RECEIVED")
@@ -94,7 +116,7 @@ FORMAS = {"PIX": "Pix", "BOLETO": "Boleto", "CREDIT_CARD": "Cartão", "DEBIT_CAR
           "MANUAL": "Registrado à mão", "TRANSFER": "Transferência", "DEPOSIT": "Depósito"}
 
 # configurações da venda (ficam no banco, mudadas pela tela de Administração)
-PADRAO = {"valor": 0.0, "valor_anual": 0.0, "dias_teste": 7, "tolerancia": 3, "max_usuarios": 5, "ambiente": "producao",
+PADRAO = {"valor": 0.0, "valor_anual": 0.0, "dias_teste": 2, "exige_cartao": True, "valida_email": True, "tolerancia": 3, "max_usuarios": 5, "ambiente": "producao",
           "aparelhos": 1, "faixas": "",
           "descricao": "Assinatura do Spy — inteligência em licitações", "nfse_ligada": False,
           "nfse_servico_codigo": "", "nfse_servico_nome": "", "nfse_iss": 0.0, "nfse_texto": ""}
@@ -122,6 +144,7 @@ def preparar(con):
     acols = {r[1] for r in con.execute("PRAGMA table_info(assinantes)")}
     for col, tipo in (("ciclo", "TEXT NOT NULL DEFAULT 'mensal'"), ("nome_fantasia", "TEXT"), ("cidade", "TEXT"), ("uf", "TEXT"),
                       ("faixa", "TEXT"), ("forma_pagto", "TEXT NOT NULL DEFAULT 'PIX'"),
+                      ("exige_cartao", "INTEGER NOT NULL DEFAULT 0"), ("cartao_em", "TEXT"), ("aviso_cobranca", "TEXT"),
                       ("modulos", "TEXT")):   # módulos liberados para a empresa (NULL = todos)
         if col not in acols:
             con.execute(f"ALTER TABLE assinantes ADD COLUMN {col} {tipo}")
@@ -134,6 +157,9 @@ def preparar(con):
                 for t in ("salvos", "contatos", "documentos", "empresa", "cnpjs", "carteira_arquivos", "checklists", "boletins"):
                     con.execute(f"UPDATE OR IGNORE {t} SET usuario_id=? WHERE usuario_id=?", (dono, uid))
         con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:ambientes', datetime('now'))")
+    if not con.execute("SELECT 1 FROM controle WHERE chave='mig:teste2'").fetchone():   # teste grátis passou a ser de 2 dias
+        con.execute("DELETE FROM controle WHERE chave='cob:dias_teste'")
+        con.execute("INSERT INTO controle (chave, valor) VALUES ('mig:teste2', datetime('now'))")
     if not con.execute("SELECT 1 FROM controle WHERE chave='cob:webhook_token'").fetchone():
         con.execute("INSERT INTO controle (chave, valor) VALUES ('cob:webhook_token', ?)", (secrets.token_urlsafe(36),))
 
@@ -232,6 +258,10 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
     if st == "bloqueada":
         return {"status": "bloqueada", "libera": False, "rotulo": "Bloqueada",
                 "mensagem": "O acesso da sua empresa está suspenso. Fale com o Spy."}
+    falta_cartao = bool(a.get("exige_cartao")) and not a.get("cartao_em") and not pago
+    if falta_cartao and st != "cancelada":
+        return {"status": "falta_cartao", "libera": False, "rotulo": "Falta o cartão",
+                "mensagem": "Escolha o plano e cadastre o cartão para começar o teste grátis. Hoje não é cobrado nada."}
     if pago and pago >= hoje:
         dias = (pago - hoje).days
         if st == "cancelada":
@@ -245,6 +275,10 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
         if st == "cancelada":   # cancelou no teste: o teste vai até o fim, mas não vira cobrança
             return {"status": "cancelada", "libera": True, "rotulo": "Cancelada", "dias": dias,
                     "mensagem": f"Assinatura cancelada. O teste grátis continua até {teste.strftime('%d/%m/%Y')}."}
+        if a.get("cartao_em"):
+            return {"status": "teste", "libera": True, "rotulo": "Teste grátis", "dias": dias,
+                    "mensagem": f"Teste grátis até {teste.strftime('%d/%m/%Y')}. Nesse dia o plano é cobrado no cartão cadastrado. "
+                                + (f"Para não ser cobrado, cancele até {(teste - timedelta(days=1)).strftime('%d/%m/%Y')}." if dias else "")}
         return {"status": "teste", "libera": True, "rotulo": "Teste grátis", "dias": dias,
                 "mensagem": ("Seu teste grátis acaba hoje." if dias == 0 else
                              f"Seu teste grátis acaba em {dias} dia{'s' if dias > 1 else ''} ({teste.strftime('%d/%m/%Y')}).")}
@@ -254,6 +288,12 @@ def situacao(a: dict | None, hoje: date, tolerancia: int = 3) -> dict:
     if st == "cancelada":
         return {"status": "encerrada", "libera": False, "rotulo": "Encerrada",
                 "mensagem": "A assinatura da sua empresa foi encerrada. Assine de novo para voltar a usar o Spy."}
+    if not pago and a.get("cartao_em"):
+        if teste and (hoje - teste).days <= 1:   # o Asaas pode levar algumas horas para confirmar
+            return {"status": "atrasada", "libera": True, "rotulo": "Confirmando o pagamento", "dias": 0,
+                    "mensagem": "Estamos confirmando o pagamento no seu cartão."}
+        return {"status": "teste_acabou", "libera": False, "rotulo": "Cartão não aprovado",
+                "mensagem": "O pagamento no cartão não foi confirmado. Pague pelo botão abaixo ou fale com o Spy."}
     if not pago:
         return {"status": "teste_acabou", "libera": False, "rotulo": "Teste acabou",
                 "mensagem": "Seu teste grátis acabou. Assine para continuar usando o Spy."}
@@ -489,6 +529,8 @@ def assinar(banco: Banco, cnpj: str, hoje: date, abrir=None, ciclo: str | None =
     if valor <= 0:
         raise ErroCobranca("O plano anual ainda não está à venda." if ciclo == "anual" else
                            "O preço do Spy ainda não foi definido. Fale com o Spy.")
+    if a.get("exige_cartao") and forma == "CREDIT_CARD" and (not a.get("cartao_em") or a.get("status") == "cancelada"):
+        return criar_checkout(banco, a, aj, hoje, ciclo, fs[faixa], valor, abrir)
     ativa = bool(a.get("asaas_assinatura") and a.get("status") != "cancelada")
     if ativa and (a.get("ciclo") or "mensal") == ciclo and a.get("faixa") != faixa:
         # mesma periodicidade, outra faixa: só muda o valor da assinatura (e das cobranças em aberto)
@@ -553,16 +595,192 @@ def proxima_cobranca(banco: Banco, cnpj: str, sub_id: str, abrir=None) -> str | 
     return pend.get("invoiceUrl") if pend else None
 
 
+def primeira_cobranca(a: dict, aj: dict, hoje: date) -> date:
+    """Quando o cartão cadastrado agora será cobrado: no fim do teste (um só por empresa) ou do período já pago."""
+    pago, teste = _d(a.get("pago_ate")), _d(a.get("teste_ate"))
+    if pago:
+        return max(hoje, pago)
+    return max(hoje, teste) if teste else hoje + timedelta(days=int(aj["dias_teste"]))
+
+
+def _pagina_checkout(aj: dict, cid: str) -> str:
+    base = "https://sandbox.asaas.com" if aj.get("ambiente") == "sandbox" else "https://asaas.com"
+    return f"{base}/checkoutSession/show?id={cid}"
+
+
+def criar_checkout(banco: Banco, a: dict, aj: dict, hoje: date, ciclo: str, faixa: dict, valor: float, abrir=None) -> dict:
+    """Página segura do Asaas para cadastrar o cartão. A 1ª cobrança fica marcada para o fim do teste grátis."""
+    primeiro = primeira_cobranca(a, aj, hoje)
+    site = config.SITE_URL or "https://spylicita.com.br"
+    with banco.escrita() as con:
+        cliente = garantir_cliente(con, aj, a, abrir)
+    r = chamar(aj, "POST", "/checkouts", {
+        "billingTypes": ["CREDIT_CARD"], "chargeTypes": ["RECURRENT"], "minutesToExpire": 60, "externalReference": a["cnpj"],
+        "customer": cliente,
+        "callback": {"successUrl": f"{site}/?cartao=ok", "cancelUrl": f"{site}/?cartao=nao", "expiredUrl": f"{site}/?cartao=nao"},
+        "items": [{"name": f"Spy {faixa['nome']}"[:30], "quantity": 1, "value": valor,
+                   "description": f"{aj['descricao']} ({'plano anual' if ciclo == 'anual' else 'plano mensal'})"[:150]}],
+        "subscription": {"cycle": CICLOS[ciclo][0], "nextDueDate": f"{primeiro.isoformat()} 12:00:00"}}, abrir)
+    with banco.escrita() as con:
+        con.execute("INSERT INTO checkouts (id, cnpj, ciclo, faixa, valor, primeiro) VALUES (?, ?, ?, ?, ?, ?)",
+                    (r["id"], a["cnpj"], ciclo, faixa["id"], valor, primeiro.isoformat()))
+    return {"assinatura": None, "link": r.get("link") or _pagina_checkout(aj, r["id"]), "ciclo": ciclo, "faixa": faixa["id"],
+            "checkout": True, "primeira_cobranca": primeiro.isoformat()}
+
+
+def _apagar_assinatura(aj: dict, sub: str, abrir=None):
+    try:
+        chamar(aj, "DELETE", f"/subscriptions/{sub}", None, abrir)
+    except ErroCobranca as e:
+        if "não encontrad" not in str(e).lower():
+            raise
+
+
+def _assinaturas_vivas(aj: dict, cliente: str, abrir=None) -> list[dict]:
+    r = chamar(aj, "GET", f"/subscriptions?customer={urllib.parse.quote(cliente)}&status=ACTIVE&limit=20", None, abrir)
+    return [s for s in r.get("data") or [] if s.get("id") and not s.get("deleted") and s.get("status", "ACTIVE") == "ACTIVE"]
+
+
+def concluir_checkout(banco: Banco, cid: str, sub: str | None, abrir=None) -> bool:
+    """O cartão foi cadastrado: começa o teste. Pode ser chamada mais de uma vez (o Asaas repete e desordena os avisos)."""
+    aj = ajustes(banco)
+    apagar = None
+    novo = False
+    with banco.escrita() as con:
+        ck = con.execute("SELECT * FROM checkouts WHERE id=?", (cid,)).fetchone()
+        a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (ck["cnpj"],)).fetchone() if ck else None
+        if not a:
+            return False
+        cnpj, atual = a["cnpj"], a["asaas_assinatura"]
+        if ck["status"] == "feito":
+            if not sub or sub in (ck["assinatura"], atual):
+                return False
+            if a["status"] == "cancelada" or ck["assinatura"]:   # cancelou antes de o aviso da assinatura chegar
+                apagar = sub
+            else:
+                con.execute("UPDATE checkouts SET assinatura=? WHERE id=?", (sub, cid))
+                con.execute("UPDATE assinantes SET asaas_assinatura=? WHERE cnpj=?", (sub, cnpj))
+        elif ck["status"] == "repetido" or (a["cartao_em"] and a["status"] != "cancelada"):   # cadastrou duas vezes: vale a 1ª
+            con.execute("UPDATE checkouts SET status='repetido' WHERE id=?", (cid,))
+            apagar = sub if sub != atual else None
+        else:
+            novo = True
+            apagar = atual if atual and atual != sub and a["status"] != "cancelada" else None   # ex.: tinha começado no Pix
+            st = a["status"] if a["status"] in ("bloqueada", "cortesia") else ("ativa" if a["pago_ate"] else "teste")
+            con.execute("UPDATE checkouts SET status='feito', assinatura=? WHERE id=?", (sub, cid))
+            con.execute("UPDATE assinantes SET cartao_em=datetime('now'), status=?, ciclo=?, faixa=?, forma_pagto='CREDIT_CARD', "
+                        "asaas_assinatura=?, teste_ate=CASE WHEN pago_ate IS NULL THEN ? ELSE teste_ate END, cancelado_em=NULL, "
+                        "aviso_cobranca=NULL, atualizado_em=datetime('now') WHERE cnpj=?",
+                        (st, ck["ciclo"], ck["faixa"], sub, ck["primeiro"], cnpj))
+            if apagar:
+                con.execute("DELETE FROM pagamentos WHERE cnpj=? AND status IN ('PENDING','OVERDUE') AND assinatura=?", (cnpj, apagar))
+            evento(con, cnpj, "cartao", f"Cartão cadastrado no Asaas; 1ª cobrança de R$ {ck['valor']:.2f} em {_br(ck['primeiro'])}")
+    if apagar:
+        _apagar_assinatura(aj, apagar, abrir)
+    if novo and not a["pago_ate"]:
+        _avisar_gestor(banco, cnpj, "Seu teste grátis do Spy começou",
+                       f"O cartão foi cadastrado no Asaas e nada foi cobrado hoje. Em {_br(ck['primeiro'])} o plano "
+                       f"{'anual' if ck['ciclo'] == 'anual' else 'mensal'} de {_reais(ck['valor'])} será cobrado nesse cartão e se renova até você cancelar. "
+                       "Para não ser cobrado, cancele antes dessa data no Spy, em Assinatura e equipe.")
+    return novo
+
+
+def _br(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"
+
+
+def _reais(v: float) -> str:
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _avisar_gestor(banco: Banco, cnpj: str, titulo: str, texto: str):
+    from . import avisos
+    with banco.conexao() as con:
+        g = con.execute("SELECT id FROM usuarios WHERE cnpj=? AND admin=0 AND ativo=1 ORDER BY gestor DESC, id LIMIT 1", (cnpj,)).fetchone()
+    if not g:
+        return
+    try:
+        avisos.avisar(banco, g[0], titulo, texto)
+    except Exception:
+        log.exception("Aviso de assinatura falhou")
+
+
+def avisar_cobrancas(banco: Banco, hoje: date) -> int:
+    """Na véspera da 1ª cobrança no cartão, lembra quem cuida da conta."""
+    amanha = (hoje + timedelta(days=1)).isoformat()
+    aj = ajustes(banco)
+    with banco.escrita() as con:
+        con.execute("DELETE FROM cadastros_pendentes WHERE vence_em < ?", (time.time(),))   # cadastro abandonado não fica guardado
+    with banco.conexao() as con:
+        lista = [dict(r) for r in con.execute(
+            "SELECT * FROM assinantes WHERE cartao_em IS NOT NULL AND status='teste' AND pago_ate IS NULL AND teste_ate=? "
+            "AND aviso_cobranca IS NULL", (amanha,))]
+    for a in lista:
+        with banco.escrita() as con:
+            con.execute("UPDATE assinantes SET aviso_cobranca=? WHERE cnpj=?", (hoje.isoformat(), a["cnpj"]))
+        _avisar_gestor(banco, a["cnpj"], "Seu teste grátis do Spy acaba amanhã",
+                       f"Amanhã, {_br(amanha)}, o plano de {_reais(valor_da(a, aj))} será cobrado no cartão cadastrado. "
+                       "Se não quiser continuar, cancele hoje no Spy, em Assinatura e equipe, e nada será cobrado.")
+    return len(lista)
+
+
+def conferir_cartao(banco: Banco, cnpj: str, abrir=None):
+    """Confere no Asaas se o cartão já foi cadastrado (para o caso de o aviso automático atrasar)."""
+    with banco.conexao() as con:
+        a = con.execute("SELECT * FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
+        ck = con.execute("SELECT id, status, assinatura FROM checkouts WHERE cnpj=? AND status IN ('aberto','feito') ORDER BY rowid DESC LIMIT 1", (cnpj,)).fetchone()
+    if not a or not ck or not a["asaas_cliente"] or (ck["status"] == "feito" and ck["assinatura"]):
+        return
+    vivas = [s for s in _assinaturas_vivas(ajustes(banco), a["asaas_cliente"], abrir)
+             if s.get("billingType") == "CREDIT_CARD" and s["id"] != a["asaas_assinatura"]]
+    if vivas:
+        concluir_checkout(banco, ck["id"], vivas[0]["id"], abrir)
+
+
+def _aviso_de_checkout(banco: Banco, ev: str, corpo: dict, abrir=None):
+    """Liga o cartão cadastrado à empresa. O id do checkout vem em `checkout.id` ou em `checkoutSession`."""
+    if ev.startswith("CHECKOUT_"):
+        cid = (corpo.get("checkout") or {}).get("id")
+        if ev == "CHECKOUT_PAID" and cid:
+            concluir_checkout(banco, cid, None, abrir)
+        elif ev in ("CHECKOUT_CANCELED", "CHECKOUT_EXPIRED") and cid:
+            with banco.escrita() as con:
+                con.execute("UPDATE checkouts SET status='fechado' WHERE id=? AND status='aberto'", (cid,))
+        return
+    o = corpo.get("subscription") if ev.startswith("SUBSCRIPTION_") else corpo.get("payment")
+    if not isinstance(o, dict):
+        return
+    sub = o.get("id") if ev.startswith("SUBSCRIPTION_") else o.get("subscription")
+    if ev in ("SUBSCRIPTION_DELETED", "SUBSCRIPTION_INACTIVATED"):
+        with banco.escrita() as con:
+            r = con.execute("SELECT cnpj FROM assinantes WHERE asaas_assinatura=? AND exige_cartao=1 AND status IN ('teste','ativa')", (sub,)).fetchone()
+            if r:
+                con.execute("UPDATE assinantes SET status='cancelada', cancelado_em=datetime('now') WHERE cnpj=?", (r[0],))
+                evento(con, r[0], "cancelou", "Assinatura encerrada no Asaas")
+        return
+    if not sub or o.get("deleted"):
+        return
+    with banco.conexao() as con:
+        ck = con.execute("SELECT id FROM checkouts WHERE id=?", (o.get("checkoutSession") or "",)).fetchone()
+        if not ck and ev == "SUBSCRIPTION_CREATED" and o.get("billingType") == "CREDIT_CARD" and o.get("customer"):
+            # alguns avisos vêm sem o id do checkout: usa o cliente (um por CNPJ) e o último checkout dele
+            ck = con.execute("SELECT k.id FROM checkouts k JOIN assinantes a ON a.cnpj=k.cnpj WHERE a.asaas_cliente=? "
+                             "AND k.status IN ('aberto','feito') ORDER BY k.rowid DESC LIMIT 1", (o["customer"],)).fetchone()
+    if ck:
+        concluir_checkout(banco, ck[0], sub, abrir)
+
+
 def cancelar(banco: Banco, cnpj: str, abrir=None):
     aj = ajustes(banco)
     with banco.conexao() as con:
-        a = con.execute("SELECT asaas_assinatura FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
-    if a and a[0]:
-        try:
-            chamar(aj, "DELETE", f"/subscriptions/{a[0]}", None, abrir)
-        except ErroCobranca as e:
-            if "não encontrad" not in str(e).lower():
-                raise
+        a = con.execute("SELECT asaas_assinatura, cartao_em, asaas_cliente FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
+    subs = [a[0]] if a and a[0] else []
+    if a and a["cartao_em"] and a["asaas_cliente"]:   # com cartão guardado, confere no Asaas: não pode sobrar nenhuma cobrança marcada
+        subs += [s["id"] for s in _assinaturas_vivas(aj, a["asaas_cliente"], abrir) if s["id"] not in subs]
+        if not subs:
+            raise ErroCobranca("O Asaas ainda está registrando o seu cartão. Tente cancelar de novo em um minuto.")
+    for sub in subs:
+        _apagar_assinatura(aj, sub, abrir)
     with banco.escrita() as con:
         con.execute("UPDATE assinantes SET status='cancelada', cancelado_em=datetime('now'), atualizado_em=datetime('now') "
                     "WHERE cnpj=?", (cnpj,))
@@ -592,9 +810,30 @@ def cobranca_avulsa(banco: Banco, cnpj: str, valor: float, vencimento: date, des
     return {"id": p["id"], "link": p.get("invoiceUrl")}
 
 
+EVENTOS_ASAAS = ["PAYMENT_CREATED", "PAYMENT_UPDATED", "PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_OVERDUE", "PAYMENT_DELETED",
+                 "PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED", "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED",
+                 "INVOICE_CREATED", "INVOICE_UPDATED", "INVOICE_SYNCHRONIZED", "INVOICE_AUTHORIZED", "INVOICE_CANCELED", "INVOICE_ERROR",
+                 "SUBSCRIPTION_CREATED", "SUBSCRIPTION_UPDATED", "SUBSCRIPTION_INACTIVATED", "SUBSCRIPTION_DELETED",
+                 "CHECKOUT_CREATED", "CHECKOUT_PAID", "CHECKOUT_CANCELED", "CHECKOUT_EXPIRED"]
+
+
+def ligar_avisos(banco: Banco, url: str, email: str, abrir=None) -> str:
+    """Cria (ou conserta) no Asaas o aviso automático que o Spy precisa, com todos os eventos."""
+    aj = ajustes(banco)
+    corpo = {"name": "Spy", "url": url, "email": email, "enabled": True, "interrupted": False, "apiVersion": 3,
+             "authToken": aj["webhook_token"], "sendType": "SEQUENTIALLY", "events": EVENTOS_ASAAS}
+    ja = next((w for w in chamar(aj, "GET", "/webhooks?limit=100", None, abrir).get("data") or [] if w.get("url") == url), None)
+    if ja:
+        chamar(aj, "PUT", f"/webhooks/{ja['id']}", corpo, abrir)
+        return "conferido"
+    chamar(aj, "POST", "/webhooks", corpo, abrir)
+    return "criado"
+
+
 def sincronizar(banco: Banco, cnpj: str, hoje: date, abrir=None) -> int:
     """Puxa as cobranças do Asaas (para o caso de algum aviso do Asaas não ter chegado)."""
     aj = ajustes(banco)
+    conferir_cartao(banco, cnpj, abrir)
     with banco.conexao() as con:
         a = con.execute("SELECT asaas_cliente FROM assinantes WHERE cnpj=?", (cnpj,)).fetchone()
         ja = {r[0] for r in con.execute(f"SELECT id FROM pagamentos WHERE cnpj=? AND status IN ({','.join('?' * len(PAGOS))})",
@@ -629,6 +868,9 @@ def webhook(banco: Banco, corpo: dict, hoje: date, abrir=None) -> dict:
                         (nota.get("id"), nota.get("status"), nota.get("number"), nota.get("pdfUrl"),
                          nota.get("statusDescription") if nota.get("status") == "ERROR" else None,
                          nota.get("payment"), nota.get("id")))
+        return {"ok": True}
+    _aviso_de_checkout(banco, ev, corpo or {}, abrir)
+    if ev.startswith(("CHECKOUT_", "SUBSCRIPTION_")):
         return {"ok": True}
     p = corpo.get("payment")
     if not p:
@@ -667,6 +909,8 @@ def emitir_nota(banco: Banco, pagamento_id: str, abrir=None) -> dict:
         raise ErroCobranca("A nota fiscal ainda não foi configurada (precisa de CNPJ com inscrição municipal no Asaas).")
     with banco.conexao() as con:
         p = con.execute("SELECT * FROM pagamentos WHERE id=?", (pagamento_id,)).fetchone()
+        c = con.execute("SELECT ciclo FROM assinantes WHERE cnpj=?", (p["cnpj"],)).fetchone() if p else None
+    anual = bool(c and c[0] == "anual")
     if not p:
         raise ErroCobranca("Pagamento não encontrado")
     p = dict(p)
@@ -676,7 +920,7 @@ def emitir_nota(banco: Banco, pagamento_id: str, abrir=None) -> dict:
         raise ErroCobranca("Pagamento registrado à mão: emita a nota direto no Asaas ou na prefeitura.")
     iss = float(aj.get("nfse_iss") or 0)
     corpo = {"payment": p["id"], "serviceDescription": aj.get("nfse_texto") or aj["descricao"],
-             "observations": "Assinatura mensal do Spy.", "value": p["valor"], "deductions": 0,
+             "observations": f"Assinatura {'anual' if anual else 'mensal'} do Spy.", "value": p["valor"], "deductions": 0,
              "effectiveDate": date.today().isoformat(),
              "municipalServiceCode": aj.get("nfse_servico_codigo") or None,
              "municipalServiceName": aj.get("nfse_servico_nome") or aj["descricao"],
@@ -712,6 +956,11 @@ def pagamento_tela(p: dict) -> dict:
     return d
 
 
+def cadastro_pede_cartao(aj: dict) -> bool:
+    """O cartão no cadastro só dá para pedir com o Asaas ligado e preço definido."""
+    return bool(aj.get("exige_cartao")) and configurado() and any(f["mensal"] > 0 for f in faixas(aj))
+
+
 def resumo(banco: Banco, cnpj: str, hoje: date) -> dict:
     aj = ajustes(banco)
     with banco.conexao() as con:
@@ -727,10 +976,12 @@ def resumo(banco: Banco, cnpj: str, hoje: date) -> dict:
     pend.sort(key=lambda p: p.get("vencimento") or "")
     return {"situacao": s, "empresa": a, "valor": valor_da(a or {}, aj), "dias_teste": int(aj["dias_teste"]),
             "ciclo": (a or {}).get("ciclo") or "mensal", "planos": planos(aj, a),
-            "forma": (a or {}).get("forma_pagto") or "PIX", "formas": FORMAS_ASSINATURA,
+            "forma": "CREDIT_CARD" if s["status"] == "falta_cartao" else (a or {}).get("forma_pagto") or "PIX",
+            "primeira_cobranca": primeira_cobranca(a, aj, hoje).isoformat() if a and a.get("exige_cartao") else None,
+            "pede_checkout": bool(a and a.get("exige_cartao") and (not a.get("cartao_em") or a.get("status") == "cancelada")), "formas": FORMAS_ASSINATURA,
             "pagamentos": pags, "pendente": pend[0] if pend else None, "usuarios": usuarios, "usuarios_ativos": ativos,
             "max_usuarios": limite_usuarios(a, aj), "faixa_nome": faixa_da(a, aj)["nome"], "cobranca_ligada": configurado(),
-            "tem_assinatura": bool(a and a.get("asaas_assinatura") and a.get("status") != "cancelada")}
+            "tem_assinatura": bool(a and (a.get("asaas_assinatura") or a.get("cartao_em")) and a.get("status") != "cancelada")}
 
 
 def painel(banco: Banco, hoje: date) -> dict:

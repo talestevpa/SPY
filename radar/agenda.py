@@ -278,6 +278,11 @@ def tarefas_diarias(banco: Banco, agora: datetime | None = None) -> dict:
         except Exception:
             log.exception("Resumo diário falhou")
         feito["documentos"] = processar_documentos(banco, agora.date())
+        from . import assinaturas
+        try:
+            feito["cobrancas"] = assinaturas.avisar_cobrancas(banco, agora.date())
+        except Exception:
+            log.exception("Avisos de cobrança falharam")
         from . import contratos
         try:
             feito["contratos"] = contratos.processar_avisos(banco, agora.date())

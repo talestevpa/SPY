@@ -96,6 +96,7 @@ class TesteVenda(unittest.TestCase):
         for p in self.ps:
             p.start()
         self.m._CADASTROS.clear()
+        assinaturas.salvar_ajustes(self.b, {"exige_cartao": False, "dias_teste": 7})   # as regras do cartão têm testes próprios
         self.m._CNPJS_CONSULTADOS.clear()
 
     def tearDown(self):
