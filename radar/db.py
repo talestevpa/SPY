@@ -425,6 +425,25 @@ CREATE TABLE IF NOT EXISTS perfis (                 -- perfil de interesse (suge
     atualizado_em TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS aceites (                -- prova de que a pessoa aceitou os termos (LGPD)
+    id         INTEGER PRIMARY KEY,
+    usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    cnpj       TEXT,
+    versao     TEXT NOT NULL,
+    ip         TEXT,
+    quando     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS pedidos_privacidade (    -- pedidos do titular dos dados (LGPD, art. 18)
+    id           INTEGER PRIMARY KEY,
+    usuario_id   INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    nome         TEXT,
+    email        TEXT,
+    tipo         TEXT NOT NULL,
+    texto        TEXT,
+    criado_em    TEXT NOT NULL DEFAULT (datetime('now')),
+    atendido_em  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS uasgs (
     codigo     TEXT PRIMARY KEY,
     nome       TEXT,

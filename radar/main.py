@@ -27,7 +27,7 @@ import hmac
 import urllib.parse
 import zipfile
 
-from . import acompanhamento, agenda, assinaturas, chat, consorcio, protecao, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, whatsapp
+from . import acompanhamento, agenda, assinaturas, chat, consorcio, protecao, auth, avisos, busca, cadastro, carteira, certidoes, config, contratos, copia, declaracoes, fornecedores, habilitacao, ia, passadas, itens, pncp, recursos, resumo, segmentos, sugestoes, vendas, vigia, whatsapp
 from .db import Banco
 from .tarefas import AGORA_BR, Agendador, limpar_salvos
 
@@ -192,7 +192,7 @@ def _passar_ambiente(con, de: int, para: int):
 
 
 # com a assinatura vencida, a empresa ainda entra para ver a assinatura e pagar
-LIVRES_SEM_ASSINATURA = ("/auth/", "/assinatura", "/modulos")
+LIVRES_SEM_ASSINATURA = ("/auth/", "/assinatura", "/modulos", "/conta/meus-dados", "/conta/privacidade")
 
 
 def usuario_atual(request: Request, cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> dict:
@@ -307,6 +307,13 @@ class TrocaSenha(BaseModel):
 @app.get("/saude", tags=["sistema"])
 def saude():
     return {"ok": True}
+
+
+@app.get("/saude/coletas", tags=["sistema"])
+def saude_das_coletas():
+    """Para um monitor externo (ex.: UptimeRobot): responde 503 quando uma fonte de licitações parou."""
+    ok = not any(s["parada"] for s in vigia.situacao(banco()))
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
 # ---------------------------------------------------------------- sessões: uso simultâneo por aparelho
@@ -765,7 +772,8 @@ def pesquisar_publicacoes(u: Usuario, q: str = "", dias: int = 30, ordem: str = 
 def opcoes_de_filtro(u: Usuario):
     """Listas para montar os filtros do site (UFs, modalidades, financiadores...)."""
     _exige(u, "licitacoes")
-    return busca.opcoes(banco())
+    pncp_agora = vigia.situacao(banco())[0]
+    return {**busca.opcoes(banco()), "atualizado_em": pncp_agora["ultima_ok"], "atualizacao_atrasada": pncp_agora["parada"]}
 
 
 COLUNAS_CSV = [
@@ -1306,6 +1314,11 @@ def historico_coletas(adm: Admin):
         return [dict(r) for r in con.execute("SELECT * FROM coletas ORDER BY id DESC LIMIT 30")]
 
 
+@app.get("/admin/coletas/situacao", tags=["administração"])
+def situacao_das_fontes(adm: Admin):
+    return vigia.situacao(banco())
+
+
 @app.get("/admin/usuarios", tags=["administração"])
 def listar_usuarios(adm: Admin):
     with banco().conexao() as con:
@@ -1467,6 +1480,7 @@ def remover_usuario(uid: int, adm: Admin):
 
 # ---------------------------------------------------------------- venda do Spy: cadastro, assinatura, equipe e cobranças
 
+VERSAO_TERMOS = "2026-12-25"   # data dos termos e da política em vigor: mude junto com os textos
 _CADASTROS: dict = {}   # ip -> horários dos últimos cadastros (freio contra robôs)
 
 
@@ -1615,6 +1629,8 @@ def cadastrar_empresa(dados: CadastroEmpresa, request: Request):
 
 def _entrar_na_empresa_nova(v: dict, tel: str, rf: dict, request, senha: str = "", senha_hash: str | None = None) -> dict:
     uid = _criar_empresa(v, senha, tel, "site", receita=rf, senha_hash=senha_hash)
+    with banco().escrita() as con:
+        con.execute("INSERT INTO aceites (usuario_id, cnpj, versao, ip) VALUES (?, ?, ?, ?)", (uid, v["cnpj"], VERSAO_TERMOS, protecao.ip_de(request)))
     token = _nova_sessao(uid, False, 24 * 30, request)
     return {"token": token, "usuario": v["nome"], "admin": False, "expira_em_horas": 24 * 30,
             "falta_cartao": assinaturas.cadastro_pede_cartao(assinaturas.ajustes(banco()))}
@@ -2213,6 +2229,29 @@ def emitir_nota(pid: str, adm: Admin):
         return assinaturas.emitir_nota(banco(), pid)
     except assinaturas.ErroCobranca as e:
         raise HTTPException(422, str(e))
+
+
+@app.get("/admin/vendas/periodo", tags=["venda"])
+def vendas_por_periodo(adm: Admin, periodo: str = "dia"):
+    """Vendas por dia (30 dias), semana (12 semanas) ou mês (12 meses)."""
+    try:
+        return vendas.relatorio(banco(), _hoje(), periodo)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.get("/admin/vendas/periodo/exportar", tags=["venda"])
+def exportar_vendas(adm: Admin, periodo: str = "dia"):
+    r = vendas_por_periodo(adm, periodo)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["Início", "Período", "Recebido (R$)", "Pagamentos", "Valor médio (R$)", "Cadastros", "Cartões cadastrados",
+                "Novos pagantes", "Cancelamentos", "Estornos"])
+    for x in r["linhas"]:
+        w.writerow([x["inicio"], x["rotulo"], f"{x['recebido']:.2f}".replace(".", ","), x["pagamentos"], f"{x['ticket']:.2f}".replace(".", ","),
+                    x["cadastros"], x["testes"], x["novos"], x["cancelamentos"], x["estornos"]])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="vendas-spy-{periodo}.csv"'})
 
 
 @app.get("/admin/vendas/exportar", tags=["venda"])
@@ -3798,6 +3837,85 @@ def backup_agora(adm: Admin):
 def baixar_backup(adm: Admin):
     caminho = agenda.ultimo_backup(banco()) or agenda.fazer_backup(banco())
     return FileResponse(caminho, filename=os.path.basename(caminho), media_type="application/octet-stream")
+
+
+@app.get("/admin/copia", tags=["administração"])
+def situacao_da_copia(adm: Admin):
+    return copia.situacao(banco())
+
+
+@app.post("/admin/copia", tags=["administração"])
+def copiar_agora(adm: Admin):
+    """Faz, confere e manda para fora uma cópia completa agora."""
+    return copia.rodar(banco(), novo=True)
+
+
+@app.get("/admin/copia/baixar", tags=["administração"])
+def baixar_copia_completa(adm: Admin):
+    try:
+        caminho, _ = copia.montar(banco(), novo=True)
+    except copia.ErroCopia as e:
+        raise HTTPException(500, str(e))
+    return FileResponse(caminho, filename=f"spy-completa-{_hoje().isoformat()}.zip", media_type="application/zip")
+
+
+# ---------------------------------------------------------------- privacidade (LGPD)
+
+PEDIDOS_LGPD = {"exclusao": "Excluir meus dados", "correcao": "Corrigir meus dados", "informacao": "Saber como meus dados são usados"}
+
+
+@app.get("/conta/meus-dados", tags=["conta"])
+def baixar_meus_dados(u: Usuario):
+    """Tudo o que o Spy guarda ligado à pessoa que está conectada, em um arquivo."""
+    uid = u["uid"]
+    with banco().conexao() as con:
+        def tab(sql):
+            return [dict(r) for r in con.execute(sql, (uid,))]
+        d = {"cadastro": tab("SELECT nome, email, cpf, cnpj, whatsapp, cargo, criado_em, ultimo_acesso FROM usuarios WHERE id=?"),
+             "aceite_dos_termos": tab("SELECT versao, ip, quando FROM aceites WHERE usuario_id=?"),
+             "aparelhos": tab("SELECT aparelho, ip, criada_em, ultimo_uso FROM sessoes WHERE usuario_id=?"),
+             "buscas_salvas": tab("SELECT nome, filtros, alerta, criado_em FROM buscas WHERE usuario_id=?"),
+             "agenda": tab("SELECT titulo, descricao, inicio, criado_em FROM eventos WHERE usuario_id=?"),
+             "avisos_recebidos": tab("SELECT titulo, texto, criada_em FROM notificacoes WHERE usuario_id=?"),
+             "mensagens_no_chat": tab("SELECT canal, texto, criada_em FROM chat_mensagens WHERE usuario_id=? AND apagada=0"),
+             "pedidos_de_privacidade": tab("SELECT tipo, texto, criado_em, atendido_em FROM pedidos_privacidade WHERE usuario_id=?")}
+    return Response(json.dumps(d, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="meus-dados-spy.json"'})
+
+
+class PedidoPrivacidade(BaseModel):
+    tipo: str
+    texto: str = Field(default="", max_length=1000)
+
+
+@app.post("/conta/privacidade", tags=["conta"], status_code=201)
+def pedir_privacidade(dados: PedidoPrivacidade, u: Usuario):
+    if dados.tipo not in PEDIDOS_LGPD:
+        raise HTTPException(422, "Escolha o tipo do pedido")
+    with banco().escrita() as con:
+        if con.execute("SELECT 1 FROM pedidos_privacidade WHERE usuario_id=? AND tipo=? AND atendido_em IS NULL", (u["uid"], dados.tipo)).fetchone():
+            raise HTTPException(409, "Você já tem um pedido igual em andamento.")
+        p = con.execute("SELECT nome, email, usuario FROM usuarios WHERE id=?", (u["uid"],)).fetchone()
+        con.execute("INSERT INTO pedidos_privacidade (usuario_id, nome, email, tipo, texto) VALUES (?, ?, ?, ?, ?)",
+                    (u["uid"], p["nome"], p["email"] or p["usuario"], dados.tipo, dados.texto.strip()))
+    vigia.avisar_donos(banco(), "Pedido de privacidade (LGPD)",
+                       f"{p['nome'] or p['usuario']} pediu: {PEDIDOS_LGPD[dados.tipo]}. Veja em Administração › Pedidos de privacidade.")
+    return {"ok": True}
+
+
+@app.get("/admin/privacidade", tags=["administração"])
+def pedidos_de_privacidade(adm: Admin):
+    with banco().conexao() as con:
+        return [{**dict(r), "tipo_nome": PEDIDOS_LGPD.get(r["tipo"], r["tipo"])} for r in con.execute(
+            "SELECT * FROM pedidos_privacidade ORDER BY atendido_em IS NOT NULL, id DESC LIMIT 50")]
+
+
+@app.post("/admin/privacidade/{pid}/atendido", tags=["administração"])
+def pedido_atendido(pid: int, adm: Admin):
+    with banco().escrita() as con:
+        if not con.execute("UPDATE pedidos_privacidade SET atendido_em=datetime('now') WHERE id=? AND atendido_em IS NULL", (pid,)).rowcount:
+            raise HTTPException(404, "Pedido não encontrado")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- site

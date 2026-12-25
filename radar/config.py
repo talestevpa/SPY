@@ -69,4 +69,11 @@ CERTIDOES_RENOVAR_DIAS = int(os.getenv("CERTIDOES_RENOVAR_DIAS", "5"))  # renova
 # Cobrança do Spy pelo Asaas (asaas.com › Integrações › Chave de API)
 ASAAS_API_KEY = os.getenv("ASAAS_API_KEY", "")
 
-CHAVES_PELO_SITE = ("ANTHROPIC_API_KEY", "CERTIDOES_TOKEN", "ASAAS_API_KEY", "SMTP_HOST", "SMTP_USUARIO", "SMTP_SENHA")
+# Cópia de segurança fora do servidor: armazenamento compatível com S3 (Backblaze B2, Cloudflare R2, Amazon S3)
+COPIA_ENDERECO = os.getenv("COPIA_ENDERECO", "")   # ex.: s3.us-west-004.backblazeb2.com
+COPIA_BALDE = os.getenv("COPIA_BALDE", "")         # nome do bucket (privado)
+COPIA_CHAVE = os.getenv("COPIA_CHAVE", "")
+COPIA_SEGREDO = os.getenv("COPIA_SEGREDO", "")
+
+CHAVES_PELO_SITE = ("ANTHROPIC_API_KEY", "CERTIDOES_TOKEN", "ASAAS_API_KEY", "SMTP_HOST", "SMTP_USUARIO", "SMTP_SENHA",
+                    "COPIA_ENDERECO", "COPIA_BALDE", "COPIA_CHAVE", "COPIA_SEGREDO")

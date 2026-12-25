@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from . import acompanhamento, agenda, config, fontes, itens, pncp, recursos, ritmo
+from . import acompanhamento, agenda, config, copia, fontes, itens, pncp, recursos, ritmo, vigia
 from .db import Banco
 
 log = logging.getLogger("radar.tarefas")
@@ -47,6 +47,7 @@ class Agendador:
         self.thread = threading.Thread(target=self._loop, daemon=True, name="radar-agendador")
         self.thread_completar = threading.Thread(target=self._loop_completar, daemon=True, name="radar-completar")
         self.outras_em = float("-inf")   # última vez que leu as outras fontes
+        self.vigiar_em = time.monotonic() + 300   # dá tempo da primeira leitura depois de reiniciar
         self.thread_avisos = threading.Thread(target=self._loop_avisos, daemon=True, name="radar-avisos")
         self.thread_acomp = threading.Thread(target=self._loop_acompanhar, daemon=True, name="radar-acompanhamento")
 
@@ -58,6 +59,18 @@ class Agendador:
         self.thread_avisos.start()
         self.thread_acomp.start()
         self.thread_completar.start()
+
+    def _vigiar(self):
+        """A cada 10 minutos confere se as fontes estão atualizando; de madrugada manda a cópia de segurança para fora."""
+        if time.monotonic() >= self.vigiar_em:
+            self.vigiar_em = time.monotonic() + 600
+            feitos = vigia.rodar(self.banco)
+            if feitos:
+                log.warning("Vigia da coleta: %s", feitos)
+        agora = agenda.agora_br()
+        if agora.hour >= 4 and not agenda.ja_rodou_hoje(self.banco, "copia", agora.date().isoformat()):
+            agenda.marcar_rodou(self.banco, "copia", agora.date().isoformat())
+            threading.Thread(target=copia.rodar, args=(self.banco,), daemon=True, name="spy-copia").start()   # pode demorar
 
     def _loop_avisos(self):
         """A cada minuto: lembretes da agenda; uma vez por dia: alertas, documentos e backup."""
@@ -73,6 +86,7 @@ class Agendador:
                 feito = agenda.tarefas_diarias(self.banco)
                 if feito:
                     log.info("Tarefas diárias: %s", feito)
+                self._vigiar()
             except Exception:
                 log.exception("Falha nos avisos")
             self.parar.wait(60)

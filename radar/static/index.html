@@ -851,6 +851,12 @@ pre.acesso{background:var(--bg);border-radius:12px;padding:14px;white-space:pre-
 @media (max-width:640px){.cfg-l{grid-template-columns:1fr}}
 .passo{font-size:.86rem;line-height:1.5;margin:8px 0;padding-left:18px}
 .copiar{display:flex;gap:6px}.copiar input{font-family:ui-monospace,monospace;font-size:.8rem!important}
+.vp{padding:18px 20px;margin-bottom:14px}.vp-cab{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}.vp-cab h3{margin:0;margin-right:auto}.vp-cab .pills{display:flex;gap:6px}
+.vp-nums{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:16px 0 8px}.vp-nums div{display:flex;flex-direction:column;min-width:0}.vp-nums small{color:var(--muted);font-size:.8rem}.vp-nums b{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.vp-graf{position:relative}.vp-graf svg{display:block;width:100%;height:210px;overflow:visible}.vp-graf text{fill:var(--muted);font-size:11px}.vp-graf .gr{stroke:var(--line);stroke-width:1}.vp-graf .bar{fill:var(--primary)}.vp-graf .alvo{fill:transparent;outline:none}.vp-graf g:hover .bar,.vp-graf g:focus-within .bar{opacity:.7}
+.vp-dica{position:absolute;top:0;pointer-events:none;background:var(--ink);color:var(--surface);border-radius:8px;padding:7px 10px;font-size:.8rem;line-height:1.45;white-space:nowrap;transform:translateX(-50%);z-index:3}
+.vp details{margin-top:10px}.vp summary{cursor:pointer;font-size:.86rem;font-weight:600;color:var(--primary)}.vp-tab{overflow-x:auto;margin-top:8px}.vp-tab table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}.vp-tab th,.vp-tab td{text-align:right;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}.vp-tab th:first-child,.vp-tab td:first-child{text-align:left}.vp-tab th{color:var(--muted);font-weight:600}
+@media (max-width:900px){.vp-nums{grid-template-columns:repeat(2,1fr)}.vp-cab h3{width:100%}}
 .ven-aviso{padding:14px 18px;margin-bottom:12px;border-left:4px solid var(--amber)}
 #tbloq>.panel{width:min(520px,100%);padding:26px;max-height:92vh;overflow:auto}
 #tbloq .ass-card{padding:4px 0 0;box-shadow:none;border:0;background:transparent;margin-bottom:12px}
@@ -1916,6 +1922,12 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
       <button class="btn-primary" type="submit">Trocar senha</button>
     </form>
   </div>
+  <div class="panel" style="padding:20px;margin-bottom:20px"><h3>Meus dados e privacidade</h3>
+    <p class="meta">Baixe o que o Spy guarda sobre você ou faça um pedido. Veja a <a href="/privacidade" target="_blank" rel="noopener">política de privacidade</a>.</p>
+    <div class="ctr-filtro" style="padding:0;margin-top:10px"><select class="ctl" id="pv-tipo" aria-label="Tipo do pedido"><option value="informacao">Saber como meus dados são usados</option><option value="correcao">Corrigir meus dados</option><option value="exclusao">Excluir meus dados</option></select>
+      <input class="ctl" id="pv-txt" maxlength="1000" placeholder="Detalhes (opcional)" aria-label="Detalhes do pedido"></div>
+    <p class="err" id="pv-err" role="alert"></p>
+    <div class="ass-acts"><button class="btn" type="button" id="pv-baixar">Baixar meus dados</button><button class="btn-primary" type="button" id="pv-pedir">Enviar pedido</button></div></div>
   <div class="panel" style="padding:20px;margin-bottom:20px"><h3>Aparelhos conectados</h3><p class="meta" id="ap-info"></p><div id="ap-lista"></div>
     <div class="ass-acts"><button class="btn" type="button" id="ap-sair">Sair dos outros aparelhos</button></div></div>
 </div>
@@ -1963,13 +1975,23 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
     </div>
     <div class="panel" style="padding:20px">
       <h3>Cópia de segurança</h3>
-      <p>O Spy faz uma cópia do banco todo dia de madrugada e guarda as últimas 7. Baixe uma cópia para guardar fora do servidor.</p>
-      <button class="btn-primary" type="button" id="bbackup">Baixar cópia agora</button>
+      <p>Todo dia de madrugada o Spy copia os dados dos clientes e os arquivos enviados, abre a cópia para conferir e, com o armazenamento ligado, manda para fora do servidor.</p>
+      <p id="cp-sit" role="status"></p>
+      <div class="chave"><label for="k-cp-e">Armazenamento fora do servidor (Backblaze B2, Cloudflare R2 ou Amazon S3)</label><small id="k-cp-at"></small>
+        <div class="reset"><input class="ctl" id="k-cp-e" autocomplete="off" placeholder="Endereço. Ex.: s3.us-west-004.backblazeb2.com" aria-label="Endereço do armazenamento"><button class="btn" type="button" data-kset="COPIA_ENDERECO:k-cp-e">Salvar</button></div>
+        <div class="reset"><input class="ctl" id="k-cp-b" autocomplete="off" placeholder="Nome do bucket (privado)" aria-label="Nome do bucket"><button class="btn" type="button" data-kset="COPIA_BALDE:k-cp-b">Salvar</button></div>
+        <div class="reset"><input class="ctl" id="k-cp-c" autocomplete="off" placeholder="ID da chave" aria-label="ID da chave"><button class="btn" type="button" data-kset="COPIA_CHAVE:k-cp-c">Salvar</button></div>
+        <div class="reset"><input class="ctl" id="k-cp-s" type="password" autocomplete="new-password" placeholder="Chave secreta" aria-label="Chave secreta"><button class="btn" type="button" data-kset="COPIA_SEGREDO:k-cp-s">Salvar</button></div></div>
+      <p class="err" role="alert"></p>
+      <div class="ass-acts"><button class="btn-primary" type="button" id="cp-agora">Copiar e conferir agora</button><button class="btn" type="button" id="bbackup">Baixar cópia completa</button></div>
     </div>
   </div>
   <h3 class="section-h" style="font-size:1.05rem;margin-top:8px">Coletas de licitações</h3>
   <p class="section-p">Situação da última busca em cada fonte. O Spy repete tudo sozinho a cada 3 horas.</p>
   <div class="cards" id="clog" style="margin-bottom:24px"></div>
+  <h3 class="section-h" style="font-size:1.05rem">Pedidos de privacidade</h3>
+  <p class="section-p">Pedidos de clientes sobre os próprios dados (LGPD). Responda por e-mail e marque como atendido.</p>
+  <div class="cards" id="plog" style="margin-bottom:24px"></div>
 </div>
 
 <!-- ---------- CHAT DA EQUIPE ---------- -->
@@ -2010,6 +2032,12 @@ html[data-tema="escuro"] .ch-ic .ic{background:rgba(255,255,255,.07)}
   <div class="acts"><button class="btn" type="button" id="ven-csv">Excel</button><button class="btn-primary" type="button" id="ven-nova">+ Nova empresa</button></div></div>
   <div class="kpis" id="ven-kpis"></div>
   <div id="ven-aviso"></div>
+  <div class="panel vp" id="ven-per">
+    <div class="vp-cab"><h3>Vendas no período</h3><div class="pills" id="vp-fil" role="group" aria-label="Período"><button type="button" class="pill" data-vper="dia" aria-pressed="true">Por dia</button><button type="button" class="pill" data-vper="semana" aria-pressed="false">Por semana</button><button type="button" class="pill" data-vper="mes" aria-pressed="false">Por mês</button></div><button class="btn sm" type="button" id="vp-csv">Excel</button></div>
+    <div class="vp-nums" id="vp-nums"></div>
+    <div class="vp-graf" id="vp-graf"></div>
+    <details><summary>Ver a tabela</summary><div class="vp-tab" id="vp-tab"></div></details>
+  </div>
   <div class="panel ctr-filtro">
     <div class="pills" id="ven-fil" role="group" aria-label="Filtrar empresas"></div>
     <input class="ctl" id="ven-q" type="search" placeholder="Buscar por empresa, CNPJ ou e-mail" aria-label="Buscar empresas">
@@ -2194,15 +2222,16 @@ function carregarOpcoes(){
     var md=$("md"),cur=md.value;
     md.innerHTML="<option value=\"\">Todas</option>"+o.modalidades.map(function(m){return"<option value=\""+m.id+"\">"+esc(m.nome)+" ("+m.total.toLocaleString("pt-BR")+")</option>"}).join("");
     md.value=cur;
-    var c=o.ultima_coleta,t;
+    var c=o.ultima_coleta,ok=o.atualizado_em,t;
     if(!o.total_licitacoes)t="Baixando as licitações do PNCP pela primeira vez. Leva alguns minutos; a lista aparece sozinha.";
     else{var pf=o.por_fonte||{},partes=[];["pncp","comprasgov","diario","petrobras"].forEach(function(k){if(pf[k])partes.push(FONTES[k].split(" ·")[0]+" "+pf[k].toLocaleString("pt-BR"))});
       window.TOTAL_SPY=o.total_licitacoes;t=o.total_licitacoes.toLocaleString("pt-BR")+" licitações no Spy"+(partes.length>1?" ("+partes.join(" · ")+")":"")}
     var sg=$("sg"),sgc=sg.value;SEGN={};(o.segmentos||[]).forEach(function(x){SEGN[x.chave]=x.nome});
     sg.innerHTML="<option value=\"\">Todos os segmentos</option>"+(o.segmentos||[]).map(function(x){return"<option value=\""+x.chave+"\">"+esc(x.nome)+(x.total?" ("+x.total.toLocaleString("pt-BR")+")":"")+"</option>"}).join("");sg.value=sgc;
     var fon=$("fon"),fc=fon.value;[].forEach.call(fon.options,function(op){if(!op.value)return;var n=(o.por_fonte||{})[op.value]||0;op.textContent=op.textContent.replace(/ \([\d.]+\)$/,"")+" ("+n.toLocaleString("pt-BR")+")"});fon.value=fc;
-    if(o.total_licitacoes&&c&&c.fim)t+=" · atualizado "+new Date(c.fim.replace(" ","T")+"Z").toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-    else if(c&&!c.fim)t+=" · atualizando agora…";
+    if(o.total_licitacoes&&ok)t+=" · atualizado "+quando(ok);
+    if(c&&!c.fim)t+=" · atualizando agora…";
+    if(o.atualizacao_atrasada)t+=" ⚠ O PNCP não está respondendo ao Spy. Confira as licitações mais recentes em pncp.gov.br.";
     $("dinfo").textContent=t;
   }).catch(erro)}
 
@@ -2508,7 +2537,7 @@ function show(v){
   VIEWS.forEach(function(k){$("v-"+k).hidden=(k!==v);var t=$("t-"+k);if(t)t.setAttribute("aria-selected",k===v?"true":"false")});
   $("t-mais").setAttribute("aria-selected",MENU[v]?"true":"false");
   if(v==="ini")carregarPainel();if(v==="sav"){if(!ABRINDO)fecharPasta();carregarSalvos()}if(v==="age")carregarAgenda();if(v==="ale")carregarBuscas();if(v==="pre")iniciarPrecos();if(v==="pas")iniciarPassadas();if(v==="doc"){abaDoc(DOCABA||ABADOC);DOCABA=null}if(v==="ctr"){if(CTR.atual)voltarContratos();else carregarContratos()}if(v==="cta")carregarConta();if(v==="con")carregarContatos();
-  if(v==="adm"){carregarUsuarios();carregarColetas();carregarChaves()}if(v==="ass")carregarAssinatura();if(v==="ven")carregarVendas();if(v==="cht")iniciarChat();else pararChat();
+  if(v==="adm"){carregarUsuarios();carregarColetas();carregarChaves();carregarCopia();carregarPrivacidade()}if(v==="ass")carregarAssinatura();if(v==="ven"){carregarVendas();carregarPeriodo()}if(v==="cht")iniciarChat();else pararChat();
   var h=Object.keys(HASH).filter(function(k){return HASH[k]===v})[0];try{history.replaceState(null,"","#"+h)}catch(e){}
   window.scrollTo(0,0);if(v==="res"&&window.radarCeu)radarCeu()}
 function fechaMenu(){$("menu-mais").hidden=true;$("t-mais").setAttribute("aria-expanded","false")}
@@ -2581,12 +2610,13 @@ document.addEventListener("click",function(e){
 var NOMEF={pncp:"PNCP",comprasgov:"Compras.gov.br",diarios:"Diários oficiais",petrobras:"Petrobras"};
 function quando(v){return v?new Date(v.replace(" ","T")+"Z").toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"—"}
 function carregarColetas(){
-  api("GET","/admin/coletas").then(function(l){
+  Promise.all([api("GET","/admin/coletas"),api("GET","/admin/coletas/situacao")]).then(function(rs){
+    var l=rs[0],sit={};rs[1].forEach(function(s){sit[s.fonte]=s});
     var ult={};l.forEach(function(c){var f=c.fonte||"pncp";if(!ult[f])ult[f]=c});
-    $("clog").innerHTML=["pncp","comprasgov","diarios","petrobras"].map(function(f){var c=ult[f];
+    $("clog").innerHTML=["pncp","comprasgov","diarios","petrobras"].filter(function(f){return sit[f]||ult[f]}).map(function(f){var c=ult[f],sf=sit[f]||{};
       if(!c)return"<div class=\"panel urow\"><div><b>"+NOMEF[f]+"</b><small>Ainda não rodou</small></div></div>";
-      var st=!c.fim?"<span class=\"prazo breve\">Coletando agora…</span>":c.erro?"<span class=\"prazo urg\">Com avisos</span>":"<span class=\"prazo ok\">Ok</span>";
-      return"<div class=\"panel urow\"><div><b>"+NOMEF[f]+" "+st+"</b><small>Início "+quando(c.inicio)+" · fim "+(c.fim?quando(c.fim):"em andamento")+" · "+(c.novas||0).toLocaleString("pt-BR")+" novas, "+(c.atualizadas||0).toLocaleString("pt-BR")+" atualizadas</small>"+(c.erro?"<small style=\"display:block;color:var(--red)\">"+esc(c.erro)+"</small>":"")+"</div></div>"}).join("");
+      var st=sf.parada?"<span class=\"prazo urg\">Parada</span>":!c.fim?"<span class=\"prazo breve\">Coletando agora…</span>":c.erro?"<span class=\"prazo urg\">Com avisos</span>":"<span class=\"prazo ok\">Ok</span>";
+      return"<div class=\"panel urow\"><div><b>"+NOMEF[f]+" "+st+"</b><small>Início "+quando(c.inicio)+" · fim "+(c.fim?quando(c.fim):"em andamento")+" · "+(c.novas||0).toLocaleString("pt-BR")+" novas, "+(c.atualizadas||0).toLocaleString("pt-BR")+" atualizadas</small><small style=\"display:block\">Última leitura boa: "+quando(sf.ultima_ok)+"</small>"+(c.erro?"<small style=\"display:block;color:var(--red)\">"+esc(c.erro)+"</small>":"")+"</div></div>"}).join("");
   }).catch(function(x){$("aerr").textContent=x.message})}
 var usuariosAdm=[],MODS=null,ufil="todos";
 function garantirModulos(){return MODS?Promise.resolve(MODS):api("GET","/modulos").then(function(l){MODS=l;return l})}
@@ -2595,7 +2625,7 @@ function carregarChaves(){api("GET","/admin/chaves").then(function(k){$("k-ia-at
   var fs=[["servidor",k.SMTP_HOST],["e-mail",k.SMTP_USUARIO],["senha",k.SMTP_SENHA]].filter(function(x){return!x[1]}).map(function(x){return x[0]});$("k-smtp-at").textContent=fs.length?"Falta: "+fs.join(", "):"Ligado"}).catch(function(){})}
 document.addEventListener("click",function(e){var b=e.target.closest("button[data-kset],button[data-kdel]");if(!b)return;var pn=b.closest(".panel"),ke=(pn&&pn.querySelector(".err"))||$("kerr");ke.textContent="";
   var nome,valor,inp;if(b.dataset.kset){var p=b.dataset.kset.split(":");nome=p[0];inp=$(p[1]);valor=inp.value.trim();if(!valor){ke.textContent="Cole a chave antes de salvar.";return}}else{nome=b.dataset.kdel;valor=""}
-  api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves();if(nome==="ASAAS_API_KEY")carregarVendas()}).catch(function(x){ke.textContent=x.message})});
+  api("PUT","/admin/chaves",{nome:nome,valor:valor}).then(function(){if(inp)inp.value="";toast(valor?"Chave salva. Já está valendo.":"Chave removida.",3500);carregarChaves();if(nome.indexOf("COPIA_")===0)carregarCopia();if(nome==="ASAAS_API_KEY")carregarVendas()}).catch(function(x){ke.textContent=x.message})});
 function quandoRel(v){if(!v)return"nunca entrou";var d=new Date(v.replace(" ","T")+"Z"),s=(Date.now()-d)/1000;if(s<120)return"agora há pouco";if(s<3600)return"há "+Math.round(s/60)+" min";if(s<86400)return"há "+Math.round(s/3600)+" h";if(s<86400*30)return"há "+Math.round(s/86400)+" dia"+(s>=172800?"s":"");return d.toLocaleDateString("pt-BR")}
 function carregarUsuarios(){
   return Promise.all([api("GET","/admin/usuarios"),garantirModulos(),api("GET","/admin/empresas")]).then(function(r){usuariosAdm=r[0];EMPADM=r[2];desenhaUsuarios()}).catch(function(x){$("aerr").textContent=x.message})}
@@ -2703,7 +2733,15 @@ function baixar(caminho,nome,btn){
   .catch(erro).then(function(){if(btn)btn.disabled=false})}
 $("bexp").onclick=function(){baixar("/licitacoes/exportar?"+filtros().toString(),"spy-licitacoes.csv",this)};
 $("bexpf").onclick=function(){baixar("/salvos/exportar","spy-carteira.csv",this)};
-$("bbackup").onclick=function(){baixar("/admin/backup","spy-backup.db",this)};
+$("bbackup").onclick=function(){toast("Preparando a cópia…",4000);baixar("/admin/copia/baixar","spy-completa.zip",this)};
+$("pv-baixar").onclick=function(){baixar("/conta/meus-dados","meus-dados-spy.json",this)};
+$("pv-pedir").onclick=function(){var b=this;b.disabled=true;$("pv-err").textContent="";api("POST","/conta/privacidade",{tipo:$("pv-tipo").value,texto:$("pv-txt").value.trim()}).then(function(){$("pv-txt").value="";toast("Pedido enviado. A resposta chega no seu e-mail.",5000)}).catch(function(x){$("pv-err").textContent=x.message}).then(function(){b.disabled=false})};
+function mostrarCopia(c){$("cp-sit").innerHTML=(c.erro?"<span class=\"prazo urg\">Falhou</span> "+esc(c.erro):!c.fora_ligada?"<span class=\"prazo breve\">Só no servidor</span> Ligue o armazenamento abaixo para guardar uma cópia fora.":c.fora_em?"<span class=\"prazo ok\">Fora do servidor</span> Última enviada em "+quando(c.fora_em)+".":"<span class=\"prazo breve\">Falta o primeiro envio</span>")+
+  (c.local_em?"<br><small>Última cópia conferida: "+quando(c.local_em)+(c.resumo?" · "+esc(c.resumo):"")+"</small>":"")}
+function carregarCopia(){api("GET","/admin/copia").then(mostrarCopia).catch(function(){});api("GET","/admin/chaves").then(function(k){var f=[["endereço",k.COPIA_ENDERECO],["bucket",k.COPIA_BALDE],["ID da chave",k.COPIA_CHAVE],["chave secreta",k.COPIA_SEGREDO]].filter(function(x){return!x[1]}).map(function(x){return x[0]});$("k-cp-at").textContent=f.length?"Falta: "+f.join(", "):"Ligado"}).catch(function(){})}
+$("cp-agora").onclick=function(){var b=this;b.disabled=true;b.textContent="Copiando…";api("POST","/admin/copia").then(function(c){mostrarCopia(c);toast(c.erro?"A cópia falhou. Veja o motivo na tela.":"Cópia feita e conferida.",5000)}).catch(erro).then(function(){b.disabled=false;b.textContent="Copiar e conferir agora"})};
+function carregarPrivacidade(){api("GET","/admin/privacidade").then(function(l){$("plog").innerHTML=l.length?l.map(function(p){return"<div class=\"panel urow\"><div><b>"+esc(p.tipo_nome)+" "+(p.atendido_em?"<span class=\"prazo ok\">Atendido</span>":"<span class=\"prazo breve\">Aberto</span>")+"</b><small>"+esc(p.nome||"")+" · "+esc(p.email||"")+" · "+quando(p.criado_em)+"</small>"+(p.texto?"<small style=\"display:block\">"+esc(p.texto)+"</small>":"")+"</div>"+(p.atendido_em?"":"<button type=\"button\" class=\"btn sm\" data-pvok=\""+p.id+"\">Marcar atendido</button>")+"</div>"}).join(""):"<div class=\"panel urow\"><small>Nenhum pedido.</small></div>"}).catch(function(){})}
+$("plog").onclick=function(e){var b=e.target.closest("[data-pvok]");if(!b)return;b.disabled=true;api("POST","/admin/privacidade/"+b.dataset.pvok+"/atendido").then(carregarPrivacidade).catch(erro)};
 
 /* ---------- lembrete a partir da licitação ---------- */
 function lembreteLicitacao(id,btn){
@@ -3918,6 +3956,32 @@ function desenhaVendas(){var r=VEN,c=r.contagem;
       (e.dono_email||e.email?" · "+esc(e.dono_email||e.email):"")+" · "+e.usuarios+" usuário"+(e.usuarios===1?"":"s")+" · desde "+dBr(e.criado_em)+"</small><small>"+esc(s.mensagem||"")+"</small></div>"+
       "<div class=\"ua v\"><b>"+(s.status==="cortesia"?"—":brl(e.valor_efetivo)+(e.ciclo==="anual"?"/ano":"/mês"))+"</b><small>"+esc(e.faixa_nome||"")+" · "+e.usuarios+"/"+e.limite+" usuários</small><small>"+quandoRel(e.ultimo_acesso)+"</small></div></div>"}).join("")
     :"<div class=\"panel empty\"><b>"+(r.empresas.length?"Nenhuma empresa nesse filtro":"Nenhuma empresa ainda")+"</b>"+(r.empresas.length?"":"As empresas que se cadastrarem pelo site aparecem aqui. Você também pode cadastrar em “+ Nova empresa”.")+"</div>"}
+/* vendas por dia, semana ou mês */
+var VPR=null,VPT=null,VPER="dia",VPN={dia:["Hoje","ontem"],semana:["Esta semana","mesmo trecho da semana passada"],mes:["Este mês","mesmo trecho do mês passado"]};
+function carregarPeriodo(){var p=VPER;[].forEach.call(document.querySelectorAll("#vp-fil .pill"),function(b){b.setAttribute("aria-pressed",String(b.dataset.vper===p))});
+  return api("GET","/admin/vendas/periodo?periodo="+p).then(function(r){if(p===VPER){VPR=r;desenhaPeriodo(r)}}).catch(function(x){$("vp-nums").innerHTML="";$("vp-tab").innerHTML="";$("vp-graf").textContent=x.message})}
+function desenhaPeriodo(r){var a=r.atual,b=r.anterior,n=VPN[r.periodo];
+  $("vp-nums").innerHTML=[["Recebido",brl(a.recebido),brl(b.recebido)],["Pagamentos",a.pagamentos,b.pagamentos],["Cadastros",a.cadastros,b.cadastros],["Novos pagantes",a.novos,b.novos],["Cancelamentos",a.cancelamentos,b.cancelamentos]]
+    .map(function(k,i){return"<div><small>"+k[0]+(i?"":" · "+n[0].toLowerCase())+"</small><b>"+k[1]+"</b><small>"+n[1]+": "+k[2]+"</small></div>"}).join("");
+  var l=r.linhas,W=Math.max(300,$("vp-graf").clientWidth||800),H=210,e=58,base=H-24,topo=12,max=Math.max.apply(null,l.map(function(x){return x.recebido}));
+  if(!max)$("vp-graf").innerHTML="<p class=\"meta\" style=\"padding:26px 0;text-align:center\">Nenhum pagamento recebido "+({dia:"nos últimos 30 dias",semana:"nas últimas 12 semanas",mes:"nos últimos 12 meses"})[r.periodo]+".</p>";
+  else{var pot=Math.pow(10,Math.floor(Math.log10(max))),teto=[1,2,4,5,10].map(function(m){return m*pot}).filter(function(v){return v>=max})[0];
+    var y=function(v){return base-(base-topo)*v/teto},passo=(W-e)/l.length,bw=Math.min(24,passo-2),cada=Math.ceil(46/passo),s="";
+    [0,.5,1].forEach(function(q){s+="<line class=\"gr\" x1=\""+e+"\" x2=\""+W+"\" y1=\""+y(teto*q)+"\" y2=\""+y(teto*q)+"\"/><text x=\""+(e-8)+"\" y=\""+(y(teto*q)+4)+"\" text-anchor=\"end\">"+(teto*q).toLocaleString("pt-BR",{maximumFractionDigits:1})+"</text>"});
+    l.forEach(function(x,i){var cx=e+passo*(i+.5),t=y(x.recebido),h=base-t,rr=Math.min(4,h,bw/2);
+      s+="<g>"+(h>0?"<path class=\"bar\" d=\"M"+(cx-bw/2)+" "+base+"V"+(t+rr)+"q0 -"+rr+" "+rr+" -"+rr+"H"+(cx+bw/2-rr)+"q"+rr+" 0 "+rr+" "+rr+"V"+base+"Z\"/>":"")+
+        ((l.length-1-i)%cada===0?"<text x=\""+cx+"\" y=\""+(H-6)+"\" text-anchor=\"middle\">"+x.rotulo.split(" ")[0]+"</text>":"")+
+        "<rect class=\"alvo\" tabindex=\"0\" role=\"img\" aria-label=\""+x.rotulo+": "+brl(x.recebido)+"\" data-vi=\""+i+"\" x=\""+(cx-passo/2)+"\" y=\"0\" width=\""+passo+"\" height=\""+base+"\"/></g>"});
+    $("vp-graf").innerHTML="<small class=\"meta\">Recebido em R$"+(r.periodo==="semana"?" (semana que começa em)":"")+"</small><svg viewBox=\"0 0 "+W+" "+H+"\" preserveAspectRatio=\"none\">"+s+"</svg><div class=\"vp-dica\" hidden></div>";
+    var dica=$("vp-graf").querySelector(".vp-dica"),ver=function(ev){var q=ev.target.closest&&ev.target.closest("[data-vi]");if(!q){dica.hidden=true;return}var i=+q.dataset.vi,x=l[i];
+      dica.innerHTML="<b>"+x.rotulo+"</b><br>"+brl(x.recebido)+" · "+x.pagamentos+" pagamento"+(x.pagamentos===1?"":"s")+"<br>"+x.cadastros+" cadastro"+(x.cadastros===1?"":"s")+" · "+x.novos+" novo"+(x.novos===1?"":"s")+" pagante"+(x.novos===1?"":"s");
+      dica.hidden=false;dica.style.left=Math.max(90,Math.min(W-90,e+passo*(i+.5)))+"px"};
+    $("vp-graf").onmousemove=ver;$("vp-graf").onfocusin=ver;$("vp-graf").onclick=ver;$("vp-graf").onmouseleave=$("vp-graf").onfocusout=function(){dica.hidden=true}}
+  var lin=function(rot,x){return"<tr><td>"+rot+"</td><td>"+brl(x.recebido)+"</td><td>"+x.pagamentos+"</td><td>"+brl(x.ticket)+"</td><td>"+x.cadastros+"</td><td>"+x.testes+"</td><td>"+x.novos+"</td><td>"+x.cancelamentos+"</td><td>"+x.estornos+"</td></tr>"};
+  $("vp-tab").innerHTML="<table><thead><tr><th>Período</th><th>Recebido</th><th>Pagamentos</th><th>Valor médio</th><th>Cadastros</th><th>Cartões cadastrados</th><th>Novos pagantes</th><th>Cancelamentos</th><th>Estornos</th></tr></thead><tbody>"+lin("<b>Total</b>",r.total)+l.slice().reverse().map(function(x){return lin(x.rotulo,x)}).join("")+"</tbody></table>"}
+$("vp-fil").onclick=function(e){var b=e.target.closest("[data-vper]");if(b){VPER=b.dataset.vper;carregarPeriodo()}};
+window.addEventListener("resize",function(){clearTimeout(VPT);VPT=setTimeout(function(){if(VPR&&!$("v-ven").hidden)desenhaPeriodo(VPR)},200)});
+$("vp-csv").onclick=function(){baixar("/admin/vendas/periodo/exportar?periodo="+VPER,"vendas-spy-"+VPER+".csv",this)};
 function desenhaCfgVendas(){var a=VEN.ajustes;
   $("ven-cfg").innerHTML=
     "<div class=\"panel cfg-planos\" style=\"padding:20px\"><h3>Planos por quantidade de usuários</h3>"+

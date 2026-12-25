@@ -97,7 +97,12 @@ python3 -m unittest discover tests
 - **Avisos**: sino de notificações no app; WhatsApp automático se a API da Meta estiver configurada
   (senão, o aviso traz o botão "Toque para enviar"); e-mail se o SMTP estiver configurado.
 - **App no celular** (Android e iPhone): abra o site e use "Instalar app" / "Adicionar à Tela de Início".
-- **Backup** diário automático em /data/backups (últimos 7) e download pela aba Administração.
+- **Backup** diário automático em /data/backups (últimos 7). A cópia completa (dados dos clientes + arquivos) é conferida todo dia
+  e vai para um armazenamento S3 configurado em Administração › Cópia de segurança. Para voltar uma cópia, com o Spy parado
+  (`docker compose stop api`): `docker compose run --rm -v /root/copia.zip:/tmp/copia.zip:ro api python -m radar.copia restaurar /tmp/copia.zip --trocar`.
+  O banco atual fica guardado com outro nome. As chaves dos serviços (Asaas, IA, e-mail) precisam ser coladas de novo.
+- **Vigia da coleta**: avisa o dono quando uma fonte para. `/saude/coletas` responde 503 nessa hora, para um monitor externo.
+- **Vendas por período**: por dia, semana e mês, na aba Vendas.
 - **Análise do edital com IA**: botão "Analisar com IA" lê o edital do PNCP (PDF, Word ou ZIP) e resume objeto, datas,
   habilitação, declarações exigidas e pontos de atenção. Precisa de ANTHROPIC_API_KEY no .env.
 - **Declarações no papel timbrado**: cadastre a empresa e a logo em "Empresa e declarações"; em cada licitação o botão
