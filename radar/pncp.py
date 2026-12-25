@@ -239,7 +239,62 @@ def _get_json(url: str, tentativas: int = 4):
         log.warning("PNCP falhou (%s), tentando de novo em %ss", erro, espera)
         time.sleep(espera)
         espera = min(espera * 2, 40)
-    raise RuntimeError(f"PNCP indisponível: {url}")
+    raise RuntimeError(f"{_nome_fonte(url)} indisponível: {url}")
+
+
+def _nome_fonte(url: str) -> str:
+    """Nome da fonte para as mensagens de erro (antes todas diziam "PNCP", mesmo quando era outra)."""
+    host = urllib.parse.urlparse(url).netloc.lower()
+    for chave, nome in (("pncp.gov.br", "PNCP"), ("compras.gov.br", "Compras.gov.br"),
+                        ("queridodiario", "Querido Diário"), ("petrobras", "Petrobras"), ("petronect", "Petronect")):
+        if chave in host:
+            return nome
+    return host or "Fonte"
+
+
+class SemDados(Exception):
+    """O PNCP respondeu "não encontrado" nos dois endereços: ainda não há nada publicado para essa compra."""
+
+
+# o PNCP está mudando os endereços de /api/pncp para /api/consulta aos poucos: tenta os dois e lembra o que funcionou
+_BASE_PREFERIDA: dict = {}
+
+
+def _aceita_tentativas(f) -> bool:
+    import inspect
+    try:
+        ps = inspect.signature(f).parameters
+    except (TypeError, ValueError):
+        return False
+    return "tentativas" in ps or any(p.kind == p.VAR_KEYWORD for p in ps.values())
+
+
+def get_compra(cnpj, ano, seq, sufixo: str = "", tentativas: int = 2, buscar=None):
+    """Dados de uma compra no PNCP (sufixo: "/itens", "/arquivos", "/fonte-orcamentaria"...), no endereço que responder."""
+    buscar = buscar or _get_json
+    tipo = sufixo.split("?")[0].strip("/").split("/")[0] or "detalhe"
+    try:
+        seq = int(seq)
+    except (TypeError, ValueError):
+        pass
+    bases = [config.PNCP_API, config.PNCP_CONSULTA]
+    pref = _BASE_PREFERIDA.get(tipo)
+    if pref in bases:
+        bases.remove(pref)
+        bases.insert(0, pref)
+    ultimo = None
+    for base in bases:
+        try:
+            url = f"{base}/v1/orgaos/{cnpj}/compras/{ano}/{seq}{sufixo}"
+            r = buscar(url, tentativas=tentativas) if _aceita_tentativas(buscar) else buscar(url)
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 404, 410):
+                ultimo = e
+                continue
+            raise
+        _BASE_PREFERIDA[tipo] = base
+        return r
+    raise SemDados(f"nada publicado no PNCP ({tipo}): {ultimo}")
 
 
 def _pagina_proposta(data_final: str, pagina: int, modalidade: int | None):
@@ -440,7 +495,10 @@ def arquivos_edital(lic: dict) -> list[dict]:
     cnpj, ano, seq = lic.get("orgao_cnpj"), lic.get("ano"), lic.get("sequencial")
     if not (cnpj and ano and seq):
         return []
-    dados = _get_json(f"{config.PNCP_API}/v1/orgaos/{cnpj}/compras/{ano}/{seq}/arquivos") or []
+    try:
+        dados = get_compra(cnpj, ano, seq, "/arquivos", tentativas=4) or []
+    except SemDados:
+        dados = []
     saida = []
     for a in dados:
         saida.append({

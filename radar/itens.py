@@ -44,7 +44,8 @@ def baixar_itens(lic: dict, buscar=None) -> list[dict]:
         return []
     saida, pagina = [], 1
     while pagina <= 20:
-        lista = _lista(buscar(f"{base}?pagina={pagina}&tamanhoPagina={POR_PAGINA}", tentativas=2))
+        lista = _lista(pncp.get_compra(lic["orgao_cnpj"], lic["ano"], lic["sequencial"],
+                                       f"/itens?pagina={pagina}&tamanhoPagina={POR_PAGINA}", tentativas=2, buscar=buscar))
         for i in lista:
             desc = " ".join(str(i.get("descricao") or "").split())
             if not desc or i.get("numeroItem") is None:
@@ -83,7 +84,12 @@ def baixar_resultados(lic: dict, item: dict, buscar=None) -> list[dict]:
     if not base:
         return []
     saida = []
-    for r in _lista(buscar(f"{base}/{item['numero']}/resultados", tentativas=2), "listaResultados"):
+    try:
+        resp = pncp.get_compra(lic["orgao_cnpj"], lic["ano"], lic["sequencial"], f"/itens/{item['numero']}/resultados",
+                               tentativas=2, buscar=buscar)
+    except pncp.SemDados:
+        return []
+    for r in _lista(resp, "listaResultados"):
         if r.get("dataCancelamento") or r.get("situacaoCompraItemResultadoId") in (2, "2"):
             continue  # resultado cancelado
         saida.append({"licitacao_id": lic["id"], "numero_item": item["numero"], "sequencial": int(r.get("sequencialResultado") or 1),
@@ -125,12 +131,15 @@ def enriquecer_itens(banco: Banco, limite: int = 500, pausa: float = 0.3, buscar
         lics = [dict(r) for r in con.execute(
             "SELECT l.* FROM licitacoes l WHERE l.fonte='pncp' AND l.itens_ok IS NULL AND (l.itens_tentado IS NULL OR l.itens_tentado < datetime('now','-6 hours')) AND l.data_sessao >= datetime('now','-3 hours') "
             "ORDER BY (l.id IN (SELECT licitacao_id FROM salvos)) DESC, l.data_sessao LIMIT ?", (limite,))]
-    feitas = erros = seguidos = 0
+    feitas = erros = seguidos = sem = 0
     for lic in lics:
         try:
             gravar_itens(banco, lic["id"], baixar_itens(lic, buscar))
             feitas += 1
             seguidos = 0
+        except pncp.SemDados:
+            sem += 1   # o órgão ainda não publicou os itens: não é falha do PNCP, tenta de novo mais tarde
+            tentou(banco, lic["id"], "itens_tentado")
         except Exception as e:
             erros += 1
             seguidos += 1
@@ -140,7 +149,9 @@ def enriquecer_itens(banco: Banco, limite: int = 500, pausa: float = 0.3, buscar
                 break
         if pausa:
             time.sleep(pausa)
-    return {"itens_baixados": feitas, "erros": erros}
+    if lics:
+        log.info("Itens: %s baixados, %s sem itens publicados, %s com erro", feitas, sem, erros)
+    return {"itens_baixados": feitas, "sem_itens": sem, "erros": erros}
 
 
 def enriquecer_resultados(banco: Banco, limite: int = 300, pausa: float = 0.3, buscar=None) -> dict:

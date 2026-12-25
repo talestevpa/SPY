@@ -185,7 +185,7 @@ def _descricao_item(banco: Banco, controle: str, numero, buscar) -> tuple[str | 
     if not p:
         return None, None
     try:
-        j = buscar(f"{config.PNCP_API}/v1/orgaos/{p[0]}/compras/{p[1]}/{p[2]}/itens/{numero}") or {}
+        j = pncp.get_compra(p[0], p[1], p[2], f"/itens/{numero}", buscar=buscar) or {}
     except Exception:
         return None, None
     return (" ".join(str(j.get("descricao") or "").split()) or None), (j.get("unidadeMedida") or None)

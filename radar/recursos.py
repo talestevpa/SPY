@@ -149,8 +149,10 @@ def consultar_pncp(lic: dict) -> list[dict] | None:
     cnpj, ano, seq = lic.get("orgao_cnpj"), lic.get("ano"), lic.get("sequencial")
     if not (cnpj and ano and seq):
         return None
-    return ler_fontes(pncp._get_json(f"{config.PNCP_API}/v1/orgaos/{cnpj}/compras/{ano}/{seq}/fonte-orcamentaria",
-                                tentativas=3))
+    try:
+        return ler_fontes(pncp.get_compra(cnpj, ano, seq, "/fonte-orcamentaria", tentativas=3))
+    except pncp.SemDados:
+        return []   # o órgão não informou a fonte no PNCP: segue para a leitura do texto e do edital
 
 
 def gravar(banco: Banco, lic_id: str, origens: set, detalhe: str | None, fonte: str, verificada: bool | None = None):

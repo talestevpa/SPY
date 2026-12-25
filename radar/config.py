@@ -24,7 +24,9 @@ COLETA_DIAS_A_FRENTE = int(os.getenv("COLETA_DIAS_A_FRENTE", "60"))
 PNCP_CONSULTA = os.getenv("PNCP_CONSULTA", "https://pncp.gov.br/api/consulta")
 PNCP_API = os.getenv("PNCP_API", "https://pncp.gov.br/api/pncp")
 # Fontes extras ligadas (separe por vírgula; deixe vazio para usar só o PNCP)
-FONTES = [f.strip() for f in os.getenv("FONTES", "comprasgov,diarios,petrobras").split(",") if f.strip()]
+# Diários oficiais (Querido Diário) saíram da tela e a API deles recusa a conexão segura: fora da coleta automática.
+# Para voltar, ponha FONTES=comprasgov,diarios,petrobras no .env.
+FONTES = [f.strip() for f in os.getenv("FONTES", "comprasgov,petrobras").split(",") if f.strip()]
 
 # WhatsApp Cloud API (opcional). Sem isso, a API devolve links wa.me prontos.
 WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "")
